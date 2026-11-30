@@ -4,3 +4,6 @@ jsconfig.json
 
 # The docs site `just docs-build` writes.
 /site/
+
+# The screenshot sandbox `just demo-up` builds.
+/.demo/

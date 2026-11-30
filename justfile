@@ -1,5 +1,7 @@
 set shell := ["bash", "-uc"]
 
+export HERDR_DEMO := justfile_directory() / ".demo"
+
 herdr := env("XDG_CONFIG_HOME", env("HOME") / ".config") / "herdr-app"
 # A layout names its toast mod only from this Herdr on; before it a silent done sound would mute every finish.
 held_alerts_from := "0.1.16"
@@ -56,3 +58,30 @@ deploy: lint
         exit 0
     fi
     merge settings.json
+
+[group("demo")]
+[doc("Build the screenshot sandbox in .demo/: a second Herdr on Xvfb with made-up folders, spaces and archive, deployed over a herdr-t3 checkout")]
+demo-up t3=env("HERDR_T3", ""):
+    scripts/demo/up.sh "{{ t3 }}"
+
+[group("demo")]
+[doc("Move, click or type in the sandbox: click X Y [--button 3], move X Y, key KEYSYM, in window pixels")]
+[positional-arguments]
+demo-click *args:
+    @DISPLAY="$(cat "$HERDR_DEMO/display")" XAUTHORITY="$HERDR_DEMO/Xauthority" scripts/demo/click.py "$@"
+
+[group("demo")]
+[doc("Save the sandbox window to a PNG, cropped when given W:H:X:Y in window pixels")]
+demo-shot file crop="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    file="$(realpath -m "{{ file }}")"
+    scripts/demo/env.sh herdr-app shot "$file" > /dev/null
+    [ -z "{{ crop }}" ] && exit 0
+    ffmpeg -loglevel error -y -i "$file" -vf "crop={{ crop }}" "$file.crop.png"
+    mv "$file.crop.png" "$file"
+
+[group("demo")]
+[doc("Stop the sandbox and delete .demo/, never the live Herdr")]
+demo-down:
+    scripts/demo/down.sh
