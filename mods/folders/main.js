@@ -332,7 +332,15 @@ function place(s, ps) {
   return live;
 }
 
-// A space's folder set by hand, or `null` to follow its terminals again.
+// The folder the space's last Claude Code session started in, which `hc-resume.py` records per terminal:
+//  "" when no terminal has a record, null when the machine could not be asked.
+async function agentStartFolder(machine, terminals) {
+  const script = 'cd "${XDG_STATE_HOME:-$HOME/.local/state}/claude-hc-resume/${HC_SESSION:-default}" 2>/dev/null || exit 0; ls -t -- "$@" 2>/dev/null | head -1 | xargs -r sed -n 2p';
+  const r = await exec("sh", ["-c", script, "sh", ...terminals], { on: machine }).catch(() => null);
+  return r?.code === 0 ? r.stdout.trim() : null;
+}
+
+// A space's folder set by hand, or `null` to follow its terminals until an agent runs in it (see `pinAgentSpaces`).
 function pin(s, folder) {
   const spaceId = localId(s);
   saveFolders(s.machine ?? null, (data) => {
@@ -500,6 +508,8 @@ export default class Spaces extends View {
     this.folderLabels = new Map();
     // Not in the render: reading every agent there took a render past the shell's budget.
     cx.timer.every(1000, () => readingOnce(() => this.labelFolders(spaces())));
+    this.placing = new Set();
+    cx.timer.every(1000, (cx) => readingOnce(() => this.pinAgentSpaces(spaces(), cx)));
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Another screen may have changed them: read every machine's file again now and then.
@@ -834,6 +844,28 @@ export default class Spaces extends View {
     }
   }
 
+  // A space's folder stays where its first agent started, whatever its terminals `cd` to later:
+  //  the record of `hc-resume.py`, else, with none, the folder the space shows now. A machine
+  //  that can't be asked pins nothing, so a remote space is not pinned to a folder it moved to.
+  pinAgentSpaces(sp, cx) {
+    const ps = panes(), all = agents();
+    for (const s of sp) {
+      const machine = s.machine ?? null;
+      if (this.placing.has(s.id) || folders(machine).pins?.[localId(s)]) continue;
+
+      const terminals = all.filter((a) => a.space === s.id).map((a) => a.address);
+      if (terminals.length === 0) continue;
+
+      const shown = place(s, ps);
+      this.placing.add(s.id);
+      cx.spawn(async () => {
+        const folder = await agentStartFolder(machine, terminals);
+        if (folder !== null && !folders(machine).pins?.[localId(s)]) pin(s, folder || shown);
+        this.placing.delete(s.id);
+      });
+    }
+  }
+
   menu(w, folder) {
     const g = this.git[where(w, panes())] ?? null;
     // A popup is as tall as its items; height is only the most.
@@ -985,7 +1017,7 @@ export default class Spaces extends View {
   }
 
   // The dialog editing a space: its name, and the folder it is pinned to, empty
-  //  to follow its terminals; the folder field's hints and picker are the folder dialog's.
+  //  to pin it back where its first agent started; the folder field's hints and picker are the folder dialog's.
   editSpace(id, machine, overlay, cx) {
     const space = spaces().find((x) => x.id === id);
     this.editing = { space: id, machine, overlay };
@@ -994,7 +1026,7 @@ export default class Spaces extends View {
 
     const pinned = space ? folders(machine).pins?.[localId(space)] ?? null : null;
     this.live = space ? place({ ...space, machine }, panes()) : "";
-    this.path = InputState.new({ value: pinned ?? this.live, placeholder: "Empty: follow its terminals" });
+    this.path = InputState.new({ value: pinned ?? this.live, placeholder: "Empty: where its first agent started" });
     if (space && !pinned) this.fillSessionFolder(space, machine, cx);
 
     this.mirror = false;
@@ -1024,16 +1056,12 @@ export default class Spaces extends View {
     cx.timer.after(300, () => this[focused].focus());
   }
 
-  // The folder the space's last Claude Code session started in, which `hc-resume.py`
-  //  records per terminal; a terminal's own folder stays at the one it was made in.
   fillSessionFolder(space, machine, cx) {
     const terminals = agents().filter((a) => a.space === space.id).map((a) => a.address);
     if (terminals.length === 0) return;
 
-    const script = 'cd "${XDG_STATE_HOME:-$HOME/.local/state}/claude-hc-resume/${HC_SESSION:-default}" 2>/dev/null && ls -t -- "$@" 2>/dev/null | head -1 | xargs -r sed -n 2p';
     cx.spawn(async (cx) => {
-      const r = await exec("sh", ["-c", script, "sh", ...terminals], { on: machine }).catch(() => null);
-      const folder = r?.code === 0 ? r.stdout.trim() : "";
+      const folder = await agentStartFolder(machine, terminals);
       if (!folder || this.path.value() !== this.live) return;
 
       this.live = folder;

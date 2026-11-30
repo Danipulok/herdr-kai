@@ -76,8 +76,9 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - Click a red `↓N` to pull.
 - A linked worktree sits under its checkout with tree lines; the checkout's avatar becomes a fold arrow for its worktrees.
 - Drag a space onto another to move it there and into that folder. While dragging, a "Drop here to take it out of its folder" zone shows.
+- A space keeps the folder its first agent started in: a later `cd`, compact or resume in it moves neither its git info nor the folder it sits in.
 - A space dropped into a folder by hand stays there, whatever the rules say.
-- Right-click a space: color swatches with an automatic one, Edit space… (name, a pinned folder, empty to follow its terminals, its color with the same editor as Edit folder, and how its Claude Code chat restores), Git pull, New worktree, Open worktree, Remove worktree (linked ones), Archive, Close.
+- Right-click a space: color swatches with an automatic one, Edit space… (name, its folder, empty for where its first agent started, its color with the same editor as Edit folder, and how its Claude Code chat restores), Git pull, New worktree, Open worktree, Remove worktree (linked ones), Archive, Close.
 - A space made from the front one (keys, palette) lands right under it in the same folder; one made from a folder's `+` joins that folder. Closing the front space selects the one above it.
 - Spaces of another machine get their own header, or sit inside the first folder whose rules match. The header folds on a click, carries New folder here and New space here while the machine is connected, and shows its state (`asleep`) while it is not.
 - Every agent's terminal gets the label `herdr.folder=<folder name>` (`hc label`), kept in step with its space's folder, so a tool reading Herdr labels, such as a Telegram bridge naming its topics, can group agents by folder.
