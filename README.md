@@ -93,7 +93,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 
 - Archive a space from its right-click menu, the hover button, or `ctrl-shift-w` / `cmd-shift-w`. Each tab's name, directory and Claude Code session are recorded, then the space closes.
 - A folder ends with an `Archive N` row. Open, it lists the archived spaces newest first with their age (`5h`, `3d`). Archiving or restoring a space folds it.
-- Hover an archived row for its restore button, Shift-click it to restore the other way; right-click it for both restores and Delete.
+- Hover an archived row for its restore button, Shift-click it to restore the other way; right-click it for Edit space… (its name, color and how its Claude Code chat restores), both restores and Delete. A space keeps its color, pinned folder and restore choice through the archive.
 - Restore checks each directory still exists, opens the space and its tabs, and where a session was recorded runs `claude --resume <session>`, or a new `claude` in the folder the tab was in. Which one is set per space, per folder or for every folder, as [Configuration](#configuration) shows. Sessions come from ccgram, see [Requirements](#requirements).
 
 </details>
@@ -176,7 +176,7 @@ A restored tab that had a Claude Code session either resumes it (`claude --resum
 
 | Choice of | Set it in |
 | --- | --- |
-| The space | Edit space… in the space's right-click menu; taken when the space is archived |
+| The space | Edit space… in the space's right-click menu, or the same item in an archived space's; kept through the archive |
 | Its folder | Edit folder…, or the right-click menu of the folder's `Archive` row |
 | Every folder | Either dialog, or the right-click menu of any `Archive` row; resume unless set |
 

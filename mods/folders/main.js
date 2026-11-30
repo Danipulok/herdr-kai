@@ -99,7 +99,7 @@ async function newSpaceIn(machine, id) {
   run("space.new", { machine: machine ?? "", ...(folder ? { folder } : {}) });
 }
 
-// Archived spaces stay in their folder's file: { id, name, label, folder, at, tabs:
+// Archived spaces stay in their folder's file: { id, name, label, folder, at, restore, color, pin, tabs:
 // [{ name, cwd, live, terminal, session }] }. Herdr knows no agent's session, so it comes from
 // ccgram's map, and is resumed in the folder its transcript started in (`cwd`): Claude
 // looks a session up by that folder only. A new chat starts where the tab was (`live`).
@@ -138,11 +138,15 @@ async function archive(s, folder) {
     tabs.push({ name: c.named ? c.name : null, cwd, live, terminal, session });
   }
 
-  const restore = folders(machine).restores?.[localId(s)] ?? null;
-  const entry = { id: `a${Date.now().toString(36)}`, name: s.named ? s.name : null, label: s.name, folder, at: Date.now(), restore, tabs };
+  const spaceId = localId(s), kept = folders(machine);
+  const entry = {
+    id: `a${Date.now().toString(36)}`, name: s.named ? s.name : null, label: s.name, folder, at: Date.now(),
+    restore: kept.restores?.[spaceId] ?? null, color: kept.colors?.[spaceId] ?? null, pin: kept.pins?.[spaceId] ?? null, tabs,
+  };
   saveFolders(machine, (f) => {
-    const { [localId(s)]: _, ...of } = f.of, { [localId(s)]: _mode, ...restores } = f.restores ?? {};
-    return { ...f, of, restores, archive: [...(f.archive ?? []), entry] };
+    const { [spaceId]: _, ...of } = f.of, { [spaceId]: _mode, ...restores } = f.restores ?? {};
+    const { [spaceId]: _color, ...colors } = f.colors ?? {}, { [spaceId]: _pin, ...pins } = f.pins ?? {};
+    return { ...f, of, restores, colors, pins, archive: [...(f.archive ?? []), entry] };
   });
   run("space.close", { id: s.id, confirmed: true });
 }
@@ -179,7 +183,8 @@ async function restore(machine, entry, mode) {
   const start = (c) => ({ ...(startIn(c) ? { folder: startIn(c) } : {}), ...(c.session ? { argv: argv(c) } : {}) });
   const [first, ...rest] = entry.tabs;
   const tabs = rest.map((c) => ({ ...(c.name ? { name: c.name } : {}), ...start(c) }));
-  setShared("space-folders.new", { machine, id: entry.folder, before: spaces().map((s) => s.id), until: Date.now() + 60000, restored: entry.id, tabs });
+  const own = { restores: entry.restore, colors: entry.color, pins: entry.pin };
+  setShared("space-folders.new", { machine, id: entry.folder, before: spaces().map((s) => s.id), until: Date.now() + 60000, restored: entry.id, tabs, own });
   run("space.new", { machine: machine ?? "", ...(entry.name ? { name: entry.name } : {}), ...(first.name ? { tab: first.name } : {}), ...start(first) });
   return true;
 }
@@ -251,19 +256,36 @@ function machineFolder(m, rows, ps) {
 // `change` maps a machine's folders to the next ones. It is shown at once and
 //  written one save at a time per machine; a file written since the copy it was
 //  made from (Ovis writes it too) gets `change` instead, or the save would undo that.
+// A reload of this mod leaves an `exec` in flight unsettled for good (`herdr-app check`:
+//  "a reload stranded script tasks that will never settle"), which held every later save
+//  until the next deploy. Each `exec` settles within its 30 s default timeout,
+//  so a queue that has not moved for STUCK ms is stranded and starts over.
+const STUCK = 45000;
 const saving = {};
 function saveFolders(machine, change) {
   const next = (data) => ({ ...change(data), at: Date.now() });
   const base = folders(machine), shown = next(base);
   setShared("space-folders", { ...all(), [key(machine)]: shown });
 
-  saving[key(machine)] = (saving[key(machine)] ?? Promise.resolve()).then(async () => {
+  let queue = saving[key(machine)];
+  if (!queue || (queue.pending > 0 && Date.now() - queue.moved > STUCK)) {
+    queue = saving[key(machine)] = { tail: Promise.resolve(), pending: 0, moved: Date.now() };
+  }
+
+  if (queue.pending === 0) queue.moved = Date.now();
+  queue.pending++;
+  queue.tail = queue.tail.then(async () => {
+    queue.moved = Date.now();
     const read = await readFolders(machine).catch(() => null);
     const data = read && read.at > (base.at ?? 0) ? next(read) : shown;
     if (data !== shown) setShared("space-folders", { ...all(), [key(machine)]: data });
 
+    queue.moved = Date.now();
     await exec("sh", ["-c", `mkdir -p ~/.config && printf '%s\\n' "$1" > ${FILE}.tmp && mv ${FILE}.tmp ${FILE}`, "sh", JSON.stringify(data)], { on: machine });
-  }).catch(() => null);
+  }).catch(() => null).finally(() => {
+    queue.pending--;
+    queue.moved = Date.now();
+  });
 }
 
 function find(node, id) {
@@ -417,13 +439,14 @@ function paintSpace(space, machine, color) {
 export default class Spaces extends View {
   init(_props, cx) {
     // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
-    const { update, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
+    const { update, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
     if (update) { this.update = { overlay }; return; }
     if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay }; return; }
     if (archivedMenu) { this.archivedMenu = { id: archivedMenu, machine, overlay }; return; }
     if (archiveMenu) { this.archiveMenu = { folder, machine, overlay }; return; }
     if (spaceMenu) { this.spaceMenu = { id: spaceMenu, machine, git, folder, overlay }; return; }
     if (editSpace) { this.editSpace(editSpace, machine, overlay, cx); return; }
+    if (editArchived) { this.editArchived(editArchived, machine, overlay, cx); return; }
     if (edit) {
       const f = folders(machine).list.find((x) => x.id === edit) ?? { name: NEW_FOLDER };
       this.editing = { id: edit, machine, fresh, overlay };
@@ -601,7 +624,7 @@ export default class Spaces extends View {
       cx.notify();
     });
     this.hex.on("focus", (_e, cx) => { this.focused = "hex"; cx.notify(); });
-    this.hex.on("submit", (_e, cx) => (this.editing.space ? this.saveSpace(cx) : this.saveFolder(cx)));
+    this.hex.on("submit", (_e, cx) => this.saveEditing(cx));
   }
 
   slideTo(fill) {
@@ -896,8 +919,15 @@ export default class Spaces extends View {
     if (want.restored) forget(want.machine, want.restored);
     for (const tab of want.tabs ?? []) run("tab.new", { ...tab, space: fresh.id, focus: false });
 
-    const f = folders(want.machine);
-    if (f.list.some((x) => x.id === want.id)) saveFolders(want.machine, (data) => ({ ...data, of: { ...data.of, [localId(fresh)]: want.id } }));
+    const spaceId = localId(fresh), inFolder = folders(want.machine).list.some((x) => x.id === want.id);
+    const own = Object.entries(want.own ?? {}).filter(([, value]) => value);
+    if (!inFolder && own.length === 0) return fresh.id;
+
+    saveFolders(want.machine, (data) => ({
+      ...data,
+      ...(inFolder ? { of: { ...data.of, [spaceId]: want.id } } : {}),
+      ...Object.fromEntries(own.map(([map, value]) => [map, { ...data[map], [spaceId]: value }])),
+    }));
     return fresh.id;
   }
 
@@ -1058,6 +1088,55 @@ export default class Spaces extends View {
       .child(h_flex().pt(4).gap(8).justify_end()
         .child(button("space-cancel", "Cancel", false, () => closeOverlay(overlay)))
         .child(button("space-save", "Save", true, (_e, cx) => this.saveSpace(cx))));
+  }
+
+  saveEditing(cx) {
+    if (this.editing.archived) return this.saveArchived();
+    if (this.editing.space) return this.saveSpace(cx);
+    return this.saveFolder(cx);
+  }
+
+  // The dialog editing an archived space: its name, color and restore mode, which its restore gives the new space.
+  editArchived(id, machine, overlay, cx) {
+    const entry = (folders(machine).archive ?? []).find((x) => x.id === id);
+    this.editing = { archived: id, machine, overlay };
+    this.fields = ["name"];
+    this.name = InputState.new({ value: entry?.label ?? "" });
+
+    this.chosenMode = entry?.restore ?? null;
+    this.chosenEvery = everyMode();
+    this.colorState(entry?.color ?? null, theme().dim);
+    this.dialogFields("name", () => this.saveArchived(), cx);
+  }
+
+  // A name left as shown renames nothing, so a space nobody named keeps the name Herdr gives it.
+  saveArchived() {
+    const { archived: id, machine, overlay } = this.editing;
+    const typed = this.name.value().trim();
+    this.saveRestore(machine, (data) => ({
+      ...data,
+      archive: (data.archive ?? []).map((entry) => {
+        if (entry.id !== id) return entry;
+
+        const renamed = typed && typed !== entry.label ? { name: typed, label: typed } : {};
+        return { ...entry, ...renamed, color: this.color, restore: this.chosenMode };
+      }),
+    }));
+    closeOverlay(overlay);
+  }
+
+  archivedEditView(t) {
+    const { overlay } = this.editing;
+    const { button, field, choice } = dialogParts(t);
+    return v_flex().id("archived-edit").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
+      .on_key_down((e, cx) => this.editKey(e, cx))
+      .child(div().text_size(15).font_semibold().child("Edit space"))
+      .child(field("Name", this.name, null))
+      .child(this.colorPart(t, { fill: t.input, label: "Automatic: the least used color once restored", mark: "mods/folders/auto.svg" }, false))
+      .children(this.restoreChoices(choice, "As its folder"))
+      .child(h_flex().pt(4).gap(8).justify_end()
+        .child(button("archived-cancel", "Cancel", false, () => closeOverlay(overlay)))
+        .child(button("archived-save", "Save", true, () => this.saveArchived())));
   }
 
   // A start folder is one folder that is there: `space.new` starts no terminal anywhere else.
@@ -1340,6 +1419,7 @@ export default class Spaces extends View {
     const mode = entry ? restoreMode(machine, entry) : "resume";
     const restoreItem = (key, choice) => item(key, RESTORE_LABEL[choice], "mods/folders/archive-restore.svg", () => sidebarJob({ do: "restore", machine, id, mode: choice }));
     return v_flex().id("archived-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
+      .child(item("archived-edit", "Edit space…", "mods/workspace-chrome/square-pen.svg", () => openOverlay({ mod: "folders", kind: "dialog", width: 460, props: { editArchived: id, machine } })))
       .child(restoreItem("archived-restore", mode))
       .child(restoreItem("archived-restore-other", otherMode(mode)))
       .child(item("archived-delete", "Delete", "mods/folders/trash.svg", () => forget(machine, id), t.ansi1));
@@ -1629,8 +1709,9 @@ export default class Spaces extends View {
     return h_flex().id(`archived-${e.id}`).h(30).flex_none().pl(indent).pr(8).gap(8).items_center().rounded(8)
       .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_hover((over, cx) => this.hover(e.id, over, cx))
-      .on_mouse_down("right", (_e, cx) => { this.hovered = null; cx.notify(); openOverlay({ mod: "folders", kind: "popup", width: 230, height: 110, props: { archivedMenu: e.id, machine } }); })
-      .child(h_flex().size(18).flex_none().rounded(5).bg(t.input).items_center().justify_center().text_size(11).font_bold()
+      .on_mouse_down("right", (_e, cx) => { this.hovered = null; cx.notify(); openOverlay({ mod: "folders", kind: "popup", width: 230, height: 141, props: { archivedMenu: e.id, machine } }); })
+      .child(h_flex().size(18).flex_none().rounded(5).bg(e.color ? fillOf(e.color) : t.input).items_center().justify_center().text_size(11).font_bold()
+        .when(Boolean(e.color), (el) => el.text_color("#ffffff"))
         .child(initial(e.label)))
       .child(div().flex_1().min_w(0).truncate().child(e.label))
       .child(this.hovered === e.id ? this.restoreTool(machine, e, t)
@@ -1684,6 +1765,7 @@ export default class Spaces extends View {
     if (this.archiveMenu) return this.archiveMenuView(t);
     if (this.spaceMenu) return this.spaceMenuView(t);
     if (this.update) return this.updateView(t);
+    if (this.editing?.archived) return this.archivedEditView(t);
     if (this.editing?.space) return this.spaceEditView(t);
     if (this.editing) return this.editView(t);
     const collapsed = narrow();
