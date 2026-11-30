@@ -359,6 +359,11 @@ const FALLBACK = 60000;
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 // A stored color is one of those names or a "#rrggbb" of its own.
 const fillOf = (color) => MARK[color] ?? color;
+// A space with no chosen color gets one from its id, so it keeps it whatever else is open.
+const autoColor = (spaceId) => {
+  const colors = Object.keys(MARK);
+  return colors[[...spaceId].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0) % colors.length];
+};
 const HEX = /^#?([0-9a-f]{6})$/i;
 
 // Hue 0..360, saturation and lightness 0..100.
@@ -431,7 +436,7 @@ function menuItem(t, overlay, key, label, action, { icon = null, checked = null,
     .child(label);
 }
 
-// A space's own color, or null to let the least used one be picked again.
+// A space's own color, or null to let its id pick one again.
 function paintSpace(space, machine, color) {
   const colorId = localId(space);
   saveFolders(machine, (data) => {
@@ -1110,7 +1115,7 @@ export default class Spaces extends View {
       .child(field("Folder", this.path, "Its folder, git status and folder rules go by this one. Filled with where its last Claude Code session started.",
         machine ? null : button("space-choose", "Choose…", false, (_e, cx) => this.choose(cx))))
       .when(this.hintFor === "path" && this.hints.length > 0, (el) => el.child(this.hintList("path", t)))
-      .child(this.colorPart(t, { fill: t.input, label: "Automatic: the least used color", mark: "mods/folders/auto.svg" }, false))
+      .child(this.colorPart(t, { fill: t.input, label: "Automatic: by the space's id", mark: "mods/folders/auto.svg" }, false))
       .children(this.restoreChoices(choice, "As its folder"))
       .when(Boolean(this.problem), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(this.problem)))
       .child(h_flex().pt(4).gap(8).justify_end()
@@ -1160,7 +1165,7 @@ export default class Spaces extends View {
       .on_key_down((e, cx) => this.editKey(e, cx))
       .child(div().text_size(15).font_semibold().child("Edit space"))
       .child(field("Name", this.name, null))
-      .child(this.colorPart(t, { fill: t.input, label: "Automatic: the least used color once restored", mark: "mods/folders/auto.svg" }, false))
+      .child(this.colorPart(t, { fill: t.input, label: "Automatic: by the space's id once restored", mark: "mods/folders/auto.svg" }, false))
       .children(this.restoreChoices(choice, "As its folder"))
       .child(h_flex().pt(4).gap(8).justify_end()
         .child(button("archived-cancel", "Cancel", false, () => closeOverlay(overlay)))
@@ -1369,8 +1374,8 @@ export default class Spaces extends View {
   }
 
   // Herdr's own space menu (the `menu` mod) with the space's colour, git pull and
-  // archive added. A colour of "auto" drops the choice, and the least used one
-  // is picked again.
+  // archive added. A colour of "auto" drops the choice, and the space's id picks
+  // its color again.
   spaceMenuView(t) {
     const { id, machine, git, folder, overlay } = this.spaceMenu, s = spaces().find((x) => x.id === id);
     if (!s) return div();
@@ -1738,8 +1743,7 @@ export default class Spaces extends View {
       .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_hover((over, cx) => this.hover(e.id, over, cx))
       .on_mouse_down("right", (_e, cx) => { this.hovered = null; cx.notify(); openOverlay({ mod: "folders", kind: "popup", width: 230, height: 141, props: { archivedMenu: e.id, machine } }); })
-      .child(h_flex().size(18).flex_none().rounded(5).bg(e.color ? fillOf(e.color) : t.input).items_center().justify_center().text_size(11).font_bold()
-        .when(Boolean(e.color), (el) => el.text_color("#ffffff"))
+      .child(h_flex().size(18).flex_none().rounded(5).bg(t.input).items_center().justify_center().text_size(11).font_bold()
         .child(initial(e.label)))
       .child(div().flex_1().min_w(0).truncate().child(e.label))
       .child(this.hovered === e.id ? this.restoreTool(machine, e, t)
@@ -1797,18 +1801,14 @@ export default class Spaces extends View {
     if (this.editing?.space) return this.spaceEditView(t);
     if (this.editing) return this.editView(t);
     const collapsed = narrow();
-    const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
     const ids = new Set(sp.map(p => p.id));
     const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
     for (const p of sp) {
-      const chosen = folders(p.machine ?? null).colors?.[localId(p)];
-      if (chosen && kept[p.id] !== chosen) { kept[p.id] = chosen; changed = true; }
-      if (kept[p.id] || p.name === "~") continue;
-      const uses = c => Object.values(kept).filter(v => v === c).length;
-      kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
-      changed = true;
+      if (p.name === "~") continue;
+      const color = folders(p.machine ?? null).colors?.[localId(p)] ?? autoColor(localId(p));
+      if (kept[p.id] !== color) { kept[p.id] = color; changed = true; }
     }
     if (changed) setShared("space.colors", kept);
     // While a space in a folder is dragged, a place to drop it out of the folder.
