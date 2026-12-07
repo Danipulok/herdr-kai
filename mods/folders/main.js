@@ -100,10 +100,13 @@ async function newSpaceIn(machine, id) {
 }
 
 // Archived spaces stay in their folder's file: { id, name, label, folder, at, restore, color, pin, tabs:
-// [{ name, cwd, live, terminal, session }] }. Herdr knows no agent's session, so it comes from
-// ccgram's map, and is resumed in the folder its transcript started in (`cwd`): Claude
-// looks a session up by that folder only. A new chat starts where the tab was (`live`).
-const SESSIONS = "~/.ccgram/session_map.json";
+// [{ name, cwd, live, terminal, agent, session }] }. A session is resumed in the folder it started in (`cwd`):
+// Claude looks a session up by that folder only. A new chat starts where the tab was (`live`). An entry
+// archived before OpenCode was resumed has no `agent`, and its sessions are all Claude's.
+const RESUME = {
+  claude: { fresh: ["claude"], resume: (session) => ["claude", "--resume", session] },
+  opencode: { fresh: ["opencode"], resume: (session) => ["opencode", "--session", session] },
+};
 
 // How a restore starts a tab that had a Claude Code session, the most specific setting first: the one of the archived
 //  space (`restore` of its entry, copied from `restores` when it was archived), of its folder, then of every folder
@@ -115,27 +118,42 @@ const MODE_NAME = { resume: "Resume the chat", new: "Start a new chat" };
 const otherMode = (mode) => (mode === "new" ? "resume" : "new");
 const RESTORE_LABEL = { resume: "Restore, resume the chat", new: "Restore with a new chat" };
 
-async function sessionsOn(machine) {
-  const r = await exec("sh", ["-c", `cat ${SESSIONS} 2>/dev/null`], { on: machine }).catch(() => null);
-  try { return JSON.parse(r?.stdout ?? ""); } catch { return {}; }
+// The record `hc-resume.py` keeps per terminal: the session on its first line, the folder it started in on the second.
+async function claudeSession(machine, terminal) {
+  const script = 'cat -- "${XDG_STATE_HOME:-$HOME/.local/state}/claude-hc-resume/${HC_SESSION:-default}/$1" 2>/dev/null';
+  const r = await exec("sh", ["-c", script, "sh", terminal], { on: machine }).catch(() => null);
+  const [session, cwd] = (r?.stdout ?? "").split("\n");
+  return session ? { agent: "claude", session, cwd: cwd || null } : null;
 }
 
-async function startedIn(machine, transcript) {
-  const r = await exec("grep", ["-m1", "-o", '"cwd":"[^"]*"', transcript], { on: machine }).catch(() => null);
-  return r?.code === 0 ? JSON.parse(`{${r.stdout.trim()}}`).cwd : null;
+// Ovis lists the OpenCode sessions a terminal showed in its `ovis.opencode` label, the newest last.
+async function opencodeSession(machine, terminal) {
+  const r = await hc(["get", terminal]).catch(() => null);
+  try {
+    const session = JSON.parse(r?.stdout ?? "").labels?.["ovis.opencode"]?.split(" ").filter(Boolean).at(-1);
+    return session ? { agent: "opencode", session, cwd: null } : null;
+  } catch {
+    return null;
+  }
+}
+
+// With no agent left in the tab, only Claude's record can still name a session: Claude drops it when the user closes the chat.
+async function sessionOf(machine, terminal, app) {
+  if (!terminal) return null;
+  if (app === "opencode") return opencodeSession(machine, terminal);
+  if (app === "claude-code" || !app) return claudeSession(machine, terminal);
+  return null;
 }
 
 async function archive(s, folder) {
-  const machine = s.machine ?? null, map = await sessionsOn(machine), ps = panes(), mine = agents().filter((a) => a.space === s.id);
+  const machine = s.machine ?? null, ps = panes(), mine = agents().filter((a) => a.space === s.id);
   const tabs = [];
   for (const c of s.tabs) {
     const agent = mine.find((a) => a.tab === c.id);
     const terminal = agent?.address ?? ps.find((p) => p.tab === c.id && p.terminal)?.terminal ?? null;
-    const known = terminal && map[`hc:${terminal}`];
-    const session = known?.provider_name === "claude" ? known.session_id : null;
+    const found = await sessionOf(machine, terminal, agent?.app ?? null);
     const live = ps.find((p) => p.tab === c.id && p.cwd)?.cwd ?? s.folder;
-    const cwd = (session && await startedIn(machine, known.transcript_path)) || live;
-    tabs.push({ name: c.named ? c.name : null, cwd, live, terminal, session });
+    tabs.push({ name: c.named ? c.name : null, cwd: found?.cwd || live, live, terminal, agent: found?.agent ?? null, session: found?.session ?? null });
   }
 
   const spaceId = localId(s), kept = folders(machine);
@@ -179,7 +197,8 @@ async function restore(machine, entry, mode) {
 
   // `run` names no result, so the entry leaves the archive, and the other tabs open, only once its space shows up
   //  (see adopt): a `space.new` that fails (`cannot start a terminal`) keeps it, and opens no tab in another space.
-  const argv = (c) => (fresh(c) ? ["claude"] : ["claude", "--resume", c.session]);
+  const client = (c) => RESUME[c.agent ?? "claude"];
+  const argv = (c) => (fresh(c) ? client(c).fresh : client(c).resume(c.session));
   const start = (c) => ({ ...(startIn(c) ? { folder: startIn(c) } : {}), ...(c.session ? { argv: argv(c) } : {}) });
   const [first, ...rest] = entry.tabs;
   const tabs = rest.map((c) => ({ ...(c.name ? { name: c.name } : {}), ...start(c) }));
@@ -836,7 +855,7 @@ export default class Spaces extends View {
     });
   }
 
-  // ccgram names a space's Telegram topic `<folder> | <space>` from this label; `key=` removes it.
+  // A tool reading Herdr labels groups agents by folder from this one; `key=` removes it.
   labelFolders(sp) {
     const ps = panes(), all = agents();
     for (const s of sp) {

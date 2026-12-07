@@ -92,10 +92,10 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <img src="docs/features/archive.png" width="300" alt="An open Archive row listing two archived spaces with their age, the hovered one showing its restore button">
 <img src="docs/features/archive-menu.png" width="425" alt="The right-click menu of an archived space: Edit space, Restore, resume the chat; Restore with a new chat; Delete">
 
-- Archive a space from its right-click menu, the hover button, or `ctrl-shift-w` / `cmd-shift-w`. Each tab's name, directory and Claude Code session are recorded, then the space closes.
+- Archive a space from its right-click menu, the hover button, or `ctrl-shift-w` / `cmd-shift-w`. Each tab's name, directory and Claude Code or OpenCode session are recorded, then the space closes.
 - A folder ends with an `Archive N` row. Open, it lists the archived spaces newest first with their age (`5h`, `3d`). Archiving or restoring a space folds it.
 - Hover an archived row for its restore button, Shift-click it to restore the other way; right-click it for Edit space… (its name, color and how its Claude Code chat restores), both restores and Delete. A space keeps its color, pinned folder and restore choice through the archive; its row there stays grey.
-- Restore checks each directory still exists, opens the space and its tabs, and where a session was recorded runs `claude --resume <session>`, or a new `claude` in the folder the tab was in. Which one is set per space, per folder or for every folder, as [Configuration](#configuration) shows. Sessions come from ccgram, see [Requirements](#requirements).
+- Restore checks each directory still exists, opens the space and its tabs, and where a session was recorded runs `claude --resume <session>` or `opencode --session <session>`, or a new `claude` or `opencode` in the folder the tab was in. Which one is set per space, per folder or for every folder, as [Configuration](#configuration) shows. Where sessions come from: [Requirements](#requirements).
 
 </details>
 
@@ -173,7 +173,7 @@ A space dragged into a folder by hand stays there, whatever the rules say. A fol
 <img src="docs/features/space-edit.png" width="350" alt="The Edit space dialog: name, folder, color, and how its Claude Code chat restores, for it and for every folder">
 <img src="docs/features/archive-restore.png" width="340" alt="The right-click menu of an Archive row: how chats restore in this folder and in every folder">
 
-A restored tab that had a Claude Code session either resumes it (`claude --resume <session>`, with ccgram, see [Requirements](#requirements)) or starts a new `claude` in the directory the tab was in. The most specific choice set wins:
+A restored tab that had a Claude Code or OpenCode session either resumes it (`claude --resume <session>`, `opencode --session <session>`, see [Requirements](#requirements)) or starts a new chat of the same agent in the directory the tab was in. The most specific choice set wins:
 
 | Choice of | Set it in |
 | --- | --- |
@@ -214,7 +214,7 @@ Switched off in the update dialog and on again from the command line. See Update
 | `~/.config/herdr-app/` (or `$XDG_CONFIG_HOME/herdr-app`) | The deployed mods and layout, `keys.json`, `settings.json` |
 | `~/.local/state/herdr-mods/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-mods`) | The notification log, one JSON line each. See Agents. |
 | `~/.cache/herdr-mods/<version>` (or `$XDG_CACHE_HOME/herdr-mods`) | Releases Update downloaded |
-| `~/.ccgram/session_map.json` | ccgram's Claude Code sessions, read when a space is archived |
+| `~/.local/state/claude-hc-resume/<HC_SESSION>/<terminal>` (or `$XDG_STATE_HOME/claude-hc-resume`) | A terminal's Claude Code session and the folder it started in, read when a space is archived and when its first agent runs |
 <!-- --8<-- [end:configuration] -->
 
 <!-- --8<-- [start:install] -->
@@ -224,7 +224,10 @@ Switched off in the update dialog and on again from the command line. See Update
 - The `t3-*` mods of [herdr-t3](https://github.com/JinJieBeWater/herdr-t3), installed as its README says: the layout uses its `t3-chrome`, `t3-tabs` and `t3-inbox` mods.
 - [`just`](https://github.com/casey/just) and [`jq`](https://jqlang.org).
 
-Optional: with [ccgram](https://github.com/alexei-led/ccgram) installed, an archived Claude Code tab is resumed in its session on Restore. Without it, Restore opens a plain terminal in the same folder.
+Optional, for Restore to resume a chat; without them Restore opens a plain terminal in the same folder:
+
+- Claude Code: a `SessionStart` hook writing the session id and the folder Claude started in, one per line, to the `claude-hc-resume` file [Configuration](#configuration) names, `<terminal>` being `$HC_TERMINAL_ID` and `<HC_SESSION>` `default` when unset.
+- OpenCode: [Ovis](https://github.com/devswha/ovis) running on the machine, which names each terminal's OpenCode sessions in its `ovis.opencode` label.
 
 ## Install
 
