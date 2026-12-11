@@ -219,7 +219,7 @@ Switched off in the update dialog and on again from the command line. See Update
 <!-- --8<-- [start:install] -->
 ## Requirements
 
-- The Herdr desktop app with its `herdr-app` CLI. Tested with `herdr-app 0.1.18`; held finish alerts need `herdr-app 0.1.16`, whose layouts name their toast mod; on older versions alerts stay immediate.
+- The Herdr desktop app with its `herdr-app` CLI. Tested with `herdr-app 0.1.21`; held finish alerts need `herdr-app 0.1.16`, whose layouts name their toast mod; on older versions alerts stay immediate.
 - The `t3-*` mods of [herdr-t3](https://github.com/JinJieBeWater/herdr-t3), installed as its README says: the layout uses its `t3-chrome`, `t3-tabs` and `t3-inbox` mods.
 - [`just`](https://github.com/casey/just) and [`jq`](https://jqlang.org).
 
@@ -272,6 +272,16 @@ Your folders stay in `~/.config/herdr-space-folders.json`. Delete that file too 
 | `mods/folders` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/spaces`, fixes synced to | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
 | `layouts/my-t3.json` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/layouts/main.json` | tag `v0.1.10` |
 | `mods/toast-filter` and `mods/agent-list/done.mp3` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/toast` and `assets/sounds/done.mp3` | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
+
+How much of each mod is ours, measured on 2026-12-11: every code line of the mod's JavaScript (trimmed, longer than three characters, not a comment) is looked up in the upstream files above, at the commits in the table and at the ones before the last sync. A line found there counts as upstream, even a common one like `return null;`, so the "Ours" column is the lowest it can be. The layout, keys, docs and scripts aren't counted.
+
+| Mod | Code lines | Found upstream | Ours |
+|---|---|---|---|
+| `mods/folders` | 1444 | 596 | 848 (59%) |
+| `mods/agent-list` | 498 | 373 | 125 (25%) |
+| `mods/toast-filter` | 72 | 33 | 39 (54%) |
+
+Written here almost line for line: archiving and restoring spaces (`archive.js`, `restore.js`), automatic folder colors (`colors.js`), the folder dialogs and menus (`dialogs.js`, `menus.js`), the folders file and its shared copy (`store.js`), the update check and install (`update.js`), finish alerts held until an agent stays done (`finish.js`), the count of background work (`footer.js`) and the notification log (`handoff.js`).
 
 Herdr's code and `herdr-t3` are under the Apache License 2.0 (`licenses/Apache-2.0`). The folders code of `herdr-space-folders` is MIT (`licenses/space-folders-MIT`).
 

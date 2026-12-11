@@ -3,7 +3,7 @@
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 //
-// Folders (Herdr's own spaces mod, cloned): spaces dragged onto a folder's
+// Folders (grown from Herdr's own spaces mod, see the README's source table): spaces dragged onto a folder's
 // header go in it, dropped on a space they join its folder, dropped below the
 // list they leave. A folder folds; right-click colors, edits or deletes it.
 // A folder can start its new spaces in a folder, and collect the spaces
