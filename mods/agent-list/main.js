@@ -51,11 +51,12 @@ export default class Agents extends View {
   }
 
   // Counts only for idle and done agents, where the status hides them; a workflow for every agent.
+  //  Only Claude Code has this footer: on an OpenCode screen, with no rule, any `1 thought` in its output read as background work.
   readBackground(cx) {
     cx.spawn(async (cx) => {
       const found = {};
       const running = {};
-      for (const agent of agents()) {
+      for (const agent of agents().filter((agent) => agent.app === "claude-code")) {
         const reply = await hc(["read", agent.address]).catch(() => null);
         if (reply?.code !== 0) continue;
 
