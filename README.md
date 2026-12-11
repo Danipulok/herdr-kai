@@ -264,12 +264,13 @@ Your folders stay in `~/.config/herdr-space-folders.json`. Delete that file too 
 
 | Part | Source | Commit |
 |---|---|---|
-| `mods/folders` base | [jankeesvw/herdr-space-folders](https://github.com/jankeesvw/herdr-space-folders) `mods/space-folders` | `d630695db04d852ec89d86dd284f603d133dbba5` |
-| T3 changes in `mods/folders` | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-spaces` | `8b8506341a3aa285041f32e757bd48ef67c916bb` |
+| `mods/folders` base | [jankeesvw/herdr-space-folders](https://github.com/jankeesvw/herdr-space-folders) `mods/space-folders`, fixes synced to | `80869151cd061a28f06307063669fe9396dbc695` |
+| T3 changes in `mods/folders` | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-spaces`, fixes synced to | `c329f3aea8d8c501a9ac93b65fc1d84763ff0f43` |
 | `mods/agent-list` base | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-agents`, fixes synced to | `c329f3aea8d8c501a9ac93b65fc1d84763ff0f43` |
 | `mods/agent-list` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/agents` | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
 | `layouts/my-t3.json` | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `layouts/herdr-t3.json` | `8b8506341a3aa285041f32e757bd48ef67c916bb` |
-| Both of the above | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/spaces` and `defaults/layouts/main.json` | tag `v0.1.10` |
+| `mods/folders` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/spaces`, fixes synced to | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
+| `layouts/my-t3.json` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/layouts/main.json` | tag `v0.1.10` |
 | `mods/toast-filter` and `mods/agent-list/done.mp3` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/toast` and `assets/sounds/done.mp3` | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
 
 Herdr's code and `herdr-t3` are under the Apache License 2.0 (`licenses/Apache-2.0`). The folders code of `herdr-space-folders` is MIT (`licenses/space-folders-MIT`).

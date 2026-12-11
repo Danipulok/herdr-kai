@@ -23,10 +23,25 @@ import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } f
 import { UPDATE, announceInstalled, checkUpdate, startChecking } from "./update.js";
 
 const URGENT = ["blocked", "done", "working"];
+// A space's name and its git tail never shrink below this, so a short one ("api")
+//  stays readable instead of turning into an ellipsis next to a long branch.
+const SIDE_MIN = 48;
 
-// An avatar's letter, nudged onto the tile's centre: centred as text, it sat about
-//  1px left of it and 0.5px above (measured on `herdr-app shot` at 1.33 scale).
-const initial = (name) => div().relative().left(0.75).top(0.375).child([...name][0]?.toUpperCase() ?? "?");
+// A name's whole leading emoji. Newer pictographs such as 🖥 may be drawn as emoji
+//  without VS16; a trailing selector, modifier or joiner means only part of a glyph matched.
+const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
+// An avatar's emoji or letter, nudged onto the tile's centre: centred as text, a letter sat
+//  about 1px left of it and 0.5px above (measured on `herdr-app shot` at 1.33 scale).
+const initial = (name) => div().relative().left(0.75).top(0.375).child(EMOJI.exec(name)?.[0] ?? ([...name][0]?.toUpperCase() ?? "?"));
+
+// A saved list read back as a set; a broken one starts empty instead of stopping the sidebar.
+function savedSet(key) {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(key) ?? "[]"));
+  } catch {
+    return new Set();
+  }
+}
 
 const ago = (at) => {
   const m = Math.floor((Date.now() - at) / 60000);
@@ -84,9 +99,9 @@ export class Sidebar {
     this.pressed = null;
     this.over = null;
     this.machines = [];
-    this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
-    this.foldedRepos = new Set(JSON.parse(localStorage.getItem("repos.folded") ?? "[]"));
-    this.openArchives = new Set(JSON.parse(localStorage.getItem("archive.open") ?? "[]"));
+    this.folded = savedSet("machines.folded");
+    this.foldedRepos = savedSet("repos.folded");
+    this.openArchives = savedSet("archive.open");
     this.folderLabels = new Map();
     // Not in the render: reading every agent there took a render past the shell's budget.
     cx.timer.every(1000, () => readingOnce(() => this.labelFolders(spaces())));
@@ -101,10 +116,9 @@ export class Sidebar {
     cx.timer.every(60 * 60 * 1000, (cx) => cx.spawn(async () => checkUpdate()));
     cx.timer.every(15000, cx => this.loadFolders(cx));
     this.watchFolders(cx);
-    // `git status` walks the whole tree, on another machine a process there:
-    // only when its answer could have changed (see `Repos.due` in `git.js`).
+    // Refresh only when the refs could have changed (see `Repos.due` in `git.js`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
-    // "space-folders.next" and ".prev" in keys.json: the next space down the
+    // `folders.next` and `.prev` in `keys.json`: the next space down the
     // list as it shows, where Herdr's own space.next goes by its own order.
     this.seen = [];
     cx.spawn(async (cx) => {
@@ -549,17 +563,21 @@ export class Sidebar {
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
   // branch goes when the name already says it (a worktree is named after its branch),
-  // and master/main go: nearly every space is on one.
+  // and master/main go: nearly every space is on one. When the row is full, it
+  // and the name both start from their text's width and give way in proportion.
   gitTail(g, tree, w, t) {
     const name = w.name;
     const raw = g.branch ?? "detached";
-    const same = (a) => a.toLowerCase() === name.toLowerCase();
+    const fullName = name.toLowerCase();
+    const emoji = EMOJI.exec(name)?.[0];
+    const label = emoji ? name.slice(emoji.length).trim().toLowerCase() : fullName;
+    const same = (a) => [fullName, label].includes(a.toLowerCase());
     const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
     return h_flex()
-      .flex_1()
-      .min_w(0)
+      .flex_auto()
+      .min_w(where ? SIDE_MIN : 0)
       .gap(4)
       .justify_end()
       .items_center()
@@ -645,7 +663,7 @@ export class Sidebar {
             .on_mouse_down("left", stop).on_click(toggle)
             .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).text_color(t.foreground))))
           .when(!tree && !(kids > 0 && this.hovered === w.id), el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(11).font_bold().text_color("#ffffff").child(initial(w.name))))
-          .child(div().min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
+          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w, t) : div().flex_1())
           .when(folded, el => el.child(div().id(`space-count-${w.id}`).h(20).min_w(20).px(4).flex_none().flex().items_center().justify_center().rounded(4)
             .text_size(11).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
