@@ -8,6 +8,7 @@ import { background, bottom, workflows } from "./footer.js";
 import { namer } from "./name.js";
 import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { recordFailures } from "./handoff.js";
+import { alpha } from "./color.js";
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
@@ -214,10 +215,10 @@ export default class Agents extends View {
     const color = t[a.status] ?? t.dim;
     let mark;
     if (a.status === "working") mark = svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
-    else if (a.status === "blocked") mark = div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(11).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+    else if (a.status === "blocked") mark = div().size(14).flex_none().rounded(4).bg(alpha(t.blocked, "26")).text_size(11).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     // Idle: a ring; done: a dot. Every mark is 14 wide, flush right, so the column ends where Spaces' git info does.
     else if (a.status === "idle") mark = div().size(7).mx(3.5).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
-    else mark = div().size(7).mx(3.5).flex_none().rounded_full().bg(a.status === "done" ? color : t.dim + "00");
+    else mark = div().size(7).mx(3.5).flex_none().rounded_full().bg(a.status === "done" ? color : alpha(t.dim, "00"));
     const label = (SECTION[RANK[a.status]] ?? "Unknown") + note;
     return h_flex().size(20).flex_none().items_center().justify_end()
       .role("status").accessibility_label(label).child(mark);
