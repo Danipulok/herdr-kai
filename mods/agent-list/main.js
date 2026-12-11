@@ -1,13 +1,12 @@
 // Agents in grouped or priority views; a parent reads with its sub-agents (tree.js).
-// A viewed done agent stays in Done until left.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, focused, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, hc } from "herdr";
+import { agents, terminals, spaces, focused, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, hc } from "herdr";
 import { FinishAlerts } from "./finish.js";
 import { background, bottom, workflows } from "./footer.js";
 import { namer } from "./name.js";
-import { kidStatus, ownStatus, subAgents, treeStatus } from "./tree.js";
+import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { recordFailures } from "./handoff.js";
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const SORTS = [
@@ -35,23 +34,35 @@ function duration(ms) {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
+// Saved state that no longer parses, or has the wrong shape, starts as `empty` instead of failing the view, as Herdr's own mods.
+function readLocal(key, empty) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? "null");
+    return value != null && typeof value === "object" && Array.isArray(value) === Array.isArray(empty) ? value : empty;
+  } catch {
+    return empty;
+  }
+}
+
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
     this.background = {};
     this.workflows = {};
     cx.timer.every(5000, (cx) => this.readBackground(cx));
+    // The rows' times move with nothing else changing.
+    cx.timer.every(30000, (cx) => cx.notify());
     const finishes = new FinishAlerts();
     cx.timer.every(1000, (cx) => finishes.watch(cx));
-    this.folded = JSON.parse(localStorage.getItem("folded") ?? "{}");
+    this.folded = readLocal("folded", {});
     // Each agent's last state and when it changed (ms), kept across restarts.
-    this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
+    this.changed = readLocal("changed", {});
     // Older installs kept pins in this list's storage; move them over once, before the inbox writes any.
-    if (shared("agents.pins") == null && localStorage.getItem("pins")) setShared("agents.pins", JSON.parse(localStorage.getItem("pins")));
+    const oldPins = readLocal("pins", []);
+    if (shared("agents.pins") == null && oldPins.length) setShared("agents.pins", oldPins);
   }
 
-  // Counts only for idle and done agents, where the status hides them; a workflow for every agent.
-  //  Only Claude Code has this footer: on an OpenCode screen, with no rule, any `1 thought` in its output read as background work.
+  // Only Claude Code has this footer: on an OpenCode screen, with no rule, any `1 thought` in its output read as background work.
   readBackground(cx) {
     cx.spawn(async (cx) => {
       const found = {};
@@ -61,7 +72,7 @@ export default class Agents extends View {
         if (reply?.code !== 0) continue;
 
         const lines = bottom(reply.stdout);
-        if (agent.status === "idle" || agent.status === "done") found[agent.address] = background(lines);
+        found[agent.address] = background(lines);
         running[agent.address] = workflows(lines);
       }
 
@@ -92,10 +103,12 @@ export default class Agents extends View {
   // finished agent turns done into idle, and looking isn't the agent doing anything.
   track(list, now) {
     let dirty = false;
+    // As the tab has it: a list that is not drawn (its sidebar hidden) would take the time it came back.
+    const changedAt = new Map(spaces().flatMap((s) => s.tabs ?? []).map((c) => [c.id, c.changed_at]));
     for (const a of list) {
       const s = a.status === "done" ? "idle" : a.status;
       if (this.changed[a.address]?.s === s) continue;
-      this.changed[a.address] = { s, at: now };
+      this.changed[a.address] = { s, at: changedAt.get(a.tab) ?? now };
       dirty = true;
     }
     if (!dirty) return;
@@ -125,20 +138,6 @@ export default class Agents extends View {
 
   since(a) {
     return this.changed[a.address]?.at ?? 0;
-  }
-
-  // Looking at a done agent makes it idle; it stays with Done until you leave
-  // it rather than drop away under you. Any other change moves it at once.
-  hold(list) {
-    const cur = list.find((a) => a.focused);
-    const same = cur && cur.address === this.held?.address;
-    // Arriving, or any change but done turning idle, sets what it was.
-    if (!same || cur.status !== "idle") this.held = cur ? { address: cur.address, rank: RANK[cur.status] ?? 0 } : null;
-  }
-
-  word(a) {
-    const sawDone = a.address === this.held?.address && this.held.rank === RANK.done && a.status === "idle";
-    return sawDone ? "done" : a.status;
   }
 
   sortMenu(t) {
@@ -172,28 +171,22 @@ export default class Agents extends View {
     run("terminal.peek", { terminal: addr });
   }
 
-  // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
-  tree(all, addr, lead = []) {
-    const kids = all.filter((k) => k.parent === addr && k.state === "live");
-    return kids.flatMap((k, i) => {
-      const last = i === kids.length - 1;
-      return [
-        { t: k, depth: lead.length + 1, lines: [...lead, last ? "└" : "├"] },
-        ...this.tree(all, k.address, [...lead, last ? "" : "│"]),
-      ];
-    });
+  // A sub-agent's word as its mark shows it: a failed turn needs the person as a question does.
+  kidWord(k) {
+    const s = kidStatus(k, this.listed);
+    return s === "error" ? "blocked" : s;
   }
 
   subRow(t, s, shown) {
-    const k = s.t;
-    const st = kidStatus(k, this.listed);
+    const k = s.k;
+    const st = this.kidWord(k);
     const pic = icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     const name = k.name || k.template || k.program?.name || k.address;
     return h_flex()
       .id(`sub-${k.address}`)
       .relative()
-      .pl(8 + s.depth * 20)
+      .pl(8 + (s.depth + 1) * 20)
       .pr(8)
       .rounded(8)
       .h(30)
@@ -204,7 +197,7 @@ export default class Agents extends View {
       .role("button").accessibility_label(name)
       .when(on, (el) => el.bg(t.selected))
       .when(!on, el => el.hover(s => s.bg(t.hover)))
-      .on_click(() => this.peek(k.address))
+      .on_click(() => (this.listed.has(k.address) ? run("agent.focus", { terminal: k.address }) : this.peek(k.address)))
       // Upstream's 9px turn, hung from each ancestor's icon center (17px, then every 20px), ending 4px short of this icon.
       .children(s.lines.flatMap((l, j) => [
         l === "│" || l === "├" ? div().absolute().left(16.25 + 20 * j).top(0).bottom(0).w(1.5).bg(t.input) : null,
@@ -244,16 +237,19 @@ export default class Agents extends View {
     const shown = focused()?.agent;
     const now = Date.now();
     this.track(list, now);
-    this.hold(list);
+    // A kept sub-agent (one with a pane) is in agents() too: under its parent it gets no row of its own, unless pinned.
+    const nested = new Set(list.flatMap((a) => descendants(all, a.address).map((k) => k.address)));
+    const every = list;
+    list = list.filter((a) => this.pins.includes(a.address) || !nested.has(a.address));
     const byPriority = sort.id === "priority";
-    const under = subAgents(list, all);
+    const under = subAgents(every, all);
     const kidsOf = new Map(list.map((a) => [a.address, under(a.address)]));
-    // As shown: its own word with its sub-agents'. Sorted, a viewed done agent keeps Done.
+    // As shown: its own word with its sub-agents'.
     const own = (a) => ownStatus(a.status, a.address, all);
     const shownStatus = (a) => treeStatus(own(a), kidsOf.get(a.address));
     const busy = (a) => Boolean(this.background[a.address]) || (this.workflows[a.address] ?? []).length > 0;
     const rankWithBackground = (a, rank) => ((rank === RANK.idle || rank === RANK.done) && busy(a) ? BACKGROUND : rank);
-    const urgency = new Map(list.map((a) => [a.address, rankWithBackground(a, RANK[treeStatus(ownStatus(this.word(a), a.address, all), kidsOf.get(a.address))] ?? 0)]));
+    const urgency = new Map(list.map((a) => [a.address, rankWithBackground(a, RANK[shownStatus(a)] ?? 0)]));
     const rankOf = (a) => urgency.get(a.address);
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     this.prune(all);
@@ -265,12 +261,12 @@ export default class Agents extends View {
     if (find(layout())?.active !== "inbox") setAgentOrder(list.map((a) => a.address));
 
     const withKids = (a, i) => {
-      const subs = this.tree(all, a.address);
+      const subs = kidTree(all, a.address);
       const r = row(a, i, subs);
       if (!this.isFolded(a.address)) return [r, ...subs.map((s) => this.subRow(t, s, shown))];
       // Folded, a sub-agent that needs the person still shows, hung straight from its parent.
-      const stuck = subs.filter((s) => kidStatus(s.t, this.listed) === "blocked");
-      return [r, ...stuck.map((s, j) => this.subRow(t, { t: s.t, depth: 1, lines: [j === stuck.length - 1 ? "└" : "├"] }, shown))];
+      const stuck = subs.filter((s) => this.kidWord(s.k) === "blocked");
+      return [r, ...stuck.map((s, j) => this.subRow(t, { k: s.k, depth: 0, lines: [j === stuck.length - 1 ? "└" : "├"] }, shown))];
     };
 
     // A button's icon and text brighten together: a hover style reaches the text but not the svg, so it's state,
@@ -376,7 +372,7 @@ export default class Agents extends View {
         .when(Boolean(machine), el => el.child(div().text_size(11).text_color(t.dim).child(machine)))
         .child(h_flex().id(`controls-${a.address}`).flex_none().items_center().gap(4)
           .when(subs.length > 0, el => el.child(fold(a, subs)))
-          .when((st === "idle" || st === "done") && Boolean(this.background[a.address]), el => el.child(div().id(`bg-${a.address}`).text_size(11).text_color(t.working).child(this.background[a.address])))
+          .when(Boolean(this.background[a.address]), el => el.child(div().id(`bg-${a.address}`).text_size(11).text_color(t.working).child(this.background[a.address])))
           // The name gives way first, so the row's own name and the steps done stay readable.
           .children((this.workflows[a.address] ?? []).map(([flow, done], index) => h_flex().id(`wf-${a.address}-${index}`).min_w(0).gap(4).text_size(11).text_color(t.working)
             .child(div().min_w(0).max_w(90).truncate().child(flow))
