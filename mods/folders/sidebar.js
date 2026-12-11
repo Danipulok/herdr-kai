@@ -1,0 +1,782 @@
+// Workspace spaces: stable colored avatars, worktrees under their checkout,
+// grouped by machine when more than one is known. After a space's name, the repo
+// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
+// switch, right-click for its menu, drag to reorder.
+//
+// Folders (Herdr's own spaces mod, cloned): spaces dragged onto a folder's
+// header go in it, dropped on a space they join its folder, dropped below the
+// list they leave. A folder folds; right-click colors, edits or deletes it.
+// A folder can start its new spaces in a folder, and collect the spaces
+// working in folders matching its rules. A folder on this computer collects
+// another machine too, with its header and spaces, when a rule matches the
+// machine's name or the folder one of its spaces works in.
+
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { run, openOverlay, hc, watchFolder, home, nextCommand } from "herdr";
+import { JOB, agents, all, folders, key, layout, localId, machines, panes, pin, readFolders, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
+import { archive, forget } from "./archive.js";
+import { Repos, pull } from "./git.js";
+import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
+import { MARK, autoColor } from "./colors.js";
+import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
+import { UPDATE, announceInstalled, checkUpdate, startChecking } from "./update.js";
+
+const URGENT = ["blocked", "done", "working"];
+
+// An avatar's letter, nudged onto the tile's centre: centred as text, it sat about
+//  1px left of it and 0.5px above (measured on `herdr-app shot` at 1.33 scale).
+const initial = (name) => div().relative().left(0.75).top(0.375).child([...name][0]?.toUpperCase() ?? "?");
+
+const ago = (at) => {
+  const m = Math.floor((Date.now() - at) / 60000);
+  return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+};
+
+function find(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = find(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// The agent view keeps the space of the agent it shows, so space.select alone changes nothing there:
+// show this space's agent (its active tab's first), or the tabs when it has none.
+function select(s) {
+  if (find(layout(), "view")?.active === "agent") {
+    const tab = s.tabs.find((c) => c.active)?.id, mine = agents().filter((a) => a.space === s.id);
+    const a = mine.find((a) => a.tab === tab) ?? mine[0];
+    if (a) return run("agent.focus", { terminal: a.address });
+    run("layout.select", { stack: "view", child: "main" });
+  }
+  run("space.select", { id: s.id });
+}
+
+// The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
+const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+
+// A space speaks up only when something in it needs you.
+export function glyph(status) {
+  return status === "blocked" || status === "done" ? "●" : "·";
+}
+
+export function tone(t, status) {
+  return t[status] ?? t.unknown;
+}
+
+export class Sidebar {
+  constructor(cx) {
+    this.overFolder = null;
+    this.moving = null; // a folder being dragged: { machine, id, index }
+    this.overMove = null;
+    this.repos = new Repos();
+    // Spaces made while this runs wait (at most a moment) for their git, so a
+    // worktree appears under its repo instead of jumping there.
+    this.shown = new Set(spaces().map((s) => s.id));
+    this.born = {};
+    // The space in front at the last look and the folder it showed in, so a
+    // space made from there (a key, the palette) can join it (see join).
+    this.known = new Set(spaces().map((s) => s.id));
+    this.front = null;
+    this.coming = {}; // a new space -> { at, from: this.front then }
+    this.pressed = null;
+    this.over = null;
+    this.machines = [];
+    this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
+    this.foldedRepos = new Set(JSON.parse(localStorage.getItem("repos.folded") ?? "[]"));
+    this.openArchives = new Set(JSON.parse(localStorage.getItem("archive.open") ?? "[]"));
+    this.folderLabels = new Map();
+    // Not in the render: reading every agent there took a render past the shell's budget.
+    cx.timer.every(1000, () => readingOnce(() => this.labelFolders(spaces())));
+    this.placing = new Set();
+    cx.timer.every(1000, (cx) => readingOnce(() => this.pinAgentSpaces(spaces(), cx)));
+    this.refreshMachines(cx);
+    cx.timer.every(15000, cx => this.refreshMachines(cx));
+    // Another screen may have changed them: read every machine's file again now and then.
+    this.loadFolders(cx);
+    announceInstalled();
+    cx.spawn(async () => checkUpdate());
+    cx.timer.every(60 * 60 * 1000, (cx) => cx.spawn(async () => checkUpdate()));
+    cx.timer.every(15000, cx => this.loadFolders(cx));
+    this.watchFolders(cx);
+    // `git status` walks the whole tree, on another machine a process there:
+    // only when its answer could have changed (see `Repos.due` in `git.js`).
+    cx.timer.every(250, (cx) => this.checkNew(cx));
+    // "space-folders.next" and ".prev" in keys.json: the next space down the
+    // list as it shows, where Herdr's own space.next goes by its own order.
+    this.seen = [];
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = String(await nextCommand()).split(".").pop();
+        if (c === "next" || c === "prev") this.step(c === "next" ? 1 : -1);
+        // "folders.archive" archives the space in front; "folders.new" makes one in its folder, as that folder's + does.
+        const front = spaces().find((w) => w.active), folder = front ? this.seen.find((e) => e.id === front.id)?.folder ?? null : null;
+        if (c === "archive" && front) this.archive(front, folder, cx);
+        if (c === "new") newSpaceIn(front?.machine ?? null, folder);
+        if (c === "job") this.job(cx);
+        if (c === "update" && shared(UPDATE)) openOverlay({ mod: "folders", kind: "dialog", width: 540, props: { update: true } });
+        if (c === "check-updates") { startChecking(); cx.spawn(async () => checkUpdate()); }
+        cx.notify();
+      }
+    });
+  }
+
+  // A menu's action runs here: Herdr cancels a closed popup's unfinished tasks,
+  //  which stopped archive, restore and a new space at their first `exec` (its `AGENTS.md`, "Cleanup").
+  job(cx) {
+    const job = shared(JOB);
+    setShared(JOB, null);
+    if (job?.do === "archive") {
+      const space = spaces().find((x) => x.id === job.id);
+      if (space) this.archive(space, job.folder, cx);
+    }
+
+    if (job?.do === "restore") {
+      const entry = (folders(job.machine).archive ?? []).find((x) => x.id === job.id);
+      if (entry) this.restore(job.machine, entry, job.mode, cx);
+    }
+
+    if (job?.do === "new") newSpaceIn(job.machine, job.id);
+  }
+
+  // A space archived or taken back folds the archive it goes to or came from.
+  archive(s, folder, cx) {
+    archive(s, folder);
+    this.foldArchive(s.machine ?? null, folder, cx);
+  }
+
+  restore(machine, entry, mode, cx) {
+    cx.spawn(async (cx) => {
+      if (await restore(machine, entry, mode)) this.foldArchive(machine, entry.folder, cx);
+    });
+  }
+
+  foldArchive(machine, folder, cx) {
+    const shown = folders(machine).list.some((x) => x.id === folder) ? folder : null;
+    if (!this.openArchives.delete(`${machine ?? ""}/${shown ?? ""}`)) return;
+
+    this.saveOpenArchives();
+    cx.notify();
+  }
+
+  // One space down (1) or up (-1) from the one in front, past the spaces in
+  // folded folders and machines, round from the end to the top.
+  step(dir) {
+    const seen = this.seen, len = seen.length;
+    if (!len) return;
+    const at = seen.findIndex((s) => s.id === spaces().find((w) => w.active)?.id);
+    const from = at >= 0 ? at : dir > 0 ? -1 : len;
+    for (let n = 1; n <= len; n++) {
+      const s = seen[(((from + dir * n) % len) + len) % len];
+      const w = s.shown && spaces().find((x) => x.id === s.id);
+      if (w) { select(w); return; }
+    }
+  }
+
+  checkNew(cx) {
+    const now = Date.now();
+    const sp = spaces();
+    for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
+    this.closed(sp);
+    this.join(sp, now, this.adopt(sp, now));
+    const due = this.repos.due(now, sp, panes(), this.folded);
+    if (due.size) this.repos.refreshGit(due, cx);
+    if (sp.some((s) => !this.shown.has(s.id))) cx.notify();
+  }
+
+  refreshMachines(cx) {
+    cx.spawn(async cx => {
+      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
+      cx.notify();
+    });
+  }
+
+  // A tool reading Herdr labels groups agents by folder from this one; `key=` removes it.
+  labelFolders(sp) {
+    const ps = panes(), all = agents();
+    for (const s of sp) {
+      const f = folders(s.machine ?? null), id = folderOf(s, f, ps), name = f.list.find((x) => x.id === id)?.name ?? "";
+      for (const a of all.filter((a) => a.space === s.id)) {
+        if (this.folderLabels.get(a.address) === name) continue;
+        this.folderLabels.set(a.address, name);
+        hc(["label", a.address, `herdr.folder=${name}`]).catch(() => this.folderLabels.delete(a.address));
+      }
+    }
+  }
+
+  // A space's folder stays where its first agent started, whatever its terminals `cd` to later:
+  //  the record of `hc-resume.py`, else, with none, the folder the space shows now. A machine
+  //  that can't be asked pins nothing, so a remote space is not pinned to a folder it moved to.
+  pinAgentSpaces(sp, cx) {
+    const ps = panes(), all = agents();
+    for (const s of sp) {
+      const machine = s.machine ?? null;
+      if (this.placing.has(s.id) || folders(machine).pins?.[localId(s)]) continue;
+
+      const terminals = all.filter((a) => a.space === s.id).map((a) => a.address);
+      if (terminals.length === 0) continue;
+
+      const shown = place(s, ps);
+      this.placing.add(s.id);
+      cx.spawn(async () => {
+        const folder = await agentStartFolder(machine, terminals);
+        if (folder !== null && !folders(machine).pins?.[localId(s)]) pin(s, folder || shown);
+        this.placing.delete(s.id);
+      });
+    }
+  }
+
+  menu(w, folder) {
+    const g = this.repos.git[where(w, panes())] ?? null;
+    // A popup is as tall as its items; height is only the most.
+    openOverlay({ mod: "folders", kind: "popup", width: 236, height: 300, props: { spaceMenu: w.id, machine: w.machine ?? null, git: g ? (g.linked ? "linked" : "main") : null, folder } });
+  }
+
+  // ---- folders ----
+
+  // This computer's file at once when another writer (Ovis) changes it; a batch
+  //  naming the folder itself means anything in it may have changed.
+  watchFolders(cx) {
+    const dir = `${home()}/.config`, file = `${dir}/herdr-space-folders.json`;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const changed = await watchFolder(dir).catch(() => null);
+        if (changed === null) return;
+        if (changed.some((path) => path === file || path === dir)) this.loadFolders(cx);
+      }
+    });
+  }
+
+  // Each machine's file, read again; a newer copy here (a save on its way) wins.
+  loadFolders(cx) {
+    const names = [null, ...this.machines.filter((m) => m.state === "connected").map((m) => m.name)];
+    cx.spawn(async (cx) => {
+      for (const m of names) {
+        const read = await readFolders(m).catch(() => null), now = all()[key(m)];
+        if (read && (!now || read.at > now.at)) setShared("space-folders", { ...all(), [key(m)]: read });
+      }
+      cx.notify();
+    });
+  }
+
+  // A new folder is only made when its dialog is saved; cancelled, nothing's left.
+  newFolder(machine) {
+    const id = `f${Date.now().toString(36)}`;
+    openOverlay({ mod: "folders", kind: "dialog", width: 460, props: { edit: id, machine, fresh: true } });
+  }
+
+  reorder(machine, from, to) {
+    const f = folders(machine);
+    if (!f.list.some((x) => x.id === from) || !f.list.some((x) => x.id === to)) return;
+    saveFolders(machine, (data) => {
+      const list = [...data.list], i = list.findIndex((x) => x.id === from), j = list.findIndex((x) => x.id === to);
+      if (i >= 0 && j >= 0) list.splice(j, 0, ...list.splice(i, 1));
+      return { ...data, list };
+    });
+  }
+
+  toggleFolder(machine, id) {
+    saveFolders(machine, (f) => ({ ...f, list: f.list.map((x) => x.id === id ? { ...x, folded: !x.folded } : x) }));
+  }
+
+  // A space dropped into a folder (or out of one, with null): only one of its own
+  // machine's. Out of a folder its rules would put it in, it stays out ("").
+  drop(index, id) {
+    const s = spaces()[index], machine = s?.machine ?? null, f = folders(machine);
+    if (!s || (id && !f.list.some((x) => x.id === id))) return;
+    saveFolders(machine, (data) => {
+      const of = { ...data.of };
+      if (id) of[localId(s)] = id;
+      else if (folderOf(s, data, panes())) of[localId(s)] = "";
+      else delete of[localId(s)];
+      return { ...data, of };
+    });
+  }
+
+  // A space made from a folder (its + or its menu) goes in it: the first new space
+  // on that machine, once Herdr has made it. Returns that space's id, also for
+  // one made in no folder (a machine's +), so join leaves it alone.
+  adopt(sp, now) {
+    const want = shared("space-folders.new");
+    if (!want) return null;
+    const before = new Set(want.before), fresh = sp.find((s) => !before.has(s.id) && (s.machine ?? null) === (want.machine ?? null));
+    if (fresh || now > want.until) setShared("space-folders.new", null);
+    if (!fresh) return null;
+
+    if (want.restored) forget(want.machine, want.restored);
+    for (const tab of want.tabs ?? []) run("tab.new", { ...tab, space: fresh.id, focus: false });
+
+    const spaceId = localId(fresh), inFolder = folders(want.machine).list.some((x) => x.id === want.id);
+    const own = Object.entries(want.own ?? {}).filter(([, value]) => value);
+    if (!inFolder && own.length === 0) return fresh.id;
+
+    saveFolders(want.machine, (data) => ({
+      ...data,
+      ...(inFolder ? { of: { ...data.of, [spaceId]: want.id } } : {}),
+      ...Object.fromEntries(own.map(([map, value]) => [map, { ...data[map], [spaceId]: value }])),
+    }));
+    return fresh.id;
+  }
+
+  // A space made from the one in front (Herdr's new-space keys, the palette)
+  // goes right under it (see settle): a new space that comes up in front
+  // within a few seconds, on the same machine, the only one that appeared then.
+  // Not one a + made (`made`), nor the spaces of a machine coming in.
+  join(sp, now, made) {
+    const fresh = sp.filter((s) => !this.known.has(s.id));
+    for (const s of fresh) {
+      this.known.add(s.id);
+      if (fresh.length === 1 && s.id !== made && this.front) this.coming[s.id] = { at: now, from: this.front };
+    }
+    for (const [id, c] of Object.entries(this.coming)) if (now - c.at > 3000) delete this.coming[id];
+    const front = sp.find((s) => s.active), c = front && this.coming[front.id];
+    if (c) {
+      delete this.coming[front.id];
+      if ((front.machine ?? null) === c.from.machine) this.settle(sp, front, c.from);
+    }
+    // A space just made isn't where the next one comes from until it shows.
+    if (front && !fresh.some((s) => s.id === front.id)) {
+      const machine = front.machine ?? null, shown = this.seen.find((e) => e.id === front.id);
+      this.front = { id: front.id, machine, folder: shown ? shown.folder : folderOf(front, folders(machine), panes()), near: this.near(front.id) };
+    }
+  }
+
+  // A new space `s` under the space it was made from: in that one's folder, and
+  // after it in Herdr's order, which the list keeps inside a folder (a checkout's
+  // worktrees stay between them). space.move's index is where it ends up, from 1.
+  settle(sp, s, from) {
+    const f = folders(from.machine);
+    if (from.folder && f.of[localId(s)] === undefined && f.list.some((x) => x.id === from.folder)) {
+      saveFolders(from.machine, (data) => ({ ...data, of: { ...data.of, [localId(s)]: from.folder } }));
+    }
+    const i = sp.findIndex((w) => w.id === from.id), j = sp.findIndex((w) => w.id === s.id);
+    if (i >= 0 && j >= 0 && j !== i + 1) run("space.move", { id: s.id, index: j > i ? i + 2 : i + 1 });
+  }
+
+  // Where to go when this space closes: the space shown above it in the list,
+  // else the one below. Spaces in folded folders don't count.
+  near(id) {
+    const list = this.seen.filter((e) => e.shown || e.id === id), i = list.findIndex((e) => e.id === id);
+    return i < 0 ? null : (list[i - 1] ?? list[i + 1])?.id ?? null;
+  }
+
+  // The space in front is gone (closed): show the one above it in the list,
+  // where Herdr picks by its own order, which folders don't change.
+  closed(sp) {
+    const was = this.front;
+    if (!was?.id || sp.some((s) => s.id === was.id)) return;
+    this.front = null;
+    // A machine going away takes its spaces with it: nothing was closed.
+    if (was.machine && !sp.some((s) => s.machine === was.machine)) return;
+    if (was.near && sp.some((s) => s.id === was.near)) run("space.select", { id: was.near });
+  }
+
+  // A machine's folders, each with its spaces and the machines it takes in,
+  // then the spaces in none. A worktree goes where its checkout's space goes.
+  // Every space goes in `seen` in this order, folded away (`hidden`) or not,
+  // for the keys that step through the list.
+  foldered(rows, machine, t, collapsed, { guests = [], nested = false, hidden = false, seen = [] } = {}) {
+    const draw = (r, away) => {
+      seen.push({ id: r.w.id, shown: !away, folder: r.folder });
+      return away ? [] : [collapsed ? this.compact(r, t) : this.row(r, t)];
+    };
+    const f = folders(machine), { list } = f, ps = panes();
+    let parent = null;
+    const placed = rows.map((r) => {
+      if (!r.tree) parent = folderOf(r.w, f, ps);
+      return { ...r, folder: parent, nested };
+    });
+    return [
+      ...list.flatMap((f, n) => {
+        const inside = placed.filter((r) => r.folder === f.id);
+        const visitors = guests.filter((g) => g.folder === f.id);
+        const counted = [...inside, ...visitors.flatMap((g) => g.rows)];
+        const away = hidden || f.folded;
+        return [
+          ...(hidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed)]),
+          ...inside.flatMap((r) => draw(r, away)),
+          ...visitors.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { nested: true, hidden: away, seen })),
+          ...(away || collapsed ? [] : this.archived(machine, f.id, list, t, nested)),
+        ];
+      }),
+      ...placed.filter((r) => !r.folder).flatMap((r) => draw(r, hidden)),
+      ...(hidden || collapsed ? [] : this.archived(machine, null, list, t, nested)),
+    ];
+  }
+
+  folderHead(f, n, machine, inside, t, collapsed) {
+    const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
+    const target = this.pressed !== null && this.overFolder === f.id;
+    // A folder dragged over this one: a line where it would go, as for spaces.
+    const moving = this.moving, aimed = moving && moving.id !== f.id && this.overMove === f.id;
+    // As tall as a space's row, with an 18px tile where a space has its avatar.
+    const head = h_flex().relative().id(`folder-${f.id}`).h(30).flex_none().px(collapsed ? 2 : 8).gap(9).items_center().rounded(8)
+      .text_color(t.foreground).cursor_pointer()
+      .when(target, (el) => el.bg(t.selected).border_1().border_color(t.accent))
+      .when(!target, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(Boolean(moving) && moving.id === f.id && this.overMove !== f.id, (el) => el.opacity(0.5))
+      .when(Boolean(aimed), (el) => el.child(div().absolute().left(0).right(0).h(2).bg(t.accent)
+        .when(moving.index < n, (line) => line.bottom(0)).when(moving.index > n, (line) => line.top(0))))
+      .on_mouse_down("left", () => { this.moving = { machine, id: f.id, index: n }; this.overMove = f.id; })
+      .on_mouse_move((_e, cx) => {
+        if (this.pressed !== null && this.overFolder !== f.id) { this.overFolder = f.id; this.over = null; cx.notify(); }
+        const over = this.moving && (this.moving.machine ?? null) === (machine ?? null) ? f.id : null;
+        if (this.moving && this.overMove !== over) { this.overMove = over; cx.notify(); }
+      })
+      .on_mouse_up("left", (_e, cx) => {
+        if (this.pressed !== null) this.drop(this.pressed, f.id);
+        else if (this.moving && this.moving.id !== f.id && this.overMove === f.id) this.reorder(machine, this.moving.id, f.id);
+        this.endDrag();
+        cx.notify();
+      })
+      .on_click(() => this.toggleFolder(machine, f.id))
+      .on_mouse_down("right", () => openOverlay({ mod: "folders", kind: "popup", width: 210, height: 160, props: { folderMenu: f.id, machine } }));
+    // Built like a space's avatar: a filled 18px tile in the folder's color, its mark in white.
+    const tile = h_flex().size(18).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : t.dim)
+      .child(svg("mods/workspace-chrome/folder.svg").size(13).text_color("#ffffff"));
+    if (collapsed) return head.justify_center().child(tile);
+    return head
+      .child(tile)
+      .child(div().flex_1().min_w(0).truncate().font_medium().child(f.name))
+      // Folded, it still says when something in it is running or needs you.
+      .when(f.folded && status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
+      .when(f.folded && Boolean(status) && status !== "working", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
+      .child(div().id(`folder-add-${f.id}`).flex_none().px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(machine, f.id); }).child("+"))
+      .child(div().flex_none().text_size(11.5).text_color(t.dim).child(String(inside.length)))
+      .child(svg(`mods/workspace-chrome/chevron-${f.folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
+  }
+
+  // Spaces in order, each worktree space moved under its main checkout's.
+  ordered() {
+    const sp = spaces(), ps = panes();
+    const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.repos.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
+    for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
+    const list = sp.map((w, i) => ({ w, i, g: this.repos.git[where(w, ps)] ?? null })).filter((r) => this.shown.has(r.w.id));
+    const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
+    const nested = (r) => r.g?.linked && mains.has(r.g.repo);
+    const out = [];
+    const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
+    for (const r of list) {
+      if (nested(r)) continue;
+      const top = { ...r, tree: null, kids: 0 };
+      out.push(top);
+      if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
+      placed.add(r.g.repo);
+      const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
+      top.kids = kids.length;
+      if (this.foldedRepos.has(r.g.repo)) continue;
+      kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
+    }
+    return out;
+  }
+
+  toggleRepo(repo, cx) {
+    this.foldedRepos.has(repo) ? this.foldedRepos.delete(repo) : this.foldedRepos.add(repo);
+    localStorage.setItem("repos.folded", JSON.stringify([...this.foldedRepos]));
+    cx.notify();
+  }
+
+  // Whether a machine's spaces are still coming in.
+  machineLoading(m) {
+    const layout = machines().find(k => k.name === m)?.layout;
+    return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
+      || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+  }
+
+  loadingRow(m, t, collapsed) {
+    return div().id(`machine-loading-${m ?? "local"}`).h(30).flex_none().px(8).text_size(13).text_color(t.dim).child(collapsed ? "…" : "Loading…");
+  }
+
+  // A machine's header and, unless it's folded, its folders and spaces. In a
+  // folder on this computer (`nested`) the header is indented like the
+  // folder's spaces, and so are the machine's spaces.
+  machineSection(m, mine, t, collapsed, { nested = false, guests = [], hidden = false, seen = [] } = {}) {
+    const machine = this.machines.find(k => k.name === m);
+    const connected = !m || machine?.state === "connected";
+    const folded = this.folded.has(m);
+    // Drawn as the agents list's group headers: the first under the heading, later ones 8px apart.
+    const first = !m && !nested;
+    const tool = (id, label, icon, action) => div().id(id).size(20).flex_none().flex().items_center().justify_center().rounded(4)
+      .role("button").accessibility_label(label).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); action(); }).child(svg(`mods/workspace-chrome/${icon}.svg`).size(12));
+    const head = h_flex().id(`machine-${m ?? "local"}`).when(!first, el => el.pt(8)).h(first ? 22 : 30).flex_none().pl(collapsed ? 2 : nested ? 26 : 8).pr(collapsed ? 2 : 8).gap(4).items_center()
+      .text_size(11).font_medium().text_color(t.dim)
+      .on_click((_e, cx) => {
+        folded ? this.folded.delete(m) : this.folded.add(m);
+        localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+        cx.notify();
+      })
+      .child(svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(14).flex_none())
+      .when(!collapsed, el => el.child(div().flex_1().min_w(0).truncate().child(m ?? "This computer"))
+        .when(!connected, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
+        .when(connected, el => el.child(tool(`machine-folder-${m ?? "local"}`, "New folder here", "folder-plus", () => this.newFolder(m))))
+        .when(connected, el => el.child(tool(`machine-add-${m ?? "local"}`, "New space here", "plus", () => newSpaceIn(m, null))))
+        .child(div().size(6).rounded_full().flex_none().bg(connected ? t.ansi2 : t.dim))
+        .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).flex_none()));
+    const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(30).flex_none().pl(nested ? 26 : 8).pr(8).gap(8).items_center().rounded(8)
+      .text_size(13).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .on_click(() => newSpaceIn(m, null))
+      .child(svg("mods/workspace-chrome/plus.svg").size(12)).when(!collapsed, el => el.child("New space there"));
+    const body = mine.length || guests.length ? this.foldered(mine, m, t, collapsed, { guests, nested, hidden: hidden || folded, seen })
+      : [this.machineLoading(m) ? this.loadingRow(m, t, collapsed) : empty];
+    return hidden ? [] : [head, ...(folded ? [] : body)];
+  }
+
+  // The rows, under a header per machine once one isn't this computer. A
+  // machine a folder here takes in shows in that folder instead. `seen`
+  // collects the spaces in this order (see foldered).
+  grouped(t, collapsed, seen = []) {
+    const rows = this.ordered(), ps = panes();
+    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name)])].sort();
+    const guests = remote.map((m) => {
+      const mine = rows.filter((r) => r.w.machine === m);
+      return { m, rows: mine, folder: machineFolder(m, mine, ps) };
+    });
+    const housed = guests.filter((g) => g.folder);
+    const loose = guests.filter((g) => !g.folder);
+    const local = rows.filter((r) => !r.w.machine);
+    if (!loose.length) {
+      return this.machineLoading(null) && !local.length && !housed.length ? [this.loadingRow(null, t, collapsed)] : this.foldered(local, null, t, collapsed, { guests: housed, seen });
+    }
+    return [
+      ...this.machineSection(null, local, t, collapsed, { guests: housed, seen }),
+      ...loose.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { seen })),
+    ];
+  }
+
+  // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
+  // branch goes when the name already says it (a worktree is named after its branch),
+  // and master/main go: nearly every space is on one.
+  gitTail(g, tree, w, t) {
+    const name = w.name;
+    const raw = g.branch ?? "detached";
+    const same = (a) => a.toLowerCase() === name.toLowerCase();
+    const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
+    const repo = tree || same(g.name) ? "" : g.name;
+    const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
+    return h_flex()
+      .flex_1()
+      .min_w(0)
+      .gap(4)
+      .justify_end()
+      .items_center()
+      .text_size(11)
+      .text_color(t.dim)
+      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
+      .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
+      .when(g.behind > 0, (el) => el.child(div().id(`space-pull-${w.id}`).flex_none().px(2).rounded(4).cursor_pointer().text_color(t.ansi1)
+        .hover((s) => s.bg(t.hover)).role("button").accessibility_label(`Pull ${w.name}`)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); pull(w); }).child(`\u2193${g.behind}`)));
+  }
+
+  row({ w, i, g, tree, folder, nested, kids = 0 }, t) {
+    const on = w.active;
+    const colors = shared("space.colors") ?? {};
+    const color = colors[w.id] ?? "ansi6";
+    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+    // A checkout with worktrees folds them as an agent folds its sub-agents: hovered, its
+    // avatar turns into the arrow; folded, a dim count at the end says how many and opens them.
+    const folded = kids > 0 && this.foldedRepos.has(g.repo);
+    const stop = (_e, cx) => cx.stop_propagation();
+    const toggle = (_e, cx) => { cx.stop_propagation(); this.toggleRepo(g.repo, cx); };
+    const indent = folder || nested ? 26 : 8;
+    // The tree lines run from the center of the checkout's 18px avatar.
+    const line = indent + 8.25;
+    return v_flex()
+      .relative()
+      .id(`space-${w.id}`)
+      .pl(indent)
+      .pr(8)
+      .h(30)
+      .flex_none()
+      .justify_center()
+      .rounded(8)
+      .role("button")
+      .accessibility_label(w.name)
+      .when(on, (el) => el.bg(t.selected))
+      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_hover((over, cx) => this.hover(w.id, over, cx))
+      .when(this.pressed === i && this.over !== i, (el) => el.opacity(0.5))
+      .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) => el.child(
+        div().absolute().left(0).right(0).h(2).bg(t.accent)
+          .when(this.pressed < i, line => line.bottom(0))
+          .when(this.pressed > i, line => line.top(0)),
+      ))
+      .on_mouse_down("left", () => {
+        this.pressed = i;
+        this.over = i;
+      })
+      .on_mouse_move((_e, cx) => {
+        const source = spaces()[this.pressed];
+        const over = source && (source.machine ?? null) === (w.machine ?? null) ? i : null;
+        if (this.pressed !== null && (this.over !== over || this.overFolder !== null)) {
+          this.over = over;
+          this.overFolder = null;
+          cx.notify();
+        }
+      })
+      .on_mouse_up("left", (_e, cx) => {
+        const from = this.pressed;
+        const over = this.over;
+        this.pressed = null;
+        this.over = null;
+        // Dropped on a space: it goes to that place, and into that space's folder.
+        if (from !== null && over === i && from !== i) { this.drop(from, folder); run("space.move", { id: spaces()[from].id, index: i + 1 }); }
+        else if (from === i) select(w);
+        cx.notify();
+      })
+      .on_mouse_down("right", (_e, cx) => { this.hovered = null; cx.notify(); this.menu(w, folder); })
+      // The same tree lines as sub-agents: from the checkout's avatar center, turning into the branch icon.
+      .when(tree === "├─", el => el.child(div().absolute().left(line).top(0).bottom(0).w(1.5).bg(t.input)))
+      .when(Boolean(tree), el => el.child(div().absolute().left(line).top(-4).h(19).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input)))
+      .child(
+        h_flex()
+          .w_full().min_w(0)
+          .gap(8)
+          .items_center()
+          .when(Boolean(tree), el => el.pl(20).child(h_flex().size(18).flex_none().items_center().justify_center()
+            .child(svg("mods/workspace-chrome/branch.svg").size(16).text_color(t.dim))))
+          .when(!tree && kids > 0 && this.hovered === w.id, el => el.child(h_flex().id(`space-fold-${w.id}`).size(18).flex_none().items_center().justify_center()
+            .role("button").accessibility_label(folded ? "Expand worktrees" : "Collapse worktrees")
+            .on_mouse_down("left", stop).on_click(toggle)
+            .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).text_color(t.foreground))))
+          .when(!tree && !(kids > 0 && this.hovered === w.id), el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(11).font_bold().text_color("#ffffff").child(initial(w.name))))
+          .child(div().min_w(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
+          .child(g ? this.gitTail(g, tree, w, t) : div().flex_1())
+          .when(folded, el => el.child(div().id(`space-count-${w.id}`).h(20).min_w(20).px(4).flex_none().flex().items_center().justify_center().rounded(4)
+            .text_size(11).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+            .role("button").accessibility_label("Expand worktrees")
+            .on_mouse_down("left", stop).on_click(toggle).child(String(kids))))
+          .when(this.hovered === w.id, el => el.child(this.tool(`space-archive-${w.id}`, "Archive space", "mods/workspace-chrome/archive.svg", t, (cx) => this.archive(w, folder, cx)))),
+      );
+  }
+
+  hover(id, over, cx) {
+    if (over) this.hovered = id;
+    else if (this.hovered === id) this.hovered = null;
+    cx.notify();
+  }
+
+  // A 20px icon button inside a row, which neither drags nor selects the row.
+  tool(id, label, icon, t, action) {
+    return h_flex().id(id).size(20).flex_none().items_center().justify_center().rounded(4).text_color(t.dim)
+      .role("button").accessibility_label(label).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((click, cx) => { cx.stop_propagation(); action(cx, click); })
+      .child(svg(icon).size(12));
+  }
+
+  // A folder's archived spaces (folder null: those in none, or in a folder since
+  // deleted), newest first, behind one row at the folder's end.
+  archived(machine, folder, list, t, nested) {
+    const ids = new Set(list.map((x) => x.id));
+    const mine = (folders(machine).archive ?? []).filter((e) => (ids.has(e.folder) ? e.folder : null) === folder).reverse();
+    if (!mine.length) return [];
+    const at = `${machine ?? ""}/${folder ?? ""}`, open = this.openArchives.has(at);
+    const indent = folder || nested ? 26 : 8;
+    const head = h_flex().id(`archive-${at}`).h(30).flex_none().pl(indent).pr(8).gap(8).items_center().rounded(8)
+      .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .role("button").accessibility_label(open ? "Hide archived spaces" : "Show archived spaces")
+      .on_click((_e, cx) => this.toggleArchive(at, cx))
+      .on_mouse_down("right", () => openOverlay({ mod: "folders", kind: "popup", width: 250, height: 230, props: { archiveMenu: true, folder, machine } }))
+      .child(h_flex().size(18).flex_none().items_center().justify_center().child(svg("mods/workspace-chrome/archive.svg").size(13)))
+      .child(div().flex_1().min_w(0).truncate().child("Archive"))
+      .child(div().flex_none().text_size(11.5).child(String(mine.length)))
+      .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none());
+    return open ? [head, ...mine.map((e) => this.archivedRow(machine, e, indent, t))] : [head];
+  }
+
+  // Hovered, its age turns into the restore button; deleting is only in the right-click menu, so a stray click loses nothing.
+  archivedRow(machine, e, indent, t) {
+    return h_flex().id(`archived-${e.id}`).h(30).flex_none().pl(indent).pr(8).gap(8).items_center().rounded(8)
+      .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_hover((over, cx) => this.hover(e.id, over, cx))
+      .on_mouse_down("right", (_e, cx) => { this.hovered = null; cx.notify(); openOverlay({ mod: "folders", kind: "popup", width: 230, height: 141, props: { archivedMenu: e.id, machine } }); })
+      .child(h_flex().size(18).flex_none().rounded(5).bg(t.input).items_center().justify_center().text_size(11).font_bold()
+        .child(initial(e.label)))
+      .child(div().flex_1().min_w(0).truncate().child(e.label))
+      .child(this.hovered === e.id ? this.restoreTool(machine, e, t)
+        : div().flex_none().text_size(11).text_color(t.dim).child(ago(e.at)));
+  }
+
+  // Restores the way the entry's folder says; with Shift, the other way.
+  restoreTool(machine, e, t) {
+    const mode = restoreMode(machine, e), other = otherMode(mode);
+    const label = `${RESTORE_LABEL[mode]} (Shift: ${RESTORE_LABEL[other].toLowerCase()})`;
+    return this.tool(`archived-restore-${e.id}`, label, "mods/folders/archive-restore.svg", t,
+      (cx, click) => this.restore(machine, e, click.modifiers.shift ? other : mode, cx)).tooltip(label);
+  }
+
+  saveOpenArchives() {
+    localStorage.setItem("archive.open", JSON.stringify([...this.openArchives]));
+  }
+
+  endDrag() {
+    this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null;
+  }
+
+  toggleArchive(at, cx) {
+    this.openArchives.has(at) ? this.openArchives.delete(at) : this.openArchives.add(at);
+    this.saveOpenArchives();
+    cx.notify();
+  }
+
+  compact({ w, i }, t) {
+    return h_flex()
+      .id(`space-${w.id}`)
+      .h(26)
+      .flex_none()
+      .justify_center()
+      .gap(4)
+      .when(w.active, (el) => el.bg(t.raised))
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => select(w))
+      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
+      .child(div().text_color(tone(t, w.status)).child(glyph(w.status)));
+  }
+
+  view(t) {
+    const collapsed = narrow();
+    const sp = spaces();
+    const ids = new Set(sp.map(p => p.id));
+    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
+    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
+    for (const p of sp) {
+      if (p.name === "~") continue;
+      const color = folders(p.machine ?? null).colors?.[localId(p)] ?? autoColor(localId(p));
+      if (kept[p.id] !== color) { kept[p.id] = color; changed = true; }
+    }
+    if (changed) setShared("space.colors", kept);
+    // While a space in a folder is dragged, a place to drop it out of the folder.
+    const dragged = this.pressed !== null ? spaces()[this.pressed] : null;
+    const leaving = Boolean(dragged && folderOf(dragged, folders(dragged.machine ?? null), panes()));
+    const button = (id, label, icon, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6)
+      .role("button").accessibility_label(label).hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14));
+    const seen = [], rows = this.grouped(t, collapsed, seen);
+    this.seen = seen;
+    return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
+      .child(h_flex().id("spaces-heading").h(32).flex_none().pl(16).pr(10).items_center().justify_between().text_size(12).font_medium().text_color(t.dim)
+        .when(!collapsed, el => el.child(div().text_color(t.muted).child("Spaces")))
+        .child(h_flex().gap(2)
+          .when(!collapsed, el => el.child(button("folder-new", "New folder", "folder-plus", () => this.newFolder(null))))
+          .child(button("space-new", "New space", "plus", () => newSpaceIn(null, null)))))
+      .child(v_flex().id("space-list").flex_1().min_h(0).overflow_y_scroll()
+        // Released anywhere but on a space or a folder: out of its folder.
+        .on_mouse_up("left", (_e, cx) => {
+          if (this.pressed !== null) this.drop(this.pressed, null);
+          this.endDrag();
+          cx.notify();
+        })
+        .child(v_flex().id("space-content").w_full().flex_none().px(8).pb(8)
+          .children(rows)
+          .when(leaving && !collapsed, el => el.child(div().id("folder-out").mt(6).h(34).flex_none().flex().items_center().justify_center()
+            .rounded(8).border_1().border_dashed().border_color(this.overFolder === "out" ? t.accent : t.border)
+            .text_size(12).text_color(this.overFolder === "out" ? t.foreground : t.dim)
+            .on_mouse_move((_e, cx) => { if (this.overFolder !== "out") { this.overFolder = "out"; this.over = null; cx.notify(); } })
+            .child("Drop here to take it out of its folder")))));
+  }
+}

@@ -1,0 +1,99 @@
+// The sidebar's right-click menus, each drawn from the props its overlay was opened with: a folder's, a space's,
+//  an archived space's and an archive's.
+
+import { div, svg } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { closeOverlay, openOverlay, run } from "herdr";
+import { folders, localId, paintFolder, paintSpace, saveFolders, sidebarJob, spaces } from "./store.js";
+import { forget } from "./archive.js";
+import { MARK } from "./colors.js";
+import { pull } from "./git.js";
+import { MODE_NAME, RESTORE_LABEL, everyMode, otherMode, restoreMode, setEvery, setRestore } from "./restore.js";
+
+// A right-click menu's row, led by an icon, a check mark column or nothing; a click closes the menu first.
+function menuItem(t, overlay, key, label, action, { icon = null, checked = null, tone = null } = {}) {
+  return h_flex().id(key).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+    .when(Boolean(tone), (el) => el.text_color(tone))
+    .hover((el) => el.bg(t.hover)).on_click(() => { closeOverlay(overlay); action(); })
+    .when(Boolean(icon), (el) => el.child(svg(icon).size(13).flex_none().text_color(tone ?? t.muted)))
+    .when(checked !== null, (el) => el.child(div().w(13).flex_none().text_color(t.muted).child(checked ? "✓" : "")))
+    .child(label);
+}
+
+export function folderMenuView(t, menu) {
+  const { id, machine, overlay } = menu;
+  const item = (key, label, action) => menuItem(t, overlay, key, label, action);
+  const current = folders(machine).list.find((x) => x.id === id)?.color ?? null;
+  const swatch = (color) => div().id(`folder-color-${color ?? "grey"}`).size(20).flex_none().rounded(10).cursor_pointer()
+    .bg(color ? MARK[color] : t.dim).border_2().border_color(color === current ? t.foreground : t.popover)
+    .hover((s) => s.border_color(t.muted)).on_click(() => { paintFolder(machine, id, color); closeOverlay(overlay); });
+  return v_flex().id("folder-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
+    .child(h_flex().px(8).pt(6).pb(8).gap(6).items_center().children([null, ...Object.keys(MARK)].map(swatch)))
+    .child(item("folder-space", "New space here", () => sidebarJob({ do: "new", machine, id })))
+    .child(item("folder-edit", "Edit folder…", () => openOverlay({ mod: "folders", kind: "dialog", width: 460, props: { edit: id, machine } })))
+    .child(item("folder-delete", "Delete folder", () => {
+      // Its archived spaces stay, in no folder.
+      saveFolders(machine, (f) => ({
+        ...f,
+        list: f.list.filter((x) => x.id !== id),
+        of: Object.fromEntries(Object.entries(f.of).filter(([, v]) => v !== id)),
+        archive: (f.archive ?? []).map((e) => e.folder === id ? { ...e, folder: null } : e),
+      }));
+    }));
+}
+
+// Herdr's own space menu (the `menu` mod) with the space's colour, git pull and
+// archive added. A colour of "auto" drops the choice, and the space's id picks
+// its color again.
+export function spaceMenuView(t, menu) {
+  const { id, machine, git, folder, overlay } = menu, s = spaces().find((x) => x.id === id);
+  if (!s) return div();
+  const current = folders(machine).colors?.[localId(s)] ?? null;
+  const paint = (color) => { paintSpace(s, machine, color); closeOverlay(overlay); };
+  const swatch = (color) => div().id(`space-color-${color ?? "auto"}`).size(20).flex_none().rounded(10).cursor_pointer()
+    .bg(color ? MARK[color] : t.input).border_2().border_color(color === current ? t.foreground : t.popover)
+    .hover((el) => el.border_color(t.muted)).on_click(() => paint(color))
+    .when(!color, (el) => el.flex().items_center().justify_center().child(svg("mods/folders/auto.svg").size(12).text_color(t.muted)));
+  const item = (key, label, icon, action, tone = null) => menuItem(t, overlay, key, label, action, { icon: `mods/workspace-chrome/${icon}.svg`, tone });
+  const worktree = (action, size) => () => openOverlay({ mod: "worktree", kind: "dialog", ...size, props: { space: id, action } });
+  return v_flex().id("space-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
+    .child(h_flex().px(8).pt(6).pb(8).gap(6).items_center().children([...Object.keys(MARK), null].map(swatch)))
+    .child(item("space-edit", "Edit space…", "square-pen", () => openOverlay({ mod: "folders", kind: "dialog", width: 460, props: { editSpace: id, machine } })))
+    .when(Boolean(git), (el) => el
+      .child(item("space-pull", "Git pull", "git-branch", () => pull(s)))
+      .child(item("space-worktree-new", "New worktree", "git-branch", worktree("new", { width: 440, height: 260 })))
+      .child(item("space-worktree-open", "Open worktree", "git-branch", worktree("open", { width: 560, height: 480 }))))
+    .when(git === "linked", (el) => el.child(item("space-worktree-remove", "Remove worktree", "git-branch", worktree("remove", { width: 440, height: 260 }))))
+    .child(item("space-archive", "Archive", "archive", () => sidebarJob({ do: "archive", id, folder })))
+    .child(item("space-close", "Close", "x", () => run("space.close", { id }), t.ansi1));
+}
+
+export function archivedMenuView(t, menu) {
+  const { id, machine, overlay } = menu;
+  const entry = (folders(machine).archive ?? []).find((x) => x.id === id);
+  const item = (key, label, icon, action, tone = null) => menuItem(t, overlay, key, label, () => { if (entry) action(); }, { icon, tone });
+  const mode = entry ? restoreMode(machine, entry) : "resume";
+  const restoreItem = (key, choice) => item(key, RESTORE_LABEL[choice], "mods/folders/archive-restore.svg", () => sidebarJob({ do: "restore", machine, id, mode: choice }));
+  return v_flex().id("archived-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
+    .child(item("archived-edit", "Edit space…", "mods/workspace-chrome/square-pen.svg", () => openOverlay({ mod: "folders", kind: "dialog", width: 460, props: { editArchived: id, machine } })))
+    .child(restoreItem("archived-restore", mode))
+    .child(restoreItem("archived-restore-other", otherMode(mode)))
+    .child(item("archived-delete", "Delete", "mods/folders/trash.svg", () => forget(machine, id), t.ansi1));
+}
+
+// An archive's right-click menu: how its folder restores a Claude Code tab, and how every folder does.
+export function archiveMenuView(t, menu) {
+  const { folder, machine, overlay } = menu;
+  const own = folders(machine).list.find((x) => x.id === folder)?.restore ?? null, every = everyMode();
+  const heading = (label) => div().px(10).pt(6).pb(2).text_size(11.5).text_color(t.dim).child(label);
+  const item = (key, label, chosen, action) => menuItem(t, overlay, key, label, action, { checked: chosen });
+  return v_flex().id("archive-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
+    .when(Boolean(folder), (el) => el
+      .child(heading("Restoring in this folder"))
+      .child(item("archive-folder-every", `As every folder: ${MODE_NAME[every].toLowerCase()}`, own === null, () => setRestore(machine, folder, null)))
+      .child(item("archive-folder-resume", MODE_NAME.resume, own === "resume", () => setRestore(machine, folder, "resume")))
+      .child(item("archive-folder-new", MODE_NAME.new, own === "new", () => setRestore(machine, folder, "new"))))
+    .child(heading("Restoring in every folder"))
+    .child(item("archive-every-resume", MODE_NAME.resume, every === "resume", () => setEvery("resume")))
+    .child(item("archive-every-new", MODE_NAME.new, every === "new", () => setEvery("new")));
+}

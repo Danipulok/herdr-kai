@@ -1,0 +1,138 @@
+// What the folders mod reads from Herdr and keeps: the read-once cache, each machine's folders file and its saves,
+//  and the shared keys the sidebar and its overlays hand each other.
+
+import * as herdr from "herdr";
+import { exec, run } from "herdr";
+
+// Each host read copies its value out of Herdr, and a render read the folders 61 times, spaces and
+//  panes once per section and the colors once per row: on a loaded machine that took a render past
+//  the shell's 50 ms budget, which interrupts it and shows the error banner over the sidebar.
+//  https://github.com/herdrdev/herdr-app/blob/034f8b85f7e6bb71f8ff55cb4a80c548b2578c0f/vendor/gpui-kit/crates/shell/src/engine/quickjs/sandbox.rs#L436-L441
+//  So within one render, or one pass of a timer, every value is read once.
+let frame = null;
+const once = (name, read) => {
+  if (!frame) return read();
+  if (!frame.has(name)) frame.set(name, read());
+  return frame.get(name);
+};
+export const readingOnce = (work) => {
+  frame = new Map();
+  try {
+    return work();
+  } finally {
+    frame = null;
+  }
+};
+export const spaces = () => once("spaces", herdr.spaces);
+export const agents = () => once("agents", herdr.agents);
+export const panes = () => once("panes", herdr.panes);
+export const machines = () => once("machines", herdr.machines);
+export const layout = () => once("layout", herdr.layout);
+export const shared = (name) => once(`shared ${name}`, () => herdr.shared(name));
+export const setShared = (name, value) => {
+  frame?.delete(`shared ${name}`);
+  herdr.setShared(name, value);
+};
+
+// A machine's folders live in a file in its home, so every screen showing its
+// spaces shows the same folders: { list: [{ id, name, folded }], of: { spaceId:
+// folderId }, archive, at }, with space ids as that machine knows them. While this runs,
+// shared state holds them per machine ("" is this computer), so the sidebar, a
+// folder's menu and its edit dialog see a change at once.
+const FILE = "~/.config/herdr-space-folders.json";
+export const key = (machine) => machine ?? "";
+export const all = () => shared("space-folders") ?? {};
+export const folders = (machine) => all()[key(machine)] ?? { list: [], of: {}, archive: [], colors: {} };
+export const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
+
+export async function readFolders(machine) {
+  const r = await exec("sh", ["-c", `cat ${FILE} 2>/dev/null`], { on: machine });
+  try {
+    const d = JSON.parse(r.stdout);
+    return { ...d, list: d.list ?? [], of: d.of ?? {}, archive: d.archive ?? [], at: d.at ?? 0 };
+  } catch { return null; }
+}
+
+// A machine's home, asked once, for a start folder written with "~".
+export const homes = {};
+export async function expand(machine, path) {
+  if (!path?.startsWith("~")) return path;
+  homes[key(machine)] ??= (await exec("sh", ["-c", 'printf %s "$HOME"'], { on: machine })).stdout.trim();
+  return homes[key(machine)] + path.slice(1);
+}
+
+export async function isFolder(machine, folder) {
+  if (!folder || /[*?[]/.test(folder)) return false;
+  const r = await exec("test", ["-d", folder], { on: machine }).catch(() => null);
+  return r?.code === 0;
+}
+
+export const JOB = "folders.job";
+
+// Hands a menu's action to the sidebar (see `job` in `sidebar.js`).
+export function sidebarJob(job) {
+  setShared(JOB, job);
+  run("folders.job");
+}
+
+// `change` maps a machine's folders to the next ones. It is shown at once and
+//  written one save at a time per machine; a file written since the copy it was
+//  made from (Ovis writes it too) gets `change` instead, or the save would undo that.
+// A reload of this mod leaves an `exec` in flight unsettled for good (`herdr-app check`:
+//  "a reload stranded script tasks that will never settle"), which held every later save
+//  until the next deploy. Each `exec` settles within its 30 s default timeout,
+//  so a queue that has not moved for STUCK ms is stranded and starts over.
+const STUCK = 45000;
+const saving = {};
+export function saveFolders(machine, change) {
+  const next = (data) => ({ ...change(data), at: Date.now() });
+  const base = folders(machine), shown = next(base);
+  setShared("space-folders", { ...all(), [key(machine)]: shown });
+
+  let queue = saving[key(machine)];
+  if (!queue || (queue.pending > 0 && Date.now() - queue.moved > STUCK)) {
+    queue = saving[key(machine)] = { tail: Promise.resolve(), pending: 0, moved: Date.now() };
+  }
+
+  if (queue.pending === 0) queue.moved = Date.now();
+  queue.pending++;
+  queue.tail = queue.tail.then(async () => {
+    queue.moved = Date.now();
+    const read = await readFolders(machine).catch(() => null);
+    const data = read && read.at > (base.at ?? 0) ? next(read) : shown;
+    if (data !== shown) setShared("space-folders", { ...all(), [key(machine)]: data });
+
+    queue.moved = Date.now();
+    await exec("sh", ["-c", `mkdir -p ~/.config && printf '%s\\n' "$1" > ${FILE}.tmp && mv ${FILE}.tmp ${FILE}`, "sh", JSON.stringify(data)], { on: machine });
+  }).catch(() => null).finally(() => {
+    queue.pending--;
+    queue.moved = Date.now();
+  });
+}
+
+// A space's folder set by hand, or `null` to follow its terminals until an agent runs in it (see `pinAgentSpaces` in `sidebar.js`).
+export function pin(s, folder) {
+  const spaceId = localId(s);
+  saveFolders(s.machine ?? null, (data) => {
+    const { [spaceId]: _, ...pins } = data.pins ?? {};
+    return { ...data, pins: folder ? { ...pins, [spaceId]: folder } : pins };
+  });
+}
+
+// A space's own color, or null to let its id pick one again.
+export function paintSpace(space, machine, color) {
+  const colorId = localId(space);
+  saveFolders(machine, (data) => {
+    const { [colorId]: _, ...colors } = data.colors ?? {};
+    return { ...data, colors: color ? { ...colors, [colorId]: color } : colors };
+  });
+  if (color) return;
+
+  const { [space.id]: _gone, ...rest } = shared("space.colors") ?? {};
+  setShared("space.colors", rest);
+}
+
+// One of the spaces' avatar colors, or null for grey.
+export function paintFolder(machine, id, color) {
+  saveFolders(machine, (f) => ({ ...f, list: f.list.map((x) => x.id === id ? { ...x, color } : x) }));
+}
