@@ -221,7 +221,7 @@ export class Sidebar {
   }
 
   // A space's folder stays where its first agent started, whatever its terminals `cd` to later:
-  //  the record of `hc-resume.py`, else, with none, the folder the space shows now. A machine
+  //  the folder its agent's own chat started in, else, with none, the folder the space shows now. A machine
   //  that can't be asked pins nothing, so a remote space is not pinned to a folder it moved to.
   pinAgentSpaces(sp, cx) {
     const ps = panes(), all = agents();

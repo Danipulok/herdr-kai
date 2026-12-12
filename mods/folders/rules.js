@@ -1,6 +1,7 @@
 // Where a space belongs: the folder whose rules take it, the folder it works in, and where a new one starts.
 
-import { exec, notify, run } from "herdr";
+import { notify, run } from "herdr";
+import { agentSession } from "./sessions.js";
 import { expand, folders, isFolder, localId, panes, setShared, spaces } from "./store.js";
 
 // A rule of "Collect spaces from" takes a folder and everything in it. "~" is
@@ -66,12 +67,16 @@ export function place(s, ps) {
   return live;
 }
 
-// The folder the space's last Claude Code session started in, which `hc-resume.py` records per terminal:
-//  "" when no terminal has a record, null when the machine could not be asked.
+// The folder the first of the space's agents with a chat started it in: "" when none has one yet, null when Herdr
+//  could not be asked.
 export async function agentStartFolder(machine, terminals) {
-  const script = 'cd "${XDG_STATE_HOME:-$HOME/.local/state}/claude-hc-resume/${HC_SESSION:-default}" 2>/dev/null || exit 0; ls -t -- "$@" 2>/dev/null | head -1 | xargs -r sed -n 2p';
-  const r = await exec("sh", ["-c", script, "sh", ...terminals], { on: machine }).catch(() => null);
-  return r?.code === 0 ? r.stdout.trim() : null;
+  for (const terminal of terminals) {
+    const found = await agentSession(machine, terminal);
+    if (found === undefined) return null;
+    if (found?.cwd) return found.cwd;
+  }
+
+  return "";
 }
 
 export const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);

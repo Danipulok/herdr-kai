@@ -213,7 +213,7 @@ Switched off in the update dialog and on again from the command line. See Update
 | `~/.config/herdr-app/` (or `$XDG_CONFIG_HOME/herdr-app`) | The deployed mods and layout, `keys.json`, `settings.json` |
 | `~/.local/state/herdr-mods/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-mods`) | The notification log, one JSON line each. See Agents. |
 | `~/.cache/herdr-mods/<version>` (or `$XDG_CACHE_HOME/herdr-mods`) | Releases Update downloaded |
-| `~/.local/state/claude-hc-resume/<HC_SESSION>/<terminal>` (or `$XDG_STATE_HOME/claude-hc-resume`) | A terminal's Claude Code session and the folder it started in, read when a space is archived and when its first agent runs |
+| `~/.claude/sessions/<pid>.json` (or `$CLAUDE_CONFIG_DIR/sessions`) | Claude Code's own file per running process: its session and the folder it started in, read when a space is archived and when its first agent runs |
 <!-- --8<-- [end:configuration] -->
 
 <!-- --8<-- [start:install] -->
@@ -223,10 +223,7 @@ Switched off in the update dialog and on again from the command line. See Update
 - The `t3-*` mods of [herdr-t3](https://github.com/JinJieBeWater/herdr-t3), installed as its README says: the layout uses its `t3-chrome`, `t3-tabs` and `t3-inbox` mods.
 - [`just`](https://github.com/casey/just) and [`jq`](https://jqlang.org).
 
-Optional, for Restore to resume a chat; without them Restore opens a plain terminal in the same folder:
-
-- Claude Code: a `SessionStart` hook writing the session id and the folder Claude started in, one per line, to the `claude-hc-resume` file [Configuration](#configuration) names, `<terminal>` being `$HC_TERMINAL_ID` and `<HC_SESSION>` `default` when unset.
-- OpenCode: [Ovis](https://github.com/devswha/ovis) running on the machine, which names each terminal's OpenCode sessions in its `ovis.opencode` label.
+Restore resumes a Claude Code or OpenCode chat with nothing else installed: the session comes from Claude Code's own file per process and from `opencode session list`, the chat whose title the terminal shows. A tab whose agent had already quit when it was archived comes back as a plain terminal in the same folder.
 
 ## Install
 
