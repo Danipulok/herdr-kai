@@ -6,7 +6,9 @@ import { checking, exec } from "herdr";
 // Herdr's finish toasts, closed by toast-filter and rung again by agent-list once the agent stayed done.
 export const FINISHES = "agents.finishes";
 
-const APPEND = 'dir="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-mods" && mkdir -p "$dir" && printf "%s\\n" "$1" >> "$dir/notifications.jsonl"';
+// Keeps the newest 2000 lines, trimmed once past 2400 so most appends rewrite nothing.
+const APPEND = 'dir="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-mods" && mkdir -p "$dir" && f="$dir/notifications.jsonl"'
+  + ' && printf "%s\\n" "$1" >> "$f" && if [ "$(wc -l < "$f")" -gt 2400 ]; then tail -n 2000 "$f" > "$f.$$" && mv "$f.$$" "$f"; fi';
 
 const pad = (number) => String(number).padStart(2, "0");
 
