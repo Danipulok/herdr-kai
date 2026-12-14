@@ -11,8 +11,6 @@
     "ctrl-space shift-p": "folders.prev",
     "cmd-shift-w": "folders.archive",
     "ctrl-shift-w": "folders.archive",
-    "alt-shift-s": "folders.new",
-    "ctrl-v": "terminal.paste",
-    "ctrl-shift-t": "tab.new"
+    "alt-shift-s": "folders.new"
   }
 }

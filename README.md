@@ -143,8 +143,6 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 | `cmd-shift-b` | Show or hide the sidebar (herdr-t3) |
 | `cmd-shift-a` | Switch between the tab and the agent view (herdr-t3) |
 | `cmd-shift-s` | Settle an agent in the inbox (herdr-t3) |
-| `ctrl-v` | Paste into the terminal |
-| `ctrl-shift-t` | New tab |
 
 </details>
 <!-- --8<-- [end:features] -->
