@@ -102,9 +102,7 @@ export class Sidebar {
     this.folded = savedSet("machines.folded");
     this.foldedRepos = savedSet("repos.folded");
     this.openArchives = savedSet("archive.open");
-    this.folderLabels = new Map();
     // Not in the render: reading every agent there took a render past the shell's budget.
-    cx.timer.every(1000, () => readingOnce(() => this.labelFolders(spaces())));
     this.placing = new Set();
     cx.timer.every(1000, (cx) => readingOnce(() => this.pinAgentSpaces(spaces(), cx)));
     this.refreshMachines(cx);
@@ -205,19 +203,6 @@ export class Sidebar {
       try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
       cx.notify();
     });
-  }
-
-  // A tool reading Herdr labels groups agents by folder from this one; `key=` removes it.
-  labelFolders(sp) {
-    const ps = panes(), all = agents();
-    for (const s of sp) {
-      const f = folders(s.machine ?? null), id = folderOf(s, f, ps), name = f.list.find((x) => x.id === id)?.name ?? "";
-      for (const a of all.filter((a) => a.space === s.id)) {
-        if (this.folderLabels.get(a.address) === name) continue;
-        this.folderLabels.set(a.address, name);
-        hc(["label", a.address, `herdr.folder=${name}`]).catch(() => this.folderLabels.delete(a.address));
-      }
-    }
   }
 
   // A space's folder stays where its first agent started, whatever its terminals `cd` to later:

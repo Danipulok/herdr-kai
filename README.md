@@ -81,7 +81,6 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - Right-click a space: color swatches with an automatic one (picked from the space's id, so it never changes on its own), Edit space… (name, its folder, empty for where its first agent started, its color with the same editor as Edit folder, and how its Claude Code chat restores), Git pull, New worktree, Open worktree, Remove worktree (linked ones), Archive, Close.
 - A space made from the front one (keys, palette) lands right under it in the same folder; one made from a folder's `+` joins that folder. Closing the front space selects the one above it.
 - Spaces of another machine get their own header, or sit inside the first folder whose rules match. The header folds on a click, carries New folder here and New space here while the machine is connected, and shows its state (`asleep`) while it is not.
-- Every agent's terminal gets the label `herdr.folder=<folder name>` (`hc label`), kept in step with its space's folder, so a tool reading Herdr labels, such as a Telegram bridge naming its topics, can group agents by folder.
 - Narrower than 160px, the list draws a compact rail of avatars.
 
 </details>
