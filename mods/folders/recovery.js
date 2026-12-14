@@ -1,29 +1,47 @@
-// Brings a Claude Code or OpenCode chat back after herdr-core recovered its terminal (a reboot, a crashed core).
-//  The core relaunches only a program that reports its resume command over OSC 7577; these two do not,
-//  so their terminal comes back as a bare shell with a new pid, an empty title and every label kept.
-//  https://github.com/herdrdev/herdr-core/blob/d21484342a1431b018f41e753b328ad049983649/crates/herdr-core/src/resume.rs#L109-L132
-// Each agent terminal of this computer carries its chat in the label `folders.chat`: { agent, session, folder, shell }.
+// Brings an agent's chat back after herdr-core recovered its terminal (a reboot, a crashed core).
+//  The core relaunches only a program that reports its resume command over OSC 7577; any other
+//  comes back as a bare shell with a new pid, an empty title and every label kept.
+//  https://github.com/herdrdev/herdr-core/blob/d21484342a1431b018f41e753b328ad049983649/crates/herdr-core/src/kept.rs#L103-L126
+//  Each agent terminal of this computer carries its chat in the label `folders.chat`:
+//  { agent, session, folder, shell, started }, `started` being when its shell started, so a pid reused after a reboot
+//  is not taken for that shell. `session` is null for an agent `agents.json` gives no lookup, which is not brought
+//  back: its folder's latest chat could be another terminal's.
 
-import { hc, notify } from "herdr";
-import { RESUME } from "./restore.js";
-import { agentSession } from "./sessions.js";
+import { exec, hc, notify } from "herdr";
+import { agentTable, chatArgv } from "./agents.js";
+import { agentIn, agentSession } from "./sessions.js";
 
 export const LABEL = "folders.chat";
-const SHELLS = new Set(["bash", "zsh", "sh", "dash", "fish"]);
+// The shells the typed line (`cd --`, `&&`, single quotes) works in.
+const SHELLS = new Set(["bash", "zsh", "sh", "dash", "ksh", "fish"]);
 // A recovered shell may still be reading its rc files, which can start the chat themselves.
 const SETTLE = 3000;
-const UNSAFE = /['\u0000-\u001f\u007f]/;
+// A new shell busy this long after the mod first saw it is the user's now, and its chat is dropped instead of typed.
+const WAIT = 60000;
+// `fish` reads `\\` and `\'` as escapes even inside single quotes: https://fishshell.com/docs/current/language.html#quotes
+const UNSAFE = /['\\\u0000-\u001f\u007f]/;
+// A word every listed shell reads as itself, left unquoted so a shell alias of the agent's name still runs.
+const PLAIN = /^[\w.\/:+-][\w.\/:+=-]*$/;
 
 // Module state, so two sidebars of one Herdr never work on one terminal at once.
 const busy = new Set();
 const recorded = new Map();
 const bareSince = new Map();
+const typedAt = new Map();
+const shellSeen = new Map();
+// The shell each terminal last ran a chat its lookup was sure of in.
+const sureShell = new Map();
+// Terminals already warned that their agent has no command, so the warning is not repeated every pass.
+const warned = new Set();
+// The clear of a chat id a terminal's last pass asked for; it is done only when the next pass asks the same, since a chat file
+//  read while its agent rewrites it in place (Claude Code's `sessions/<pid>.json`) can come back empty.
+const doubted = new Map();
 
 // The chat a terminal's label holds, or null.
 export const keptChat = (text) => {
   try {
     const chat = JSON.parse(text ?? "");
-    return chat?.agent in RESUME && chat.session && chat.folder ? chat : null;
+    return typeof chat?.agent === "string" && chat.folder ? chat : null;
   } catch {
     return null;
   }
@@ -32,15 +50,24 @@ export const keptChat = (text) => {
 const label = (address, chat) => hc(["label", address, `${LABEL}=${chat ? JSON.stringify(chat) : ""}`]);
 
 async function get(address) {
-  const r = await hc(["get", address]).catch(() => null);
-  if (r?.code !== 0) return null;
+  const reply = await hc(["get", address]).catch(() => null);
+  if (reply?.code !== 0) return null;
 
   try {
-    return JSON.parse(r.stdout);
+    return JSON.parse(reply.stdout);
   } catch {
     return null;
   }
 }
+
+// When process `pid` started, as `ps` prints it in the C locale and UTC, so a changed time zone changes nothing; or null.
+async function startOf(pid) {
+  const reply = await exec("env", ["LC_ALL=C", "TZ=UTC0", "ps", "-o", "lstart=", "-p", String(pid)]).catch(() => null);
+  return reply?.code === 0 ? reply.stdout.trim() || null : null;
+}
+
+// Whether `pid` is the shell the label's chat ran in; a label from before `started` was kept goes by the pid alone.
+const sameShell = async (chat, pid) => chat.shell === pid && (!chat.started || chat.started === (await startOf(pid)));
 
 function once(address, work) {
   if (busy.has(address)) return;
@@ -49,10 +76,15 @@ function once(address, work) {
   work().finally(() => busy.delete(address));
 }
 
-// The chat a live agent runs, written when the terminal is first seen and when its turn or title moves.
-//  An OpenCode chat found by no title match leaves the label as it was.
-function record(terminal, agent) {
-  const mark = `${terminal.turn}|${agent.title}`;
+// The chat a live agent runs, written when the terminal is first seen and when its turn, title or shell moves.
+//  A chat its lookup is not sure of leaves the label as it was, unless the label is another agent's, or the same
+//  shell ran a sure chat before, so the chat changed under it (`/new`): then the label keeps no chat id. A terminal
+//  `shared`, beside another of its program in its folder, keeps the label, since that one's new chat looks the same.
+//  An unsure chat in a shell other than the label's is one the user started after a recovery: the label takes that
+//  shell and no chat id, so quitting it is seen as a quit.
+function record(terminal, agent, shared) {
+  typedAt.delete(terminal.address);
+  const mark = `${terminal.turn}|${agent.title}|${terminal.pid}`;
   if (recorded.get(terminal.address) === mark) return;
 
   once(terminal.address, async () => {
@@ -60,15 +92,55 @@ function record(terminal, agent) {
     if (found === undefined) return;
 
     recorded.set(terminal.address, mark);
-    if (!found?.session || found.guessed) return;
+    if (!found) return;
 
-    const chat = { agent: found.agent, session: found.session, folder: found.cwd, shell: found.shell };
+    const kept = keptChat(terminal.labels?.[LABEL]);
+    if (found.guessed) {
+      if (kept && kept.agent !== found.agent) await label(terminal.address, null);
+      else if (kept && kept.shell !== found.shell) await clear(terminal.address, { ...kept, session: null, shell: found.shell, started: await startOf(found.shell) });
+      else if (kept?.session && !shared && sureShell.get(terminal.address) === found.shell) await clear(terminal.address, { ...kept, session: null });
+      return;
+    }
+
+    doubted.delete(terminal.address);
+    sureShell.set(terminal.address, found.shell);
+
+    const started = await startOf(found.shell);
+    const chat = { agent: found.agent, session: found.session, folder: found.cwd, shell: found.shell, started };
     if (terminal.labels?.[LABEL] !== JSON.stringify(chat)) await label(terminal.address, chat);
   });
 }
 
-// A labelled terminal with no agent: the same shell in front means the agent quit by itself; a new shell, bare for
-//  SETTLE ms, means the core recovered it, so its chat is typed in. Anything else in front only moves the label on.
+// Writes `chat`, a label with no chat id, on the second pass in a row that asks for it.
+async function clear(address, chat) {
+  const key = JSON.stringify([chat.agent, chat.shell]);
+  if (doubted.get(address) !== key) {
+    doubted.set(address, key);
+    recorded.delete(address);
+    return;
+  }
+
+  doubted.delete(address);
+  await label(address, chat);
+}
+
+// Clears a terminal's label and everything kept about it.
+async function drop(address) {
+  for (const kept of [bareSince, doubted, recorded, shellSeen, sureShell, warned]) kept.delete(address);
+  await label(address, null);
+}
+
+// A recovery in progress, or a chat typed less than SETTLE ms ago and not yet named an agent by Herdr.
+const settling = (address) => busy.has(address) || Date.now() - (typedAt.get(address) ?? 0) < SETTLE;
+
+// Whether the agent of a labelled terminal that runs none quit by itself: its own shell is still there. A recovery
+//  that is settling says no, so an archive taken meanwhile keeps the chat.
+export const quitIn = async (chat, terminal) => !settling(terminal.address) && (await sameShell(chat, terminal.pid));
+
+// A labelled terminal with no agent. Its own shell, or anything it started, in front means the agent quit by itself,
+//  so the label goes. A new shell, bare for SETTLE ms, means the core recovered it, so its chat is typed in; a new
+//  shell busy with something else is waited for up to WAIT ms, then the label goes. An agent Herdr has not named yet
+//  is left to `record`.
 function recover(terminal) {
   once(terminal.address, async () => {
     const info = await get(terminal.address);
@@ -76,15 +148,36 @@ function recover(terminal) {
     if (!chat || info.state !== "live") return;
 
     const front = info.foreground;
-    const bare = front?.pid === info.pid && SHELLS.has(front?.name?.replace(/^-/, ""));
-    if (!bare) {
-      bareSince.delete(terminal.address);
-      if (front && chat.shell !== info.pid) await label(terminal.address, { ...chat, shell: info.pid });
+    if (!front || agentIn(await agentTable(), info)) return;
+
+    if (await sameShell(chat, info.pid)) {
+      const typed = typedAt.get(terminal.address);
+      if (Date.now() - (typed ?? 0) < SETTLE) return;
+
+      // Herdr never named an agent since the typing, so the typed command failed (`cd` or the agent's own start).
+      if (typed !== undefined) notify({ title: "Chat not brought back", body: `${chat.agent} chat ${chat.session} in ${chat.folder}: the typed command exited.`, level: "warning" });
+      typedAt.delete(terminal.address);
+      await drop(terminal.address);
       return;
     }
 
-    if (chat.shell === info.pid) {
-      await label(terminal.address, null);
+    if (shellSeen.get(terminal.address)?.pid !== info.pid) shellSeen.set(terminal.address, { pid: info.pid, at: Date.now() });
+    const shell = front.pid === info.pid ? front.name?.replace(/^-/, "") : null;
+    const waited = Date.now() - shellSeen.get(terminal.address).at;
+    if (warned.has(terminal.address) && waited > WAIT) {
+      await drop(terminal.address);
+      return;
+    }
+
+    if (shell && !SHELLS.has(shell) && waited > SETTLE) {
+      if (chat.session) notify({ title: "Chat not brought back", body: `${chat.agent} chat ${chat.session} in ${chat.folder}: ${shell} is not a shell it can be typed into (${[...SHELLS].join(", ")}).`, level: "warning" });
+      await drop(terminal.address);
+      return;
+    }
+
+    if (!SHELLS.has(shell)) {
+      bareSince.delete(terminal.address);
+      if (waited > WAIT) await drop(terminal.address);
       return;
     }
 
@@ -93,24 +186,66 @@ function recover(terminal) {
     if (Date.now() - since < SETTLE) return;
 
     bareSince.delete(terminal.address);
-    await label(terminal.address, { ...chat, shell: info.pid });
-    const argv = RESUME[chat.agent].resume(chat.session);
-    if ([chat.folder, ...argv].some((part) => UNSAFE.test(part))) {
-      notify({ title: "Chat not brought back", body: `${chat.folder} holds a quote or a control character.`, level: "warning" });
+    if (!chat.session) {
+      await drop(terminal.address);
       return;
     }
 
-    const line = [`cd -- '${chat.folder}' &&`, ...argv.map((part) => `'${part}'`)].join(" ");
-    await hc(["send", terminal.address, line]).catch(() => null);
+    const argv = chatArgv((await agentTable())[chat.agent], chat.session);
+    // The label stays on the old shell, so the chat is typed once `agents.json` has its agent again, for WAIT ms; later
+    //  the shell is the user's.
+    if (!argv) {
+      if (!warned.has(terminal.address)) notify({ title: "Chat not brought back", body: `${chat.agent} chat ${chat.session} in ${chat.folder}: agents.json has no ${chat.agent} command.`, level: "warning" });
+      warned.add(terminal.address);
+      return;
+    }
+
+    shellSeen.delete(terminal.address);
+    warned.delete(terminal.address);
+    await label(terminal.address, { ...chat, shell: info.pid, started: await startOf(info.pid) });
+
+    const unsafe = [chat.folder, ...argv].find((part) => UNSAFE.test(part));
+    if (unsafe) {
+      notify({ title: "Chat not brought back", body: `${JSON.stringify(unsafe)} holds a quote, a backslash or a control character.`, level: "warning" });
+      return;
+    }
+
+    const line = [`cd -- '${chat.folder}' &&`, ...argv.map((part) => (PLAIN.test(part) ? part : `'${part}'`))].join(" ");
+    const sent = await hc(["send", terminal.address, line]).catch(() => null);
+    if (sent?.code !== 0) {
+      notify({ title: "Chat not brought back", body: `${chat.agent} chat ${chat.session} in ${chat.folder}: ${argv.join(" ")}`, level: "warning" });
+      await drop(terminal.address);
+      return;
+    }
+
+    typedAt.set(terminal.address, Date.now());
   });
 }
 
-// One pass over this computer's terminals: `all` is `terminals()`, `local` the agents of its own spaces.
-export function keepChats(all, local) {
+// One pass over this computer's terminals: `all` is `terminals()`, `local` the agents of its own spaces. `agents()`
+//  lists only a program that reported a status, which a chat started at boot may not have done yet, so a live terminal
+//  with a known agent in front counts too. An agent `agents.json` does not know counts as no agent, so the chat that ran
+//  before it is dropped as quit.
+export async function keepChats(all, local) {
+  const table = await agentTable();
   const live = new Map(local.map((agent) => [agent.address, agent]));
+  const known = new Map();
   for (const terminal of all) {
-    const agent = live.get(terminal.address);
-    if (agent) record(terminal, agent);
+    // A remote terminal (`<machine>/t<n>`) is its own computer's to bring back.
+    if (terminal.address.includes("/")) continue;
+
+    const id = agentIn(table, { status: terminal.report, foreground: terminal.foreground });
+    if (id && (live.has(terminal.address) || terminal.state === "live")) known.set(terminal.address, id);
+  }
+
+  const where = (terminal) => JSON.stringify([known.get(terminal.address), terminal.foreground?.cwd ?? terminal.cwd]);
+  const count = new Map();
+  for (const terminal of all.filter((one) => known.has(one.address))) count.set(where(terminal), (count.get(where(terminal)) ?? 0) + 1);
+
+  for (const terminal of all) {
+    if (terminal.address.includes("/")) continue;
+
+    if (known.has(terminal.address)) record(terminal, live.get(terminal.address) ?? { title: terminal.title }, count.get(where(terminal)) > 1);
     else if (terminal.labels?.[LABEL]) recover(terminal);
   }
 }

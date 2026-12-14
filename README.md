@@ -32,11 +32,11 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <!-- --8<-- [start:use-cases] -->
 - **Many projects in one window**: a folder per client or area collects every space working under its directories, and a new space opens in the folder's own start directory. See Folders.
 - **Branches side by side**: open a worktree from a space's menu; it sits under its checkout with its branch and folds with it. See Spaces.
-- **Putting work away for later**: archive a space at the end of the day and restore it with its tabs, each Claude Code chat resumed or started fresh as you set per space, per folder or for all. See Archive.
+- **Putting work away for later**: archive a space at the end of the day and restore it with its tabs, each agent's chat resumed or started fresh as you set per space, per folder or for all. See Archive.
 - **Many agents at once**: the agent that asked a question sits on top, then the finished ones, then the working ones; one that ended its turn with a shell, a monitor or a workflow still running waits under Background, not Done. See Agents.
 - **Fewer false finish alerts**: the toast and sound come only once an agent stayed done with nothing running behind it, and every notification, even one gone in seconds, stays in a log file. See Agents.
 - **Agents on other machines**: their spaces get a header of their own, or join the local folder whose rules match them. See Spaces.
-- **Chats back after a reboot**: when `herdr-core` brings a terminal back as a bare shell, its Claude Code or OpenCode chat is resumed in it. See [Requirements](#requirements).
+- **Chats back after a reboot**: when `herdr-core` brings a terminal back as a bare shell, its agent's chat is resumed in it. See [Requirements](#requirements).
 - **Staying up to date**: a toast says when a release is out, and one button installs it. See Updates.
 <!-- --8<-- [end:use-cases] -->
 
@@ -59,7 +59,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
   - Start new spaces in: the directory its `+` and New space here open a space in, with Choose… and path completion. A path that is not a directory shows an error.
   - Collect spaces from: comma-separated rules, explained with examples under [Configuration](#configuration). It follows the start folder until you edit it.
   - Color: the presets and grey, a `#rrggbb` field, and hue, saturation and lightness sliders, each track drawn in the colors it gives.
-  - Restoring a Claude Code chat from the archive: as every folder, resume it, or start a new one; and the same for every folder.
+  - Restoring an agent's chat from the archive: as every folder, resume it, or start a new one; and the same for every folder.
   - Tab and Shift+Tab move between fields; Up, Down and Tab pick a completion.
 - Delete a folder and its spaces go where the other folders' rules put them.
 - The folders live in the file [herdr-space-folders](https://github.com/jankeesvw/herdr-space-folders) uses, so folders made with that mod show up here; its path is under [Configuration](#configuration).
@@ -78,7 +78,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - Drag a space onto another to move it there and into that folder. While dragging, a "Drop here to take it out of its folder" zone shows.
 - A space keeps the folder its first agent started in: a later `cd`, compact or resume in it moves neither its git info nor the folder it sits in.
 - A space dropped into a folder by hand stays there, whatever the rules say.
-- Right-click a space: color swatches with an automatic one (picked from the space's id, so it never changes on its own), Edit space… (name, its folder, empty for where its first agent started, its color with the same editor as Edit folder, and how its Claude Code chat restores), Git pull, New worktree, Open worktree, Remove worktree (linked ones), Archive, Close.
+- Right-click a space: color swatches with an automatic one (picked from the space's id, so it never changes on its own), Edit space… (name, its folder, empty for where its first agent started, its color with the same editor as Edit folder, and how its agent chat restores), Git pull, New worktree, Open worktree, Remove worktree (linked ones), Archive, Close.
 - A space made from the front one (keys, palette) lands right under it in the same folder; one made from a folder's `+` joins that folder. Closing the front space selects the one above it.
 - Spaces of another machine get their own header, or sit inside the first folder whose rules match. The header folds on a click, carries New folder here and New space here while the machine is connected, and shows its state (`asleep`) while it is not.
 - Narrower than 160px, the list draws a compact rail of avatars.
@@ -91,10 +91,10 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <img src="docs/features/archive.png" width="300" alt="An open Archive row listing two archived spaces with their age, the hovered one showing its restore button">
 <img src="docs/features/archive-menu.png" width="425" alt="The right-click menu of an archived space: Edit space, Restore, resume the chat; Restore with a new chat; Delete">
 
-- Archive a space from its right-click menu, the hover button, or `ctrl-shift-w` / `cmd-shift-w`. Each tab's name, directory and Claude Code or OpenCode session are recorded, then the space closes.
+- Archive a space from its right-click menu, the hover button, or `ctrl-shift-w` / `cmd-shift-w`. Each tab's name, directory, agent and chat are recorded, then the space closes.
 - A folder ends with an `Archive N` row. Open, it lists the archived spaces newest first with their age (`5h`, `3d`). Archiving or restoring a space folds it.
-- Hover an archived row for its restore button, Shift-click it to restore the other way; right-click it for Edit space… (its name, color and how its Claude Code chat restores), both restores and Delete. A space keeps its color, pinned folder and restore choice through the archive; its row there stays grey.
-- Restore checks each directory still exists, opens the space and its tabs, and where a session was recorded runs `claude --resume <session>` or `opencode --session <session>`, or a new `claude` or `opencode` in the folder the tab was in. Which one is set per space, per folder or for every folder, as [Configuration](#configuration) shows. Where sessions come from: [Requirements](#requirements).
+- Hover an archived row for its restore button, Shift-click it to restore the other way; right-click it for Edit space… (its name, color and how its agent chat restores), both restores and Delete. A space keeps its color, pinned folder and restore choice through the archive; its row there stays grey.
+- Restore checks each directory still exists, opens the space and its tabs, and where an agent was recorded resumes its chat (`claude --resume <session>`, `codex resume <session>`) or starts a new one of the same agent in the folder the tab was in. Which one is set per space, per folder or for every folder, as [Configuration](#configuration) shows. The commands of each agent: [Agent commands](#agent-commands).
 
 </details>
 
@@ -169,7 +169,7 @@ A space dragged into a folder by hand stays there, whatever the rules say. A fol
 <img src="docs/features/space-edit.png" width="350" alt="The Edit space dialog: name, folder, color, and how its Claude Code chat restores, for it and for every folder">
 <img src="docs/features/archive-restore.png" width="340" alt="The right-click menu of an Archive row: how chats restore in this folder and in every folder">
 
-A restored tab that had a Claude Code or OpenCode session either resumes it (`claude --resume <session>`, `opencode --session <session>`, see [Requirements](#requirements)) or starts a new chat of the same agent in the directory the tab was in. The most specific choice set wins:
+A restored tab that had an agent either resumes its chat, with the agent's `resume` command or, where no chat was found, its `continue` one (see [Agent commands](#agent-commands)), or starts a new chat of the same agent with its `fresh` command in the directory the tab was in. The most specific choice set wins:
 
 | Choice of | Set it in |
 | --- | --- |
@@ -178,6 +178,34 @@ A restored tab that had a Claude Code or OpenCode session either resumes it (`cl
 | Every folder | Either dialog, or the right-click menu of any `Archive` row; resume unless set |
 
 Shift-click a restore button, or pick from an archived space's right-click menu, to restore the other way once.
+
+### Agent commands
+
+Which programs are agents, and how each starts, resumes and finds its chat, is data: `mods/folders/agents.json` in this repo is the stock table, and `~/.config/herdr-mods/agents.json` holds your own. Your file is merged over the stock one field by field, and `find` key by key; an agent you name there is added, and `null` removes an agent or one of its fields. Both are read again within 5 seconds of a change. A file that is not JSON is not used, an agent the merge leaves in the wrong shape is skipped while the others still work, and a toast says which and why.
+
+```json
+{
+  "my-agent": {
+    "fresh": ["my-agent"],
+    "resume": ["my-agent", "--resume", "{session}"],
+    "continue": ["my-agent", "--continue"]
+  },
+  "claude": { "fresh": ["claude", "--model", "opus"] },
+  "hermes": null
+}
+```
+
+| Field | Holds |
+| --- | --- |
+| key | The agent's Herdr program id (`claude`, `codex`, `gemini`) |
+| `match` | Other names it runs or reports under (`cursor-agent`, `agy`) |
+| `fresh` | The command for a new chat |
+| `resume` | The command for one chat, its id in place of `{session}` |
+| `continue` | The command for the folder's latest chat, used by Restore when no chat id was found |
+| `find` | How to find the chat a terminal runs: `run` is a `sh` script (a string, or a list of its lines) given in its environment `$PID` (the agent's process, empty when Herdr does not see it), `$SHELL_PID`, `$FOLDER` and `$TITLE`, printing the JSON chats it is sure of, the first one taken; `session`, `folder` and `title` are dotted paths into each chat, `where` names fields a chat must match, and `pick` `title` takes instead the one chat of the terminal's folder whose title the terminal shows after `titlePrefix` (when no title matches exactly, a shown title ending in `…` matches a longer title starting with what comes before it, as OpenCode cuts one over 40 characters), none when two match. A terminal whose chat is not found for sure is never recorded |
+| `source` | Where the commands come from |
+
+Claude Code, Codex (`codex-cli 0.177.4`) and OpenCode are tested here and find their own chat. Gemini CLI, Antigravity, Cursor, GitHub Copilot, Amp, Grok, Kimi, Kiro, Qoder, Crush, Pi and Hermes come from each one's docs, linked as `source`; they have no `find`, so Restore brings a tab back as the folder's latest chat (one tab per agent and folder, any other as a new chat), and Cursor, Amp and Hermes, with no `continue`, as a new one; after a recovery they come back only when the agent itself reported its resume command to `herdr-core`.
 
 ### Keys
 
@@ -211,6 +239,8 @@ Switched off in the update dialog and on again from the command line. See Update
 | `~/.local/state/herdr-mods/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-mods`) | The notification log, one JSON line each, the newest 2000 to 2400 kept. See Agents. |
 | `~/.cache/herdr-mods/<version>` (or `$XDG_CACHE_HOME/herdr-mods`) | Releases Update downloaded |
 | `~/.claude/sessions/<pid>.json` (or `$CLAUDE_CONFIG_DIR/sessions`) | Claude Code's own file per running process: its session and the folder it started in, read when a space is archived, when its first agent runs and when an agent's turn or title moves |
+| `~/.config/herdr-mods/agents.json` | Your own agents, merged over the stock ones. See [Agent commands](#agent-commands). |
+| `~/.codex/sessions/` and `~/.codex/thread-writer-locks/` (or `$CODEX_HOME`) | Codex's own chat files and the locks of its open chats, read at the same moments |
 <!-- --8<-- [end:configuration] -->
 
 <!-- --8<-- [start:install] -->
@@ -220,9 +250,9 @@ Switched off in the update dialog and on again from the command line. See Update
 - The `t3-*` mods of [herdr-t3](https://github.com/JinJieBeWater/herdr-t3), installed as its README says: the layout uses its `t3-chrome`, `t3-tabs` and `t3-inbox` mods.
 - [`just`](https://github.com/casey/just) and [`jq`](https://jqlang.org).
 
-Restore resumes a Claude Code or OpenCode chat with nothing else installed: the session comes from Claude Code's own file per process and from `opencode session list`, the chat whose title the terminal shows. A tab whose agent had already quit when it was archived comes back as a plain terminal in the same folder.
+Restore resumes an agent's chat with nothing else installed: the chat comes from the agent's own files or CLI, as its `find` in [Agent commands](#agent-commands) says (Claude Code's file per process, Codex's chat files read with `ps`, `find`, `awk` and `stat`, `opencode session list`). A tab whose agent had already quit when it was archived comes back as a plain terminal in the same folder. When the chat can't be told for sure (a Codex started without `codex resume <id>`, one where a newer chat of its folder started since, after `/new` or in another terminal, or an agent whose lookup found nothing), the tab comes back with the agent's `continue` command, and any other such tab of that agent and folder as a new chat.
 
-After a reboot or a crashed core, `herdr-core` brings each kept terminal back, and relaunches a program that reported its own resume command over OSC 7577. Claude Code and OpenCode report none, so their terminal comes back as a bare shell, and the folders mod types `cd -- '<folder>' && claude --resume <session>` (or `opencode --session <session>`) into it once that shell has been idle for 3 seconds. The chat is the one kept on the terminal as the label `folders.chat`, written while the agent runs; an OpenCode chat is kept only when the terminal's title names it. Nothing is typed when the agent quit by itself, when anything else runs in the shell, or when the folder holds a quote or a control character. Only this computer's terminals are covered, and Codex chats are not brought back yet: `codex-cli 0.177.4` came back as a bare shell too.
+After a reboot or a crashed core, `herdr-core` brings each kept terminal back, and relaunches a program that reported its own resume command over OSC 7577, as Codex did in a test here. A terminal whose agent reported none comes back as a bare shell, and once that shell has been idle for 3 seconds the folders mod types `cd -- '<folder>' &&` and the agent's `resume` command into it, quoting each word that needs it. When the typed command exits before Herdr sees the agent, a warning toast names the chat. When Herdr refuses the typing, a warning toast names the chat and its command. The chat is the one kept on the terminal as the label `folders.chat`, written while the agent runs; an OpenCode chat is kept only when the terminal's title names it, and a chat that changes under the agent (`/new`) leaves the label with no chat id until the new one is told for sure, unless another terminal runs the same agent in that folder, whose new chat would look the same. When `agents.json` has no command for the kept chat's agent, a warning toast names the chat, and it is typed if the file has one again within a minute; after that the chat is dropped. The chat is typed only into `bash`, `zsh`, `sh`, `dash`, `ksh` or `fish`; another shell gets a warning toast naming the chat. A new shell busy with another program is waited for up to a minute, then left alone and its chat dropped. Nothing is typed when the agent quit by itself (its own shell, or a program started after it, is in front), when no chat id was found (two chats of one folder would both come back as its latest), or when the folder or the command holds a quote, a backslash or a control character. Only this computer's terminals are covered.
 
 ## Install
 
@@ -269,15 +299,15 @@ Your folders stay in `~/.config/herdr-space-folders.json`. Delete that file too 
 | `layouts/my-t3.json` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/layouts/main.json` | tag `v0.1.10` |
 | `mods/toast-filter` and `mods/agent-list/done.mp3` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/toast` and `assets/sounds/done.mp3` | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
 
-How much of each mod is ours, measured on 2026-12-11: every code line of the mod's JavaScript (trimmed, longer than three characters, not a comment) is looked up in the upstream files above, at the commits in the table and at the ones before the last sync. A line found there counts as upstream, even a common one like `return null;`, so the "Ours" column is the lowest it can be. The layout, keys, docs and scripts aren't counted.
+How much of each mod is ours, measured on 2026-12-14: every code line of the mod's JavaScript (trimmed, longer than three characters, not a comment) is looked up in the upstream files above, at the commits in the table and at the ones before the last sync. A line found there counts as upstream, even a common one like `return null;`, so the "Ours" column is the lowest it can be. The layout, keys, docs and scripts aren't counted.
 
 | Mod | Code lines | Found upstream | Ours |
 |---|---|---|---|
-| `mods/folders` | 1444 | 596 | 848 (59%) |
-| `mods/agent-list` | 498 | 373 | 125 (25%) |
-| `mods/toast-filter` | 72 | 33 | 39 (54%) |
+| `mods/folders` | 1704 | 616 | 1088 (64%) |
+| `mods/agent-list` | 497 | 373 | 124 (25%) |
+| `mods/toast-filter` | 73 | 32 | 41 (56%) |
 
-Written here almost line for line: archiving and restoring spaces (`archive.js`, `restore.js`, `sessions.js`), resuming chats after a recovery (`recovery.js`), automatic folder colors (`colors.js`), the folder dialogs and menus (`dialogs.js`, `menus.js`), the folders file and its shared copy (`store.js`), the update check and install (`update.js`), finish alerts held until an agent stays done (`finish.js`), the count of background work (`footer.js`) and the notification log (`handoff.js`).
+Written here almost line for line: archiving and restoring spaces (`archive.js`, `restore.js`, `sessions.js`), resuming chats after a recovery (`recovery.js`), the agent table and its custom file (`agents.js`, `agent-shape.js`), automatic folder colors (`colors.js`), the folder dialogs and menus (`dialogs.js`, `menus.js`), the folders file and its shared copy (`store.js`), the update check and install (`update.js`), finish alerts held until an agent stays done (`finish.js`), the count of background work (`footer.js`) and the notification log (`handoff.js`).
 
 Herdr's code and `herdr-t3` are under the Apache License 2.0 (`licenses/Apache-2.0`). The folders code of `herdr-space-folders` is MIT (`licenses/space-folders-MIT`).
 

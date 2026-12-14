@@ -1,0 +1,131 @@
+{
+  "claude": {
+    "match": ["claude-code"],
+    "fresh": ["claude"],
+    "resume": ["claude", "--resume", "{session}"],
+    "continue": ["claude", "--continue"],
+    "find": {
+      "run": "cat -- \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/$PID.json\"",
+      "session": "sessionId",
+      "folder": "cwd"
+    },
+    "source": "https://code.claude.com/docs/en/cli-reference"
+  },
+  "codex": {
+    "fresh": ["codex"],
+    "resume": ["codex", "resume", "{session}"],
+    "continue": ["codex", "resume", "--last"],
+    "find": {
+      "run": [
+        "d=\"${CODEX_HOME:-$HOME/.codex}\"",
+        "[ -n \"$PID\" ] || PID=$(ps -A -o pid=,ppid=,args= | awk -v shell=\"$SHELL_PID\" '$2 == shell && / resume / { print $1; exit }')",
+        "line() { f=$(find \"$d/sessions\" -name \"*-$1.jsonl\" 2>/dev/null | head -n 1); [ -n \"$f\" ] && head -n 1 \"$f\"; }",
+        "id=$(ps -o args= -p \"$PID\" | awk '{ for (i = 1; i < NF; i++) if ($i == \"resume\" && $(i + 1) !~ /^-/) { print $(i + 1); exit } }')",
+        "age=$(ps -o etime= -p \"$PID\" | awk -F '[-:]' '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; if (NF == 4) s = $1 * 86400 + $2 * 3600 + $3 * 60 + $4; print s }')",
+        "[ -n \"$id\" ] && [ -n \"$age\" ] || exit 0",
+        "since=$(( $(date +%s) - age - 2 ))",
+        "cd -- \"$d/thread-writer-locks\" 2>/dev/null && for l in *.lock; do",
+        "  [ -e \"$l\" ] && [ \"${l%.lock}\" != \"$id\" ] || continue",
+        "  t=$(stat -c %Y \"$l\" 2>/dev/null || stat -f %m \"$l\")",
+        "  [ \"$t\" -ge \"$since\" ] && line \"${l%.lock}\" | grep -F \"\\\"cwd\\\":\\\"$FOLDER\\\"\" | grep -qF '\"thread_source\":\"user\"' && exit 0",
+        "done",
+        "line \"$id\"",
+        "true"
+      ],
+      "session": "payload.id",
+      "folder": "payload.cwd",
+      "where": { "payload.thread_source": "user" }
+    },
+    "source": "https://developers.openai.com/codex/cli/reference"
+  },
+  "opencode": {
+    "fresh": ["opencode"],
+    "resume": ["opencode", "--session", "{session}"],
+    "continue": ["opencode", "--continue"],
+    "find": {
+      "run": "cd -- \"$FOLDER\" && exec opencode session list --format json",
+      "session": "id",
+      "folder": "directory",
+      "title": "title",
+      "titlePrefix": "OC | ",
+      "pick": "title"
+    },
+    "source": "https://opencode.ai/docs/cli/"
+  },
+  "gemini": {
+    "fresh": ["gemini"],
+    "resume": ["gemini", "--resume", "{session}"],
+    "continue": ["gemini", "--resume", "latest"],
+    "source": "https://github.com/google-gemini/gemini-cli/blob/1ae374fd57f77d95d0860c506b7e0c235cc0e085/packages/cli/src/config/config.ts#L415-L430"
+  },
+  "antigravity": {
+    "match": ["agy"],
+    "fresh": ["agy"],
+    "resume": ["agy", "--conversation", "{session}"],
+    "continue": ["agy", "--continue"],
+    "source": "https://antigravity.google/docs/cli/reference/"
+  },
+  "cursor": {
+    "match": ["agent", "cursor-agent"],
+    "fresh": ["cursor-agent"],
+    "resume": ["cursor-agent", "--resume", "{session}"],
+    "source": "https://github.com/herdrdev/herdr/blob/ee5bfb5041bb3e4a49d591c72308aae3c81ecdde/src/agent_resume.rs#L269-L280"
+  },
+  "copilot": {
+    "match": ["github-copilot"],
+    "fresh": ["copilot"],
+    "resume": ["copilot", "--resume={session}"],
+    "continue": ["copilot", "--continue"],
+    "source": "https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli"
+  },
+  "amp": {
+    "fresh": ["amp"],
+    "resume": ["amp", "threads", "continue", "{session}"],
+    "source": "https://ampcode.com/docs/threads"
+  },
+  "grok": {
+    "match": ["grok-build"],
+    "fresh": ["grok"],
+    "resume": ["grok", "--resume", "{session}"],
+    "continue": ["grok", "--continue"],
+    "source": "https://docs.grok.com/build/cli/reference"
+  },
+  "kimi": {
+    "match": ["kimi-code", "kimicodecli"],
+    "fresh": ["kimi"],
+    "resume": ["kimi", "--session", "{session}"],
+    "continue": ["kimi", "--continue"],
+    "source": "https://github.com/MoonshotAI/kimi-cli/blob/9ab1286b8fe4e6bcd116949a27ce5e0ac3389c82/src/kimi_cli/cli/__init__.py#L133-L153"
+  },
+  "kiro": {
+    "match": ["kiro-cli"],
+    "fresh": ["kiro-cli"],
+    "resume": ["kiro-cli", "chat", "--resume-id", "{session}"],
+    "continue": ["kiro-cli", "chat", "--resume"],
+    "source": "https://kiro.dev/docs/cli/chat/"
+  },
+  "qoder": {
+    "match": ["qodercli"],
+    "fresh": ["qodercli"],
+    "resume": ["qodercli", "--resume", "{session}"],
+    "continue": ["qodercli", "--continue"],
+    "source": "https://docs.qoder.com/cli/sessions"
+  },
+  "crush": {
+    "fresh": ["crush"],
+    "resume": ["crush", "--session", "{session}"],
+    "continue": ["crush", "--continue"],
+    "source": "https://github.com/charmbracelet/crush/blob/52c06828830cc2f16acc9aa3956e664570587c0f/internal/cmd/root.go#L85-L86"
+  },
+  "pi": {
+    "fresh": ["pi"],
+    "resume": ["pi", "--session", "{session}"],
+    "continue": ["pi", "--continue"],
+    "source": "https://github.com/badlogic/pi-mono/blob/77bd9026b6c4e48a8fd57c2167b78c8424746d12/packages/coding-agent/src/cli/args.ts#L155-L178"
+  },
+  "hermes": {
+    "fresh": ["hermes"],
+    "resume": ["hermes", "--resume", "{session}"],
+    "source": "https://herdr.dev/tui/docs/session-state/"
+  }
+}

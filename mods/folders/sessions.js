@@ -1,56 +1,95 @@
-// Which chat a terminal's agent runs, read from Herdr and the agent's own state, so the mod needs nothing else installed.
+// Which chat a terminal's agent runs, read from Herdr and the agent's own state as its entry in `agents.json` says, so
+//  the mod needs nothing else installed.
 
 import { exec, hc } from "herdr";
+import { agentNamed, agentTable } from "./agents.js";
 
-// Claude Code keeps a file per running process: the session, and the folder it started in.
-const CLAUDE = 'cat -- "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/$1.json"';
-const OPENCODE = 'cd -- "$1" && exec opencode session list --format json';
+// A program these run, as `node .../gemini`, is named by its script.
+const INTERPRETERS = new Set(["node", "bun", "deno", "python", "python3"]);
 
-async function json(machine, script, arg) {
-  const r = await exec("sh", ["-c", script, "sh", arg], { on: machine }).catch(() => null);
-  if (r?.code !== 0) return null;
+const field = (item, path) => path?.split(".").reduce((value, key) => value?.[key], item);
+const base = (path) => path?.split("/").pop().replace(/^-/, "");
 
+// What a lookup printed: one JSON value (an object or a list of them), or one JSON object a line.
+function items(text) {
   try {
-    return JSON.parse(r.stdout);
+    const value = JSON.parse(text);
+    return Array.isArray(value) ? value : [value];
   } catch {
-    return null;
+    return text.split("\n").flatMap((line) => {
+      try {
+        return [JSON.parse(line)];
+      } catch {
+        return [];
+      }
+    });
   }
 }
 
-async function claudeSession(machine, pid) {
-  const own = await json(machine, CLAUDE, String(pid));
-  return own?.sessionId ? { agent: "claude", session: own.sessionId, cwd: own.cwd ?? null } : null;
+// The chats `find.run` prints that match its `where`, in the order printed; none when the script failed.
+async function chats(machine, find, { pid, shell, folder, title }) {
+  const text = `export PID=$1 SHELL_PID=$2 FOLDER=$3 TITLE=$4\n${[find.run].flat().join("\n")}`;
+  const args = [String(pid ?? ""), String(shell ?? ""), folder ?? "", title ?? ""];
+  const reply = await exec("sh", ["-c", text, "sh", ...args], { on: machine }).catch(() => null);
+  if (reply?.code !== 0) return [];
+
+  const wanted = Object.entries(find.where ?? {});
+  return items(reply.stdout).filter((item) => item && wanted.every(([path, value]) => field(item, path) === value));
 }
 
-// OpenCode lists its chats in a folder newest first; the terminal's title, `OC | <chat title>`, says which one is open.
-async function opencodeSession(machine, folder, title) {
-  const list = await json(machine, OPENCODE, folder);
-  if (!Array.isArray(list)) return null;
+// The chat `find` is sure of: the first one `run` prints, or with `pick` "title" the only one of the terminal's folder
+//  whose title the terminal shows after `titlePrefix`; null with none.
+async function lookup(machine, find, where) {
+  const found = await chats(machine, find, where);
 
-  const here = list.filter((s) => s.directory === folder);
-  const shown = (title ?? "").replace(/^OC \| /, "");
-  const named = here.find((s) => s.title === shown);
-  const found = named ?? here[0];
-  return found ? { agent: "opencode", session: found.id, cwd: found.directory, guessed: !named } : null;
+  const prefix = find.titlePrefix ?? "";
+  const shown = where.title?.startsWith(prefix) ? where.title.slice(prefix.length) : where.title;
+  const here = (item) => !find.folder || field(item, find.folder) === where.folder;
+  // An agent may cut a long title to its start plus `…`: OpenCode 2.5.1's bundle holds
+  //  `OC | ${m.length>40?m.slice(0,37)+"…":m}`, so a 51 character title shows as 37 characters and `…`.
+  const cut = shown?.endsWith("…") ? shown.slice(0, -1) : null;
+  const titled = (title) => cut !== null && typeof title === "string" && title.length > cut.length && title.startsWith(cut);
+
+  const exact = found.filter((item) => here(item) && field(item, find.title) === shown);
+  const named = find.pick !== "title" ? found.slice(0, 1) : exact.length ? exact : found.filter((item) => here(item) && titled(field(item, find.title)));
+  const sure = named.length === 1 ? named[0] : null;
+  if (!sure || !field(sure, find.session)) return null;
+
+  return { session: String(field(sure, find.session)), cwd: field(sure, find.folder) ?? where.folder, guessed: false };
 }
 
-// The agent running in front in `terminal` and its chat: { agent, session, cwd, shell, guessed }, null with none,
-//  undefined when Herdr could not be asked (a machine gone). `shell` is the terminal's own process; `guessed` marks
-//  an OpenCode chat taken as the folder's newest because no chat bears the terminal's title.
+// The agent `info` (what `hc get` gives) runs in front, or null. Herdr names no foreground for a program that hides its
+//  process, as Codex does; its own report still names it.
+export function agentIn(agents, info) {
+  const front = info.foreground;
+  const script = INTERPRETERS.has(base(front?.argv?.[0])) ? base(front.argv[1]) : null;
+  return agentNamed(agents, [info.status?.app, front?.name, base(front?.argv?.[0]), script]);
+}
+
+// The agent running in front in `terminal` (its address as Herdr gives it, `box/t7` on another machine) and its chat:
+//  { agent, session, cwd, shell, guessed }, null with none, undefined when Herdr could not be asked (a machine gone).
+//  `shell` is the terminal's own process. `session` is null for an agent with no lookup, and for one whose lookup was
+//  not sure, which is also marked `guessed`: only an unguessed chat is recorded, pins a space or is archived as it stands.
 export async function agentSession(machine, terminal) {
-  const r = await hc(["get", terminal]).catch(() => null);
-  if (r?.code !== 0) return undefined;
+  const reply = await hc(["get", terminal]).catch(() => null);
+  if (reply?.code !== 0) return undefined;
 
   let info;
   try {
-    info = JSON.parse(r?.stdout ?? "");
+    info = JSON.parse(reply.stdout ?? "");
   } catch {
     return null;
   }
 
-  const front = info.foreground;
-  const found = front?.name === "claude" ? await claudeSession(machine, front.pid)
-    : front?.name === "opencode" ? await opencodeSession(machine, front.cwd, info.title)
-    : null;
-  return found ? { ...found, shell: info.pid, guessed: found.guessed ?? false } : null;
+  const agents = await agentTable();
+  const agent = agentIn(agents, info);
+  if (!agent) return null;
+
+  // A hidden program runs where its shell last was.
+  const folder = info.foreground?.cwd ?? info.cwd;
+  const find = agents[agent].find;
+  const where = { pid: info.foreground?.pid, shell: info.pid, folder, title: info.title };
+
+  const found = find ? await lookup(machine, find, where) : { session: null, cwd: folder, guessed: false };
+  return { agent, ...(found ?? { session: null, cwd: folder, guessed: true }), shell: info.pid };
 }

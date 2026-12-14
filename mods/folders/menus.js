@@ -81,7 +81,7 @@ export function archivedMenuView(t, menu) {
     .child(item("archived-delete", "Delete", "mods/folders/trash.svg", () => forget(machine, id), t.ansi1));
 }
 
-// An archive's right-click menu: how its folder restores a Claude Code tab, and how every folder does.
+// An archive's right-click menu: how its folder restores an agent tab, and how every folder does.
 export function archiveMenuView(t, menu) {
   const { folder, machine, overlay } = menu;
   const own = folders(machine).list.find((x) => x.id === folder)?.restore ?? null, every = everyMode();

@@ -1,7 +1,7 @@
 // Archiving a space: each tab's name, folder and agent session recorded in its folders file, then the space closed.
 
 import { run, terminals } from "herdr";
-import { LABEL, keptChat } from "./recovery.js";
+import { LABEL, keptChat, quitIn } from "./recovery.js";
 import { agentSession } from "./sessions.js";
 import { agents, folders, localId, panes, saveFolders } from "./store.js";
 
@@ -12,9 +12,14 @@ export async function archive(s, folder) {
     const agent = mine.find((a) => a.tab === c.id);
     const terminal = agent?.address ?? ps.find((p) => p.tab === c.id && p.terminal)?.terminal ?? null;
     const running = terminal ? await agentSession(machine, terminal) : null;
-    const labelled = machine ? null : keptChat(terminals().find((t) => t.address === terminal)?.labels?.[LABEL]);
-    const found = running && !(running.guessed && labelled) ? running
-      : labelled && { agent: labelled.agent, session: labelled.session, cwd: labelled.folder };
+
+    const held = machine ? null : terminals().find((t) => t.address === terminal);
+    const kept = keptChat(held?.labels?.[LABEL]);
+    const labelled = kept && (running ? kept.agent === running.agent : !(await quitIn(kept, held))) ? kept : null;
+    // A sure chat first, then the label's, then a guessed agent with no chat, so no other terminal's chat is taken.
+    const found = running && !running.guessed ? running
+      : labelled ? { agent: labelled.agent, session: labelled.session, cwd: labelled.folder }
+        : running && { agent: running.agent, session: null, cwd: null };
     const live = ps.find((p) => p.tab === c.id && p.cwd)?.cwd ?? s.folder;
     tabs.push({ name: c.named ? c.name : null, cwd: found?.cwd || live, live, agent: found?.agent ?? null, session: found?.session ?? null });
   }

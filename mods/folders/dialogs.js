@@ -78,7 +78,7 @@ export class EditDialog {
   restoreChoices(choice, inherit) {
     const modes = [["resume", MODE_NAME.resume], ["new", MODE_NAME.new]];
     return [
-      choice("restore-own", "Restoring a Claude Code chat from the archive", [[null, inherit], ...modes], this.chosenMode, (mode) => { this.chosenMode = mode; }),
+      choice("restore-own", "Restoring an agent's chat from the archive", [[null, inherit], ...modes], this.chosenMode, (mode) => { this.chosenMode = mode; }),
       choice("restore-every", "The same, in every folder", modes, this.chosenEvery, (mode) => { this.chosenEvery = mode; }),
     ];
   }
@@ -262,7 +262,7 @@ export class EditDialog {
       .on_key_down((e, cx) => this.editKey(e, cx))
       .child(div().text_size(15).font_semibold().child("Edit space"))
       .child(field("Name", this.name, null))
-      .child(field("Folder", this.path, "Its folder, git status and folder rules go by this one. Filled with where its last Claude Code session started.",
+      .child(field("Folder", this.path, "Its folder, git status and folder rules go by this one. Filled with where its last agent chat started.",
         machine ? null : button("space-choose", "Choose…", false, (_e, cx) => this.choose(cx))))
       .when(this.hintFor === "path" && this.hints.length > 0, (el) => el.child(this.hintList("path", t)))
       .child(this.colorPart(t, { fill: t.input, label: "Automatic: by the space's id", mark: "mods/folders/auto.svg" }, false))

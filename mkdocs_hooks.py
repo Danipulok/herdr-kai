@@ -25,6 +25,7 @@ _FEATURE_POINTER: Final[re.Pattern[str]] = re.compile(r"See (?P<name>Folders|Spa
 _LINKS: Final[tuple[tuple[str, str], ...]] = (
     ("(#requirements)", "(install.md#requirements)"),
     ("(#configuration)", "(configuration.md)"),
+    ("(#agent-commands)", "(configuration.md#agent-commands)"),
     ("(RECIPE.md)", "(recipe.md)"),
 )
 

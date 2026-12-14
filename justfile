@@ -12,8 +12,12 @@ default:
     @just --list
 
 [group("check")]
-[doc("Load every mod once in a hidden window, and check the file the mods share is the same in each")]
-lint:
+[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, and check the stock agent table with Node")]
+lint: _load
+    node scripts/check-agents.mjs
+
+# What `deploy` checks: a release's `just deploy` also runs on a machine with no Node, through Update.
+_load:
     for mod in mods/*/; do herdr-app check "$mod"; done
     cmp mods/toast-filter/handoff.js mods/agent-list/handoff.js
     cmp mods/toast-filter/handoff.js mods/folders/handoff.js
@@ -30,13 +34,13 @@ docs-serve:
 
 [group("deploy")]
 [doc("Copy the mods and the layout into the herdr-app home, merge the layout's keys and, on a Herdr that holds finish alerts, the sound settings")]
-deploy: lint
+deploy: _load
     #!/usr/bin/env bash
     set -euo pipefail
     for mod in mods/*/; do
         mkdir -p "{{ herdr }}/$mod"
         cp "$mod"*.js "$mod"mod.json "{{ herdr }}/$mod"
-        find "$mod" -maxdepth 1 \( -name "*.svg" -o -name "*.mp3" \) -exec cp {} "{{ herdr }}/$mod" \;
+        find "$mod" -maxdepth 1 \( -name "*.svg" -o -name "*.mp3" -o -name agents.json \) -exec cp {} "{{ herdr }}/$mod" \;
     done
     cp layouts/*.json "{{ herdr }}/layouts/"
     merge() {

@@ -67,13 +67,13 @@ export function place(s, ps) {
   return live;
 }
 
-// The folder the first of the space's agents with a chat started it in: "" when none has one yet, null when Herdr
-//  could not be asked.
+// The folder the first of the space's agents with a chat surely found started it in: "" when none has one yet, null
+//  when Herdr could not be asked.
 export async function agentStartFolder(machine, terminals) {
   for (const terminal of terminals) {
     const found = await agentSession(machine, terminal);
     if (found === undefined) return null;
-    if (found?.cwd) return found.cwd;
+    if (found?.cwd && !found.guessed) return found.cwd;
   }
 
   return "";
