@@ -12,7 +12,7 @@ export async function archive(s, folder) {
     const terminal = agent?.address ?? ps.find((p) => p.tab === c.id && p.terminal)?.terminal ?? null;
     const found = terminal ? await agentSession(machine, terminal) : null;
     const live = ps.find((p) => p.tab === c.id && p.cwd)?.cwd ?? s.folder;
-    tabs.push({ name: c.named ? c.name : null, cwd: found?.cwd || live, live, terminal, agent: found?.agent ?? null, session: found?.session ?? null });
+    tabs.push({ name: c.named ? c.name : null, cwd: found?.cwd || live, live, agent: found?.agent ?? null, session: found?.session ?? null });
   }
 
   const spaceId = localId(s), kept = folders(machine);

@@ -4,7 +4,7 @@ import { exec, notify, run } from "herdr";
 import { folders, saveFolders, setShared, spaces } from "./store.js";
 
 // Archived spaces stay in their folder's file: { id, name, label, folder, at, restore, color, pin, tabs:
-// [{ name, cwd, live, terminal, agent, session }] }. A session is resumed in the folder it started in (`cwd`):
+// [{ name, cwd, live, agent, session }] }. A session is resumed in the folder it started in (`cwd`):
 // Claude looks a session up by that folder only. A new chat starts where the tab was (`live`). An entry
 // archived before OpenCode was resumed has no `agent`, and its sessions are all Claude's.
 const RESUME = {
