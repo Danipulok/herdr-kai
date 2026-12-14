@@ -50,7 +50,7 @@ export function machineFolder(m, rows, ps) {
 // Where a space is now: the folder pinned from its menu, else its first terminal's
 //  live folder, else where it was made. A pane's live folder drops back to where its
 //  terminal was made whenever herdr-app reads neither the program in front nor the
-//  shell, which sent a space working in `~/Empty/harness-improve` to `~/Empty`; so
+//  shell, which sent a space working in `~/code/app/sub` to `~/code/app`; so
 //  a space last seen inside that folder stays there until it is somewhere else.
 //  `ps`: `panes()`, read once by the caller (each read copies every pane).
 const lastPlace = new Map();

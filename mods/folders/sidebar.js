@@ -235,7 +235,7 @@ export class Sidebar {
 
   // ---- folders ----
 
-  // This computer's file at once when another writer (Ovis) changes it; a batch
+  // This computer's file at once when another program changes it; a batch
   //  naming the folder itself means anything in it may have changed.
   watchFolders(cx) {
     const dir = `${home()}/.config`, file = `${dir}/herdr-space-folders.json`;

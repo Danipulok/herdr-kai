@@ -77,7 +77,7 @@ export function sidebarJob(job) {
 
 // `change` maps a machine's folders to the next ones. It is shown at once and
 //  written one save at a time per machine; a file written since the copy it was
-//  made from (Ovis writes it too) gets `change` instead, or the save would undo that.
+//  made from (another program may write it too) gets `change` instead, or the save would undo that.
 // A reload of this mod leaves an `exec` in flight unsettled for good (`herdr-app check`:
 //  "a reload stranded script tasks that will never settle"), which held every later save
 //  until the next deploy. Each `exec` settles within its 30 s default timeout,
