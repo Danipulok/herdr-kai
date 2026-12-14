@@ -13,9 +13,10 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, openOverlay, hc, watchFolder, home, nextCommand } from "herdr";
+import { run, openOverlay, hc, terminals, watchFolder, home, nextCommand } from "herdr";
 import { JOB, agents, all, folders, key, layout, localId, machines, panes, pin, readFolders, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
 import { archive, forget } from "./archive.js";
+import { keepChats } from "./recovery.js";
 import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor } from "./colors.js";
@@ -105,6 +106,7 @@ export class Sidebar {
     // Not in the render: reading every agent there took a render past the shell's budget.
     this.placing = new Set();
     cx.timer.every(1000, (cx) => readingOnce(() => this.pinAgentSpaces(spaces(), cx)));
+    cx.timer.every(1000, () => readingOnce(() => this.keepChats()));
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Another screen may have changed them: read every machine's file again now and then.
@@ -203,6 +205,11 @@ export class Sidebar {
       try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
       cx.notify();
     });
+  }
+
+  keepChats() {
+    const local = new Set(spaces().filter((s) => !s.machine).map((s) => s.id));
+    keepChats(terminals(), agents().filter((a) => local.has(a.space)));
   }
 
   // A space's folder stays where its first agent started, whatever its terminals `cd` to later:

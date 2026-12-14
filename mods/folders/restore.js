@@ -7,7 +7,7 @@ import { folders, saveFolders, setShared, spaces } from "./store.js";
 // [{ name, cwd, live, agent, session }] }. A session is resumed in the folder it started in (`cwd`):
 // Claude looks a session up by that folder only. A new chat starts where the tab was (`live`). An entry
 // archived before OpenCode was resumed has no `agent`, and its sessions are all Claude's.
-const RESUME = {
+export const RESUME = {
   claude: { fresh: ["claude"], resume: (session) => ["claude", "--resume", session] },
   opencode: { fresh: ["opencode"], resume: (session) => ["opencode", "--session", session] },
 };

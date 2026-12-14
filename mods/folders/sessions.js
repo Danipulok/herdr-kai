@@ -29,12 +29,14 @@ async function opencodeSession(machine, folder, title) {
 
   const here = list.filter((s) => s.directory === folder);
   const shown = (title ?? "").replace(/^OC \| /, "");
-  const found = here.find((s) => s.title === shown) ?? here[0];
-  return found ? { agent: "opencode", session: found.id, cwd: found.directory } : null;
+  const named = here.find((s) => s.title === shown);
+  const found = named ?? here[0];
+  return found ? { agent: "opencode", session: found.id, cwd: found.directory, guessed: !named } : null;
 }
 
-// The agent running in front in `terminal` and its chat: { agent, session, cwd }, null with none, undefined when
-//  Herdr could not be asked (a machine gone).
+// The agent running in front in `terminal` and its chat: { agent, session, cwd, shell, guessed }, null with none,
+//  undefined when Herdr could not be asked (a machine gone). `shell` is the terminal's own process; `guessed` marks
+//  an OpenCode chat taken as the folder's newest because no chat bears the terminal's title.
 export async function agentSession(machine, terminal) {
   const r = await hc(["get", terminal]).catch(() => null);
   if (r?.code !== 0) return undefined;
@@ -47,7 +49,8 @@ export async function agentSession(machine, terminal) {
   }
 
   const front = info.foreground;
-  if (front?.name === "claude") return claudeSession(machine, front.pid);
-  if (front?.name === "opencode") return opencodeSession(machine, front.cwd, info.title);
-  return null;
+  const found = front?.name === "claude" ? await claudeSession(machine, front.pid)
+    : front?.name === "opencode" ? await opencodeSession(machine, front.cwd, info.title)
+    : null;
+  return found ? { ...found, shell: info.pid, guessed: found.guessed ?? false } : null;
 }

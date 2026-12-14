@@ -36,7 +36,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - **Many agents at once**: the agent that asked a question sits on top, then the finished ones, then the working ones; one that ended its turn with a shell, a monitor or a workflow still running waits under Background, not Done. See Agents.
 - **Fewer false finish alerts**: the toast and sound come only once an agent stayed done with nothing running behind it, and every notification, even one gone in seconds, stays in a log file. See Agents.
 - **Agents on other machines**: their spaces get a header of their own, or join the local folder whose rules match them. See Spaces.
-- **Chat bridges that group by project**: each agent terminal carries its folder's name as a Herdr label, for a bridge naming its topics. See Spaces.
+- **Chats back after a reboot**: when `herdr-core` brings a terminal back as a bare shell, its Claude Code or OpenCode chat is resumed in it. See [Requirements](#requirements).
 - **Staying up to date**: a toast says when a release is out, and one button installs it. See Updates.
 <!-- --8<-- [end:use-cases] -->
 
@@ -210,7 +210,7 @@ Switched off in the update dialog and on again from the command line. See Update
 | `~/.config/herdr-app/` (or `$XDG_CONFIG_HOME/herdr-app`) | The deployed mods and layout, `keys.json`, `settings.json` |
 | `~/.local/state/herdr-mods/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-mods`) | The notification log, one JSON line each, the newest 2000 to 2400 kept. See Agents. |
 | `~/.cache/herdr-mods/<version>` (or `$XDG_CACHE_HOME/herdr-mods`) | Releases Update downloaded |
-| `~/.claude/sessions/<pid>.json` (or `$CLAUDE_CONFIG_DIR/sessions`) | Claude Code's own file per running process: its session and the folder it started in, read when a space is archived and when its first agent runs |
+| `~/.claude/sessions/<pid>.json` (or `$CLAUDE_CONFIG_DIR/sessions`) | Claude Code's own file per running process: its session and the folder it started in, read when a space is archived, when its first agent runs and when an agent's turn or title moves |
 <!-- --8<-- [end:configuration] -->
 
 <!-- --8<-- [start:install] -->
@@ -221,6 +221,8 @@ Switched off in the update dialog and on again from the command line. See Update
 - [`just`](https://github.com/casey/just) and [`jq`](https://jqlang.org).
 
 Restore resumes a Claude Code or OpenCode chat with nothing else installed: the session comes from Claude Code's own file per process and from `opencode session list`, the chat whose title the terminal shows. A tab whose agent had already quit when it was archived comes back as a plain terminal in the same folder.
+
+After a reboot or a crashed core, `herdr-core` brings each kept terminal back, and relaunches a program that reported its own resume command over OSC 7577. Claude Code and OpenCode report none, so their terminal comes back as a bare shell, and the folders mod types `cd -- '<folder>' && claude --resume <session>` (or `opencode --session <session>`) into it once that shell has been idle for 3 seconds. The chat is the one kept on the terminal as the label `folders.chat`, written while the agent runs; an OpenCode chat is kept only when the terminal's title names it. Nothing is typed when the agent quit by itself, when anything else runs in the shell, or when the folder holds a quote or a control character. Only this computer's terminals are covered, and Codex chats are not brought back yet: `codex-cli 0.177.4` came back as a bare shell too.
 
 ## Install
 
@@ -275,7 +277,7 @@ How much of each mod is ours, measured on 2026-12-11: every code line of the mod
 | `mods/agent-list` | 498 | 373 | 125 (25%) |
 | `mods/toast-filter` | 72 | 33 | 39 (54%) |
 
-Written here almost line for line: archiving and restoring spaces (`archive.js`, `restore.js`), automatic folder colors (`colors.js`), the folder dialogs and menus (`dialogs.js`, `menus.js`), the folders file and its shared copy (`store.js`), the update check and install (`update.js`), finish alerts held until an agent stays done (`finish.js`), the count of background work (`footer.js`) and the notification log (`handoff.js`).
+Written here almost line for line: archiving and restoring spaces (`archive.js`, `restore.js`, `sessions.js`), resuming chats after a recovery (`recovery.js`), automatic folder colors (`colors.js`), the folder dialogs and menus (`dialogs.js`, `menus.js`), the folders file and its shared copy (`store.js`), the update check and install (`update.js`), finish alerts held until an agent stays done (`finish.js`), the count of background work (`footer.js`) and the notification log (`handoff.js`).
 
 Herdr's code and `herdr-t3` are under the Apache License 2.0 (`licenses/Apache-2.0`). The folders code of `herdr-space-folders` is MIT (`licenses/space-folders-MIT`).
 

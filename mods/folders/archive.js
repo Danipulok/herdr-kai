@@ -1,6 +1,7 @@
 // Archiving a space: each tab's name, folder and agent session recorded in its folders file, then the space closed.
 
-import { run } from "herdr";
+import { run, terminals } from "herdr";
+import { LABEL, keptChat } from "./recovery.js";
 import { agentSession } from "./sessions.js";
 import { agents, folders, localId, panes, saveFolders } from "./store.js";
 
@@ -10,7 +11,10 @@ export async function archive(s, folder) {
   for (const c of s.tabs) {
     const agent = mine.find((a) => a.tab === c.id);
     const terminal = agent?.address ?? ps.find((p) => p.tab === c.id && p.terminal)?.terminal ?? null;
-    const found = terminal ? await agentSession(machine, terminal) : null;
+    const running = terminal ? await agentSession(machine, terminal) : null;
+    const labelled = machine ? null : keptChat(terminals().find((t) => t.address === terminal)?.labels?.[LABEL]);
+    const found = running && !(running.guessed && labelled) ? running
+      : labelled && { agent: labelled.agent, session: labelled.session, cwd: labelled.folder };
     const live = ps.find((p) => p.tab === c.id && p.cwd)?.cwd ?? s.folder;
     tabs.push({ name: c.named ? c.name : null, cwd: found?.cwd || live, live, agent: found?.agent ?? null, session: found?.session ?? null });
   }
