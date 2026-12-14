@@ -58,9 +58,6 @@ export default class Agents extends View {
     this.folded = readLocal("folded", {});
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = readLocal("changed", {});
-    // Older installs kept pins in this list's storage; move them over once, before the inbox writes any.
-    const oldPins = readLocal("pins", []);
-    if (shared("agents.pins") == null && oldPins.length) setShared("agents.pins", oldPins);
   }
 
   // Only Claude Code has this footer: on an OpenCode screen, with no rule, any `1 thought` in its output read as background work.
