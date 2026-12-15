@@ -145,7 +145,6 @@ export default class Agents extends View {
       .p(4)
       .bg(t.popover)
       .text_size(13)
-      .child(div().px(8).pt(4).pb(8).text_size(11).text_color(t.dim).child("Sort agents"))
       .children(SORTS.map((s) => h_flex()
         .id(`sort-${s.id}`)
         .h(30)
@@ -442,12 +441,12 @@ export default class Agents extends View {
                 .text_size(11)
                 .text_color(t.dim)
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "agent-list", kind: "popup", width: 200, height: 140, props: { sortMenu: true } }))
+                .on_click(() => openOverlay({ mod: "agent-list", kind: "popup", width: 200, height: 76, props: { sortMenu: true } }))
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
             ),
       )
       .when(list.length === 0, (el) =>
-        el.child(div().px(16).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
+        el.child(div().px(16).text_size(12).text_color(t.dim).child("No agents yet.")),
       )
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(8).overflow_y_scroll().children(rows));
   }

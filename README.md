@@ -126,7 +126,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - Every 6 hours the folders mod asks GitHub for the newest release (`api.github.com`, no token) and compares it with the installed version.
 - When a newer one is out, a toast at the bottom right says so, at most once a day. Click it for the update dialog.
 - Update downloads that release into a cache directory (its path is under [Configuration](#configuration)) and runs its `just deploy`; it needs `curl` and `tar` besides the [requirements](#requirements). A toast says when the new version is running.
-- If that fails, or with Use an agent, the dialog shows a prompt to give an agent in a new space, with Copy and Copy and open a new space.
+- If that fails, or with Use an agent, the dialog shows a prompt to give an agent in a new space, with Copy and open a new space.
 - Stop checking turns the checks off; `herdr-app do folders.check-updates` turns them on again and checks at once.
 
 </details>

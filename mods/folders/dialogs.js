@@ -262,7 +262,7 @@ export class EditDialog {
       .on_key_down((e, cx) => this.editKey(e, cx))
       .child(div().text_size(15).font_semibold().child("Edit space"))
       .child(field("Name", this.name, null))
-      .child(field("Folder", this.path, "Its folder, git status and folder rules go by this one. Filled with where its last agent chat started.",
+      .child(field("Folder", this.path, "Its folder, git status and folder rules go by this one. Filled with where its first agent started.",
         machine ? null : button("space-choose", "Choose…", false, (_e, cx) => this.choose(cx))))
       .when(this.hintFor === "path" && this.hints.length > 0, (el) => el.child(this.hintList("path", t)))
       .child(this.colorPart(t, { fill: t.input, label: "Automatic: by the space's id", mark: "mods/folders/auto.svg" }, false))
@@ -430,7 +430,7 @@ export class EditDialog {
     const { button, field, choice } = dialogParts(t);
     return v_flex().id("folder-edit").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => this.editKey(e, cx))
-      .child(div().text_size(15).font_semibold().child("Edit folder"))
+      .child(div().text_size(15).font_semibold().child(this.editing.fresh ? "New folder" : "Edit folder"))
       .child(field("Name", this.name, null))
       .child(field("Start new spaces in", this.path, "Its + and New space here open a space there.",
         machine ? null : button("folder-choose", "Choose…", false, (_e, cx) => this.choose(cx))))
@@ -459,7 +459,7 @@ export class UpdateDialog {
     if (!found) return div();
 
     const { button } = dialogParts(t), prompt = updatePrompt(found);
-    const copy = (cx) => { cx.write_to_clipboard(prompt); this.copied = true; cx.notify(); };
+    const copy = (cx) => { cx.write_to_clipboard(prompt); };
     const update = (_e, cx) => {
       this.installing = true;
       this.failure = null;
@@ -475,7 +475,6 @@ export class UpdateDialog {
       .child(div().text_size(12.5).text_color(t.muted).child("Create a new space and give its agent this prompt:"))
       .child(div().id("update-prompt").p(10).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(12.5).child(prompt))
       .child(h_flex().gap(8).justify_end()
-        .child(button("update-copy", this.copied ? "Copied" : "Copy", false, (_e, cx) => copy(cx)))
         .child(button("update-space", "Copy and open a new space", false, (_e, cx) => {
           copy(cx);
           sidebarJob({ do: "new", machine: null, id: null });

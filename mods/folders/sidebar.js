@@ -518,8 +518,9 @@ export class Sidebar {
       .child(svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(14).flex_none())
       .when(!collapsed, el => el.child(div().flex_1().min_w(0).truncate().child(m ?? "This computer"))
         .when(!connected, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
-        .when(connected, el => el.child(tool(`machine-folder-${m ?? "local"}`, "New folder here", "folder-plus", () => this.newFolder(m))))
-        .when(connected, el => el.child(tool(`machine-add-${m ?? "local"}`, "New space here", "plus", () => newSpaceIn(m, null))))
+        // This computer's are the Spaces heading's.
+        .when(connected && Boolean(m), el => el.child(tool(`machine-folder-${m}`, "New folder here", "folder-plus", () => this.newFolder(m))))
+        .when(connected && Boolean(m), el => el.child(tool(`machine-add-${m}`, "New space here", "plus", () => newSpaceIn(m, null))))
         .child(div().size(6).rounded_full().flex_none().bg(connected ? t.ansi2 : t.dim))
         .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).flex_none()));
     const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(30).flex_none().pl(nested ? 26 : 8).pr(8).gap(8).items_center().rounded(8)
@@ -692,7 +693,7 @@ export class Sidebar {
       .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
       .role("button").accessibility_label(open ? "Hide archived spaces" : "Show archived spaces")
       .on_click((_e, cx) => this.toggleArchive(at, cx))
-      .on_mouse_down("right", () => openOverlay({ mod: "folders", kind: "popup", width: 250, height: 230, props: { archiveMenu: true, folder, machine } }))
+      .when(Boolean(folder), (el) => el.on_mouse_down("right", () => openOverlay({ mod: "folders", kind: "popup", width: 250, height: 230, props: { archiveMenu: true, folder, machine } })))
       .child(h_flex().size(18).flex_none().items_center().justify_center().child(svg("mods/workspace-chrome/archive.svg").size(13)))
       .child(div().flex_1().min_w(0).truncate().child("Archive"))
       .child(div().flex_none().text_size(11.5).child(String(mine.length)))
