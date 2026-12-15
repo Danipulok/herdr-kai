@@ -63,7 +63,10 @@ async function lookup(machine, find, where) {
 export function agentIn(agents, info) {
   const front = info.foreground;
   const script = INTERPRETERS.has(base(front?.argv?.[0])) ? base(front.argv[1]) : null;
-  return agentNamed(agents, [info.status?.app, front?.name, base(front?.argv?.[0]), script]);
+  const programs = [front?.name, base(front?.argv?.[0]), script, base(info.argv?.[0])];
+  // An alias reports as the agent it wraps, so the program's own name tells it apart first.
+  const alias = Object.keys(agents).find((id) => agents[id].type && programs.includes(id));
+  return alias ?? agentNamed(agents, [info.status?.app, ...programs.slice(0, 3)]);
 }
 
 // The agent running in front in `terminal` (its address as Herdr gives it, `box/t7` on another machine) and its chat:

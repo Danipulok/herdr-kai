@@ -6,7 +6,7 @@
 import { appHome, home, notify, readTextFile } from "herdr";
 import { object, valid } from "./agent-shape.js";
 
-const STOCK = `${appHome()}/mods/folders/agents.json`;
+export const STOCK = `${appHome()}/mods/folders/agents.json`;
 export const CUSTOM = `${home()}/.config/herdr-mods/agents.json`;
 const KEPT_FOR = 5000;
 
@@ -43,7 +43,7 @@ async function read(path, { required = false } = {}) {
 }
 
 // `over` merged into `agent`, `find` one level down, a `null` dropping its field.
-function merge(agent, over) {
+export function mergeAgent(agent, over) {
   const find = object(over.find) && object(agent?.find) ? { ...agent.find, ...over.find } : over.find;
   const merged = { ...agent, ...over, ...(over.find === undefined ? {} : { find }) };
   return JSON.parse(JSON.stringify(merged, (key, value) => (value === null ? undefined : value)));
@@ -58,20 +58,36 @@ export async function agentTable() {
   const merged = { ...stock };
   for (const [id, agent] of Object.entries(custom)) {
     if (agent === null) delete merged[id];
-    else merged[id] = object(agent) ? merge(merged[id], agent) : agent;
+    else merged[id] = object(agent) ? mergeAgent(merged[id], agent) : agent;
+  }
+
+  for (const [id, agent] of Object.entries(merged)) {
+    const base = object(agent) && typeof agent.type === "string" ? merged[agent.type] : null;
+    if (base && !base.type) merged[id] = { ...aliasOf(base, id), ...agent };
   }
 
   const broken = Object.keys(merged).filter((id) => !valid(merged[id]));
   for (const id of broken) delete merged[id];
 
   const names = broken.map((id) => `"${id}" in ${id in custom ? CUSTOM : STOCK}`).join(", ");
-  const why = "each needs a fresh command; match, resume and continue, where given, are non-empty lists of strings, resume holding {session}; a find needs run and session, and title where pick is title, as Agent commands in the README says";
+  const why = "each needs a fresh command, or a type naming an agent it works like; match, resume and continue, where given, are non-empty lists of strings, resume holding {session}; a find needs run and session, and title where pick is title, as Agent commands in the README says";
   report("broken", "Agents skipped", broken.length ? `${names}: ${why}` : null);
 
   table = merged;
   readAt = Date.now();
   return table;
 }
+
+// `base`'s commands run as `id`: an alias such as `"claudew": { "type": "claude" }` starts, resumes and finds its chats as
+//  `claude` does, under its own name.
+export function aliasOf(base, id) {
+  const { match: _, ...rest } = base;
+  const renamed = Object.fromEntries(["fresh", "resume", "continue"].filter((key) => base[key]).map((key) => [key, [id, ...base[key].slice(1)]]));
+  return { ...rest, ...renamed };
+}
+
+// Makes the next `agentTable` read both files again, after the Agents dialog wrote the user's.
+export const rereadAgents = () => { readAt = 0; };
 
 // The id of the agent known by any of `names` (its id, or a name in its `match`), or null.
 export const agentNamed = (agents, names) =>

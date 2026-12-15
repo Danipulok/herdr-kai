@@ -11,7 +11,8 @@ export const object = (value) => Boolean(value) && typeof value === "object" && 
 const script = (value) => (typeof value === "string" ? value !== "" : list(value));
 
 export function valid(agent) {
-  if (!object(agent) || !list(agent.fresh) || !ARGV.every((field) => strings(agent[field]))) return false;
+  if (!object(agent) || (agent.type !== undefined && typeof agent.type !== "string")) return false;
+  if (!list(agent.fresh) || !ARGV.every((field) => strings(agent[field]))) return false;
   if (agent.resume && !agent.resume.some((part) => part.includes("{session}"))) return false;
 
   const find = agent.find;
