@@ -127,5 +127,45 @@
     "fresh": ["hermes"],
     "resume": ["hermes", "--resume", "{session}"],
     "source": "https://herdr.dev/tui/docs/session-state/"
+  },
+  "qwen": {
+    "fresh": ["qwen"],
+    "resume": ["qwen", "--resume", "{session}"],
+    "source": "https://github.com/herdrdev/herdr/blob/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/src/agent_resume.rs#L263-L265"
+  },
+  "droid": {
+    "fresh": ["droid"],
+    "resume": ["droid", "--resume", "{session}"],
+    "source": "https://github.com/herdrdev/herdr/blob/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/src/agent_resume.rs#L221-L223"
+  },
+  "devin": {
+    "fresh": ["devin"],
+    "resume": ["devin", "--resume", "{session}"],
+    "source": "https://github.com/herdrdev/herdr/blob/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/src/agent_resume.rs#L218-L220"
+  },
+  "kilo": {
+    "fresh": ["kilo"],
+    "resume": ["kilo", "--session", "{session}"],
+    "source": "https://github.com/herdrdev/herdr/blob/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/src/agent_resume.rs#L266-L268"
+  },
+  "omp": {
+    "fresh": ["omp"],
+    "resume": ["omp", "--resume={session}"],
+    "source": "https://github.com/herdrdev/herdr/blob/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/src/agent_resume.rs#L237-L241"
+  },
+  "mastracode": {
+    "fresh": ["mastracode"],
+    "resume": ["mastracode", "--thread", "{session}"],
+    "source": "https://github.com/herdrdev/herdr/blob/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/src/agent_resume.rs#L227-L233"
+  },
+  "letta": {
+    "fresh": ["letta"],
+    "resume": ["letta", "--conversation", "{session}"],
+    "source": "https://github.com/herdrdev/herdr/blob/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/src/agent_resume.rs#L291-L310"
+  },
+  "aider": {
+    "fresh": ["aider"],
+    "continue": ["aider", "--restore-chat-history"],
+    "source": "https://aider.chat/docs/config/options.html#--restore-chat-history"
   }
 }
