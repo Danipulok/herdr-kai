@@ -9,6 +9,10 @@ edit_uri: ""
 hooks:
   - mkdocs_hooks.py
 
+# A link to a heading that is not on its page fails `--strict` instead of passing as `INFO`.
+validation:
+  anchors: warn
+
 nav:
   - Home: index.md
   - Features: features.md
