@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Only the type checker `just lint` runs; the mods themselves need no Node.",
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

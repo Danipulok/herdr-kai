@@ -7,3 +7,7 @@ jsconfig.json
 
 # The screenshot sandbox `just demo-up` builds.
 /.demo/
+
+# The type checker `just lint` installs, and the Herdr declarations it copies in to check against.
+/node_modules/
+/.herdr/

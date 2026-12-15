@@ -32,7 +32,7 @@ async function both(a, b) {
   const done = await Promise.allSettled([a, b]);
   const failed = done.find((d) => d.status === "rejected");
   if (failed) throw failed.reason;
-  return done.map((d) => d.value);
+  return done.map((d) => /** @type {PromiseFulfilledResult<any>} */ (d).value);
 }
 
 export class Repos {

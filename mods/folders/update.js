@@ -21,7 +21,7 @@ function newer(latest, installed) {
   return index >= 0 && latestParts[index] > (installedParts[index] ?? 0);
 }
 
-const memo = () => shared(STATE) ?? {};
+const memo = () => /** @type {Record<string, any>} */ (shared(STATE) ?? {});
 const remember = (patch) => setShared(STATE, { ...memo(), ...patch });
 const since = (key) => Date.now() - (memo()[key] ?? 0);
 
@@ -37,8 +37,8 @@ export async function checkUpdate() {
   // Herdr's `fetch` sends no `User-Agent`, which GitHub answers with 403.
   //  https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api#user-agent-required
   const headers = { Accept: "application/vnd.github+json", "User-Agent": "herdr-mods" };
-  const response = await fetch(LATEST, { headers }).catch((error) => ({ ok: false, status: String(error) }));
-  const release = response.ok ? await response.json().catch(() => null) : null;
+  const response = await fetch(LATEST, { headers }).catch((error) => ({ ok: /** @type {const} */ (false), status: String(error) }));
+  const release = /** @type {any} */ (response.ok ? await response.json().catch(() => null) : null);
   const latest = release?.tag_name?.replace(/^v/, "") ?? null;
 
   record({ kind: "update-check", installed: VERSION, latest, status: response.status });

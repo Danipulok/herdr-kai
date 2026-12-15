@@ -3,8 +3,8 @@
 
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, run, theme, shared, setShared } from "herdr";
-import { FINISHES, record, recordFailures } from "./handoff.js";
+import { props, closeOverlay, run, theme, setShared } from "herdr";
+import { FINISHES, finishes, record, recordFailures } from "./handoff.js";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
 const KEPT_MS = 60000;
@@ -23,7 +23,7 @@ export default class Toast extends View {
     closeOverlay(note.overlay);
 
     const now = Date.now();
-    const recent = (shared(FINISHES) ?? []).filter((finish) => now - finish.at < KEPT_MS);
+    const recent = finishes().filter((finish) => now - finish.at < KEPT_MS);
     setShared(FINISHES, [...recent, { id: note.overlay, at: now, note }]);
   }
 
@@ -32,7 +32,7 @@ export default class Toast extends View {
   }
 
   draw(cx) {
-    const t = theme();
+    const t = /** @type {Record<string, `#${string}`>} */ (theme());
     const p = props() ?? {};
     if (fromHerdrFinish(p)) return div();
 

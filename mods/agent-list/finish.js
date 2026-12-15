@@ -4,19 +4,19 @@
 //  is still done `HOLD_MS` later with nothing running behind it. Herdr's own done sound is
 //  silent.mp3 (the repo's settings.json), so this plays done.mp3 itself.
 
-import { agents, hc, notify, playSound, settings, shared } from "herdr";
+import { agents, hc, notify, playSound, settings } from "herdr";
 import { background, bottom, workflows } from "./footer.js";
-import { FINISHES, record } from "./handoff.js";
+import { finishes, record } from "./handoff.js";
 
 const HOLD_MS = 3000;
 const DONE_SOUND = "mods/agent-list/done.mp3";
 
 export class FinishAlerts {
   // Finishes listed before this copy started were someone else's to ring.
-  handled = new Set((shared(FINISHES) ?? []).map((finish) => finish.id));
+  handled = new Set(finishes().map((finish) => finish.id));
 
   watch(cx) {
-    for (const finish of shared(FINISHES) ?? []) {
+    for (const finish of finishes()) {
       if (this.handled.has(finish.id)) continue;
 
       this.handled.add(finish.id);
@@ -32,7 +32,7 @@ export class FinishAlerts {
   // Why this finish stays silent, or null when it rings.
   async dropReason(finish) {
     const address = finish.note.action.args.terminal;
-    const later = (shared(FINISHES) ?? []).some((other) => other.note.action.args.terminal === address && other.at > finish.at);
+    const later = finishes().some((other) => other.note.action.args.terminal === address && other.at > finish.at);
     if (later) return "a later finish";
 
     const status = agents().find((agent) => agent.address === address)?.status ?? "gone";
@@ -48,8 +48,9 @@ export class FinishAlerts {
   }
 
   ring({ overlay, ...note }) {
-    if (settings().sounds?.enabled !== false) playSound(DONE_SOUND);
+    if (/** @type {{ enabled?: boolean }} */ (settings().sounds)?.enabled !== false) playSound(DONE_SOUND);
 
-    notify({ ...note, held: true });
+    // `held` is ours: Herdr hands the whole object to the layout's toast mod, while its `notify` type lists only its own keys.
+    notify(/** @type {any} */ ({ ...note, held: true }));
   }
 }

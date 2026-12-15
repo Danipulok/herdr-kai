@@ -46,6 +46,7 @@ export class EditDialog {
     if (editSpace) { this.editSpace(editSpace, machine, overlay, cx); return; }
     if (editArchived) { this.editArchived(editArchived, machine, overlay, cx); return; }
     const f = folders(machine).list.find((x) => x.id === edit) ?? { name: NEW_FOLDER };
+    /** @type {{ id?: string, space?: string, archived?: string, machine: string | null, fresh?: boolean, overlay: string }} */
     this.editing = { id: edit, machine, fresh, overlay };
     this.fields = FIELDS;
     this.name = InputState.new({ value: f.name ?? "" });

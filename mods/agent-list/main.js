@@ -84,7 +84,7 @@ export default class Agents extends View {
 
   // Shared with the inbox (t3-inbox): one set of pins.
   get pins() {
-    return shared("agents.pins") ?? [];
+    return /** @type {string[]} */ (shared("agents.pins") ?? []);
   }
 
   isFolded(id, initial = true) {
@@ -225,7 +225,7 @@ export default class Agents extends View {
   }
 
   draw(cx) {
-    const t = theme();
+    const t = /** @type {Record<string, `#${string}`>} */ (theme());
     if (props()?.sortMenu) return this.sortMenu(t);
     const sort = sortOf();
     let list = agents();

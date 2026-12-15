@@ -1,10 +1,11 @@
 // What toast-filter, agent-list and folders share. A mod cannot import another mod's files, so this
 //  file is copied into each, and `just lint` fails when the copies differ.
 
-import { checking, exec } from "herdr";
+import { checking, exec, shared } from "herdr";
 
 // Herdr's finish toasts, closed by toast-filter and rung again by agent-list once the agent stayed done.
 export const FINISHES = "agents.finishes";
+export const finishes = () => /** @type {{ id: string, at: number, note: any }[]} */ (shared(FINISHES) ?? []);
 
 // Keeps the newest 2000 lines, trimmed once past 2400 so most appends rewrite nothing.
 const APPEND = 'dir="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-mods" && mkdir -p "$dir" && f="$dir/notifications.jsonl"'

@@ -11,10 +11,24 @@ mkdocs := "uvx --from mkdocs==1.6.1 --with mkdocs-material==9.8.2 mkdocs"
 default:
     @just --list
 
+[group("setup")]
+[doc("Install the type checker and the git hook that runs `just lint` before every commit")]
+install:
+    npm ci --silent --no-audit --no-fund
+    pre-commit install --install-hooks
+
 [group("check")]
-[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, and check the stock agent table with Node")]
-lint: _load
+[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the stock agent table with Node")]
+lint: _load typecheck
     node scripts/check-agents.mjs
+
+[group("check")]
+[doc("Type check every mod against the `herdr` and `gpui-kit` declarations of the installed Herdr")]
+typecheck:
+    mkdir -p .herdr
+    cp "{{ herdr }}/herdr.d.ts" "{{ herdr }}/gpui-kit.d.ts" .herdr/
+    npm ci --silent --no-audit --no-fund
+    node_modules/.bin/tsc -p tsconfig.json
 
 # What `deploy` checks: a release's `just deploy` also runs on a machine with no Node, through Update.
 _load:
