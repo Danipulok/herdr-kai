@@ -1,14 +1,14 @@
-// Looks for a newer herdr-mods release than the one installed, at most every six hours,
-//  and posts a toast once a day while there is one; its click opens the update dialog.
+// Looks for a newer herdr-mods release than the one installed, as often as the `update_check` setting says, and posts
+//  a toast once a day while there is one; its click opens the update dialog.
 
 import { checking, exec, notify, setShared, shared } from "herdr";
-import { record } from "./handoff.js";
+import { record, setting } from "./handoff.js";
 import { VERSION } from "./version.js";
 
 export const REPO = "https://github.com/Danipulok/herdr-mods";
 export const UPDATE = "folders.update";
 const LATEST = "https://api.github.com/repos/Danipulok/herdr-mods/releases/latest";
-const CHECK_MS = 6 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
 const NOTIFY_MS = 24 * 60 * 60 * 1000;
 // Shared, not `localStorage`, which Herdr keeps per mod copy: the dialog stops and installs, the sidebar checks.
 const STATE = "folders.update.state";
@@ -25,13 +25,13 @@ const memo = () => /** @type {Record<string, any>} */ (shared(STATE) ?? {});
 const remember = (patch) => setShared(STATE, { ...memo(), ...patch });
 const since = (key) => Date.now() - (memo()[key] ?? 0);
 
-export const stopChecking = () => remember({ off: true });
-
-// `herdr-app do folders.check-updates`: on again, and a check right now.
+// `herdr-app do folders.check-updates`: a check right now, whose release toasts again, and on again where an older
+//  release's "Stop checking" button left `off`.
 export const startChecking = () => remember({ off: false, checked: 0, notified: 0 });
 
 export async function checkUpdate() {
-  if (checking() || memo().off || since("checked") < CHECK_MS) return;
+  const every = setting("update_check");
+  if (checking() || every === 0 || memo().off || since("checked") < every * HOUR) return;
 
   remember({ checked: Date.now() });
   // Herdr's `fetch` sends no `User-Agent`, which GitHub answers with 403.

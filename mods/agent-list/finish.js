@@ -1,14 +1,13 @@
 // Herdr rings the moment an agent finishes, while Claude Code often starts its next turn at once
 //  or finishes with a shell, monitor or workflow still running. So toast-filter closes Herdr's
 //  finish toast and lists it under `FINISHES`; this posts it again, marked `held`, if the agent
-//  is still done `HOLD_MS` later with nothing running behind it. Herdr's own done sound is
+//  is still done its `wait` later (the `finish_wait` when it was listed) with nothing running behind it. Herdr's own done sound is
 //  silent.mp3 (the repo's settings.json), so this plays done.mp3 itself.
 
-import { agents, hc, notify, playSound, settings } from "herdr";
+import { agents, hc, notify, playSound, settings, window } from "herdr";
 import { background, bottom, workflows } from "./footer.js";
-import { finishes, record } from "./handoff.js";
+import { finishes, record, setting } from "./handoff.js";
 
-const HOLD_MS = 3000;
 const DONE_SOUND = "mods/agent-list/done.mp3";
 
 export class FinishAlerts {
@@ -21,7 +20,7 @@ export class FinishAlerts {
 
       this.handled.add(finish.id);
       cx.spawn(async (cx) => {
-        await cx.sleep(Math.max(0, finish.at + HOLD_MS - Date.now()));
+        await cx.sleep(Math.max(0, finish.at + finish.wait - Date.now()));
         const reason = await this.dropReason(finish);
         record({ kind: "finish", overlay: finish.id, terminal: finish.note.action.args.terminal, title: finish.note.title, body: finish.note.body, verdict: reason ? "dropped" : "rung", reason });
         if (!reason) this.ring(finish.note);
@@ -50,7 +49,8 @@ export class FinishAlerts {
   ring({ overlay, ...note }) {
     if (/** @type {{ enabled?: boolean }} */ (settings().sounds)?.enabled !== false) playSound(DONE_SOUND);
 
+    const when = setting("finish_toast");
     // `held` is ours: Herdr hands the whole object to the layout's toast mod, while its `notify` type lists only its own keys.
-    notify(/** @type {any} */ ({ ...note, held: true }));
+    if (when === "always" || (when === "background" && window()?.active !== true)) notify(/** @type {any} */ ({ ...note, held: true }));
   }
 }

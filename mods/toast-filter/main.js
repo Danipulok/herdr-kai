@@ -4,9 +4,10 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, setShared } from "herdr";
-import { FINISHES, finishes, record, recordFailures } from "./handoff.js";
+import { FINISHES, finishes, record, recordFailures, setting } from "./handoff.js";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
+// A finish is kept a minute past the longest wait listed, so every earlier finish still waiting finds it.
 const KEPT_MS = 60000;
 // Two 16 px body lines under the title fill Herdr's toast, fixed at 72 px high; the tooltip holds the rest.
 const BODY_LINE_H = 16;
@@ -23,8 +24,11 @@ export default class Toast extends View {
     closeOverlay(note.overlay);
 
     const now = Date.now();
-    const recent = finishes().filter((finish) => now - finish.at < KEPT_MS);
-    setShared(FINISHES, [...recent, { id: note.overlay, at: now, note }]);
+    const wait = Number(setting("finish_wait")) * 1000;
+    const listed = finishes();
+    const longest = Math.max(wait, ...listed.map((finish) => finish.wait));
+    const recent = listed.filter((finish) => now - finish.at < KEPT_MS + longest);
+    setShared(FINISHES, [...recent, { id: note.overlay, at: now, wait, note }]);
   }
 
   render(cx) {

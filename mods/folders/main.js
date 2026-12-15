@@ -4,6 +4,7 @@ import { View } from "gpui-kit";
 import { props, theme } from "herdr";
 import { readingOnce } from "./store.js";
 import { recordFailures } from "./handoff.js";
+import { SettingsDialog } from "./settings-dialog.js";
 import { EditDialog, UpdateDialog } from "./dialogs.js";
 import { archiveMenuView, archivedMenuView, folderMenuView, spaceMenuView } from "./menus.js";
 import { Sidebar } from "./sidebar.js";
@@ -13,7 +14,8 @@ const menu = (view, state) => ({ view: (t) => view(t, state) });
 export default class Spaces extends View {
   init(_props, cx) {
     // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
-    const { update, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
+    const { update, settings, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
+    if (settings) { this.screen = new SettingsDialog(overlay, cx); return; }
     if (update) { this.screen = new UpdateDialog(overlay); return; }
     if (folderMenu) { this.screen = menu(folderMenuView, { id: folderMenu, machine, overlay }); return; }
     if (archivedMenu) { this.screen = menu(archivedMenuView, { id: archivedMenu, machine, overlay }); return; }

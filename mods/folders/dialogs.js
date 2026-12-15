@@ -4,10 +4,10 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { run, closeOverlay, exec, theme, pickFolder, home } from "herdr";
 import { agents, expand, folders, homes, isFolder, key, localId, paintSpace, panes, pin, saveFolders, shared, sidebarJob, spaces } from "./store.js";
-import { MODE_NAME, everyMode, setEvery } from "./restore.js";
+import { MODE_NAME } from "./restore.js";
 import { HEX, MARK, fillOf, hexHsl, hslHex } from "./colors.js";
 import { agentStartFolder, place } from "./rules.js";
-import { UPDATE, install, stopChecking, updatePrompt } from "./update.js";
+import { UPDATE, install, updatePrompt } from "./update.js";
 
 const NEW_FOLDER = "New folder";
 // The edit dialog's fields, in the order Tab walks them.
@@ -20,7 +20,7 @@ const lastPart = (p) => {
 };
 
 // The buttons and labelled fields of the folder and space dialogs.
-function dialogParts(t) {
+export function dialogParts(t) {
   const button = (key, label, primary, action) => h_flex().id(key).h(32).px(14).flex_none().items_center().rounded(8).border_1()
     .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
     .text_size(12.5).font_medium().cursor_pointer().hover((s) => s.opacity(0.88)).on_click(action).child(label);
@@ -34,10 +34,10 @@ function dialogParts(t) {
   // One of a few answers, the chosen one outlined; `pick` holds it until the dialog is saved.
   const choice = (key, label, options, value, pick) => v_flex().gap(6)
     .child(div().text_size(12).font_medium().text_color(t.muted).child(label))
-    .child(h_flex().gap(6).children(options.map(([option, text]) => h_flex().id(`${key}-${option ?? "inherit"}`).h(30).px(10).flex_none()
+    .child(h_flex().flex_wrap().gap(6).children(options.map(([option, text]) => h_flex().id(`${key}-${option ?? "inherit"}`).h(30).px(10).flex_none()
       .items_center().rounded(8).border_1().border_color(option === value ? t.accent : t.input).bg(option === value ? t.selected : t.raised)
       .text_size(12.5).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { pick(option); cx.notify(); }).child(text))));
+      .on_click((_e, cx) => { pick(option, cx); cx.notify(); }).child(text))));
   return { button, field, choice };
 }
 
@@ -53,7 +53,6 @@ export class EditDialog {
     this.path = InputState.new({ value: f.path ?? "", placeholder: "e.g. ~/Documents/github.com/owner/repo" });
     this.match = InputState.new({ value: f.match ?? "", placeholder: "e.g. web, ~/code/client-*" });
     this.chosenMode = f.restore ?? null;
-    this.chosenEvery = everyMode();
     this.colorState(f.color ?? null, theme().dim);
     // The rules follow the start folder until they're given rules of their own.
     this.mirror = !f.match || f.match === f.path;
@@ -75,19 +74,10 @@ export class EditDialog {
     return this.editView(t);
   }
 
-  // A dialog's restore settings: its own space's or folder's (`inherit` names what leaving it unset means), and every folder's.
+  // A dialog's restore setting, its own space's or folder's; `inherit` names what leaving it unset means.
   restoreChoices(choice, inherit) {
     const modes = [["resume", MODE_NAME.resume], ["new", MODE_NAME.new]];
-    return [
-      choice("restore-own", "Restoring an agent's chat from the archive", [[null, inherit], ...modes], this.chosenMode, (mode) => { this.chosenMode = mode; }),
-      choice("restore-every", "The same, in every folder", modes, this.chosenEvery, (mode) => { this.chosenEvery = mode; }),
-    ];
-  }
-
-  // Saves the space's own choice through `change` (null: the folder's went with the folder), then every folder's.
-  saveRestore(machine, change) {
-    if (change) saveFolders(machine, change);
-    if (this.chosenEvery !== everyMode()) setEvery(this.chosenEvery);
+    return [choice("restore-own", "Restoring an agent's chat from the archive", [[null, inherit], ...modes], this.chosenMode, (mode) => { this.chosenMode = mode; })];
   }
 
   // A dialog's color: `color` is what is stored (a preset name, a "#rrggbb" or null), `shown` what null looks like now.
@@ -188,7 +178,6 @@ export class EditDialog {
     this.mirror = false;
     this.nameMirror = false;
     this.chosenMode = space ? folders(machine).restores?.[localId(space)] ?? null : null;
-    this.chosenEvery = everyMode();
     this.colorState(space ? folders(machine).colors?.[localId(space)] ?? null : null, fillOf(shared("space.colors")?.[id] ?? "ansi6"));
     this.dialogFields("path", (cx) => this.saveSpace(cx), cx);
   }
@@ -239,7 +228,7 @@ export class EditDialog {
       if (name && name !== space.name) run("space.rename", { id, name });
       if (full !== pinned) pin(space, full);
       if (this.color !== (folders(machine).colors?.[localId(space)] ?? null)) paintSpace(space, machine, this.color);
-      this.saveRestore(machine, (data) => {
+      saveFolders(machine, (data) => {
         const { [localId(space)]: _, ...restores } = data.restores ?? {};
         return { ...data, restores: this.chosenMode ? { ...restores, [localId(space)]: this.chosenMode } : restores };
       });
@@ -288,7 +277,6 @@ export class EditDialog {
     this.name = InputState.new({ value: entry?.label ?? "" });
 
     this.chosenMode = entry?.restore ?? null;
-    this.chosenEvery = everyMode();
     this.colorState(entry?.color ?? null, theme().dim);
     this.dialogFields("name", () => this.saveArchived(), cx);
   }
@@ -297,7 +285,7 @@ export class EditDialog {
   saveArchived() {
     const { archived: id, machine, overlay } = this.editing;
     const typed = this.name.value().trim();
-    this.saveRestore(machine, (data) => ({
+    saveFolders(machine, (data) => ({
       ...data,
       archive: (data.archive ?? []).map((entry) => {
         if (entry.id !== id) return entry;
@@ -333,7 +321,6 @@ export class EditDialog {
         const list = fresh && !f.list.some((x) => x.id === id) ? [...f.list, { id, name: NEW_FOLDER, folded: false }] : f.list;
         return { ...f, list: list.map((x) => x.id === id ? { ...x, name: name || x.name, path, match, color: this.color, restore: this.chosenMode } : x) };
       });
-      this.saveRestore(machine, null);
       closeOverlay(overlay);
     };
     if (!path) return save();
@@ -440,7 +427,7 @@ export class EditDialog {
         "Spaces working in these folders join this one. Comma-separated: a folder name like web, or a path like ~/code/client-*."))
       .when(this.hintFor === "match" && this.hints.length > 0, (el) => el.child(this.hintList("match", t)))
       .child(this.colorPart(t, { fill: t.dim, label: "Grey", mark: null }, true))
-      .children(this.restoreChoices(choice, "As every folder"))
+      .children(this.restoreChoices(choice, "As in Settings"))
       .when(Boolean(this.problem), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(this.problem)))
       .child(h_flex().pt(4).gap(8).justify_end()
         .child(button("folder-cancel", "Cancel", false, () => closeOverlay(overlay)))
@@ -491,9 +478,7 @@ export class UpdateDialog {
         .child(div().text_size(12.5).text_color(t.ansi1).child("The update failed:"))
         .child(div().p(8).rounded(6).bg(t.background).text_size(11.5).text_color(t.muted).child(this.failure ?? ""))))
       .when(Boolean(this.agent), (el) => el.child(agentPart))
-      .child(h_flex().pt(4).gap(8)
-        .child(button("update-stop", "Stop checking", false, () => { stopChecking(); closeOverlay(overlay); }))
-        .child(div().flex_1())
+      .child(h_flex().pt(4).gap(8).justify_end()
         .when(!this.agent, (el) => el.child(button("update-agent", "Use an agent", false, (_e, cx) => { this.agent = true; cx.notify(); })))
         .when(!this.installing, (el) => el.child(button("update-install", this.failure ? "Try again" : "Update", true, update))));
   }

@@ -10,14 +10,16 @@
 import { exec, hc, notify } from "herdr";
 import { agentTable, chatArgv } from "./agents.js";
 import { agentIn, agentSession } from "./sessions.js";
+import { setting } from "./handoff.js";
 
 export const LABEL = "folders.chat";
 // The shells the typed line (`cd --`, `&&`, single quotes) works in.
 const SHELLS = new Set(["bash", "zsh", "sh", "dash", "ksh", "fish"]);
 // A recovered shell may still be reading its rc files, which can start the chat themselves.
 const SETTLE = 3000;
-// A new shell busy this long after the mod first saw it is the user's now, and its chat is dropped instead of typed.
-const WAIT = 60000;
+// A new shell busy this long after the mod first saw it is the user's now, and its chat is dropped instead of typed:
+//  the `recovery_wait` setting.
+const wait = () => setting("recovery_wait") * 1000;
 // `fish` reads `\\` and `\'` as escapes even inside single quotes: https://fishshell.com/docs/current/language.html#quotes
 const UNSAFE = /['\\\u0000-\u001f\u007f]/;
 // A word every listed shell reads as itself, left unquoted so a shell alias of the agent's name still runs.
@@ -139,7 +141,7 @@ export const quitIn = async (chat, terminal) => !settling(terminal.address) && (
 
 // A labelled terminal with no agent. Its own shell, or anything it started, in front means the agent quit by itself,
 //  so the label goes. A new shell, bare for SETTLE ms, means the core recovered it, so its chat is typed in; a new
-//  shell busy with something else is waited for up to WAIT ms, then the label goes. An agent Herdr has not named yet
+//  shell busy with something else is waited for up to `wait()` ms, then the label goes. An agent Herdr has not named yet
 //  is left to `record`.
 function recover(terminal) {
   once(terminal.address, async () => {
@@ -164,7 +166,7 @@ function recover(terminal) {
     if (shellSeen.get(terminal.address)?.pid !== info.pid) shellSeen.set(terminal.address, { pid: info.pid, at: Date.now() });
     const shell = front.pid === info.pid ? front.name?.replace(/^-/, "") : null;
     const waited = Date.now() - shellSeen.get(terminal.address).at;
-    if (warned.has(terminal.address) && waited > WAIT) {
+    if (warned.has(terminal.address) && waited > wait()) {
       await drop(terminal.address);
       return;
     }
@@ -177,7 +179,7 @@ function recover(terminal) {
 
     if (!SHELLS.has(shell)) {
       bareSince.delete(terminal.address);
-      if (waited > WAIT) await drop(terminal.address);
+      if (waited > wait()) await drop(terminal.address);
       return;
     }
 
@@ -192,7 +194,7 @@ function recover(terminal) {
     }
 
     const argv = chatArgv((await agentTable())[chat.agent], chat.session);
-    // The label stays on the old shell, so the chat is typed once `agents.json` has its agent again, for WAIT ms; later
+    // The label stays on the old shell, so the chat is typed once `agents.json` has its agent again, for `wait()` ms; later
     //  the shell is the user's.
     if (!argv) {
       if (!warned.has(terminal.address)) notify({ title: "Chat not brought back", body: `${chat.agent} chat ${chat.session} in ${chat.folder}: agents.json has no ${chat.agent} command.`, level: "warning" });

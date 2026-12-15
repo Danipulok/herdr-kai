@@ -8,7 +8,7 @@ import { folders, localId, paintFolder, paintSpace, saveFolders, sidebarJob, spa
 import { forget } from "./archive.js";
 import { MARK } from "./colors.js";
 import { pull } from "./git.js";
-import { MODE_NAME, RESTORE_LABEL, everyMode, otherMode, restoreMode, setEvery, setRestore } from "./restore.js";
+import { MODE_NAME, RESTORE_LABEL, everyMode, otherMode, restoreMode, setRestore } from "./restore.js";
 
 // A right-click menu's row, led by an icon, a check mark column or nothing; a click closes the menu first.
 function menuItem(t, overlay, key, label, action, { icon = null, checked = null, tone = null } = {}) {
@@ -81,19 +81,15 @@ export function archivedMenuView(t, menu) {
     .child(item("archived-delete", "Delete", "mods/folders/trash.svg", () => forget(machine, id), t.ansi1));
 }
 
-// An archive's right-click menu: how its folder restores an agent tab, and how every folder does.
+// An archive's right-click menu: how its folder restores an agent tab.
 export function archiveMenuView(t, menu) {
   const { folder, machine, overlay } = menu;
   const own = folders(machine).list.find((x) => x.id === folder)?.restore ?? null, every = everyMode();
   const heading = (label) => div().px(10).pt(6).pb(2).text_size(11.5).text_color(t.dim).child(label);
   const item = (key, label, chosen, action) => menuItem(t, overlay, key, label, action, { checked: chosen });
   return v_flex().id("archive-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
-    .when(Boolean(folder), (el) => el
-      .child(heading("Restoring in this folder"))
-      .child(item("archive-folder-every", `As every folder: ${MODE_NAME[every].toLowerCase()}`, own === null, () => setRestore(machine, folder, null)))
-      .child(item("archive-folder-resume", MODE_NAME.resume, own === "resume", () => setRestore(machine, folder, "resume")))
-      .child(item("archive-folder-new", MODE_NAME.new, own === "new", () => setRestore(machine, folder, "new"))))
-    .child(heading("Restoring in every folder"))
-    .child(item("archive-every-resume", MODE_NAME.resume, every === "resume", () => setEvery("resume")))
-    .child(item("archive-every-new", MODE_NAME.new, every === "new", () => setEvery("new")));
+    .child(heading("Restoring in this folder"))
+    .child(item("archive-folder-every", `As in Settings: ${MODE_NAME[every].toLowerCase()}`, own === null, () => setRestore(machine, folder, null)))
+    .child(item("archive-folder-resume", MODE_NAME.resume, own === "resume", () => setRestore(machine, folder, "resume")))
+    .child(item("archive-folder-new", MODE_NAME.new, own === "new", () => setRestore(machine, folder, "new")));
 }

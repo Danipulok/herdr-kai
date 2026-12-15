@@ -59,7 +59,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
   - Start new spaces in: the directory its `+` and New space here open a space in, with Choose… and path completion. A path that is not a directory shows an error.
   - Collect spaces from: comma-separated rules, explained with examples under [Configuration](#configuration). It follows the start folder until you edit it.
   - Color: the presets and grey, a `#rrggbb` field, and hue, saturation and lightness sliders, each track drawn in the colors it gives.
-  - Restoring an agent's chat from the archive: as every folder, resume it, or start a new one; and the same for every folder.
+  - Restoring an agent's chat from the archive: as in Settings, resume it, or start a new one.
   - Tab and Shift+Tab move between fields; Up, Down and Tab pick a completion.
 - Delete a folder and its spaces go where the other folders' rules put them.
 - The folders live in the file [herdr-space-folders](https://github.com/jankeesvw/herdr-space-folders) uses, so folders made with that mod show up here; its path is under [Configuration](#configuration).
@@ -113,7 +113,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - Sub-agents sit under their parent with tree lines; the parent's fold arrow hides them and shows their count. A parent reads blocked if any sub-agent is.
 - Hover a row to pin it. Pinned agents go into a Pinned group on top, the same pins herdr-t3's inbox uses.
 - Click a row to focus the agent.
-- A finish alert (toast and sound) waits 3 seconds and is dropped if by then the agent works again, you looked at it, or, for Claude Code, its footer shows a shell, a monitor or a workflow still running: Claude Code often finishes a turn and starts the next at once. Needs the Herdr version under Requirements.
+- A finish alert (toast and sound) waits 3 seconds (Finished agent wait in Settings > Look) and is dropped if by then the agent works again, you looked at it, or, for Claude Code, its footer shows a shell, a monitor or a workflow still running: Claude Code often finishes a turn and starts the next at once. Finished agent toast in Settings > Look can show the toast only while Herdr is in the background, or never; the sound always plays. Needs the Herdr version under Requirements.
 - Every notification, gone in a few seconds on screen, stays in a log file, one JSON line each (its path is under [Configuration](#configuration)), while the layout draws them with `toast-filter` (`my-t3` does). Each held finish alert adds a line saying whether it rang, and if not, why, and an error banner a mod of this repo flashes adds its message and stack.
 
 </details>
@@ -121,13 +121,13 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <details>
 <summary><b>Updates</b>: a toast when a new release is out, installed by one button</summary>
 
-<img src="docs/features/update.png" width="500" alt="The update dialog: Stop checking, Use an agent, Update">
+<img src="docs/features/update.png" width="500" alt="The update dialog: Use an agent, Update">
 
-- Every 6 hours the folders mod asks GitHub for the newest release (`api.github.com`, no token) and compares it with the installed version.
+- Every 6 hours (Update check in Settings > Look: every 6 hours, daily or off) the folders mod asks GitHub for the newest release (`api.github.com`, no token) and compares it with the installed version.
 - When a newer one is out, a toast at the bottom right says so, at most once a day. Click it for the update dialog.
 - Update downloads that release into a cache directory (its path is under [Configuration](#configuration)) and runs its `just deploy`; it needs `curl` and `tar` besides the [requirements](#requirements). A toast says when the new version is running.
 - If that fails, or with Use an agent, the dialog shows a prompt to give an agent in a new space, with Copy and open a new space.
-- Stop checking turns the checks off; `herdr-app do folders.check-updates` turns them on again and checks at once.
+- `herdr-app do folders.check-updates` checks at once, unless Update check is off.
 
 </details>
 
@@ -150,6 +150,19 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 ## Configuration
 
 <!-- --8<-- [start:configuration] -->
+### Settings
+
+With the `my-t3` layout shown, Settings > Look lists these in the layout's card. Under another layout the mods use the defaults.
+
+| Setting | Choices | Default |
+| --- | --- | --- |
+| Finished agent toast | Always, In background, Never | Always |
+| Finished agent wait | Off, 3 s, 10 s, 30 s | 3 s |
+| Restored agent tab | Resume, New chat | Resume |
+| Chat recovery wait | 30 s, 1 min, 2 min, 5 min | 1 min |
+| Git refresh | 30 s, 1 min, 5 min | 1 min |
+| Update check | 6 hours, Daily, Off | 6 hours |
+
 ### Folder rules
 
 A folder collects every space working in a directory its rules match; when several folders match, the rule reaching deepest wins, so `~/code/acme` beats `~/code/*`. Set the rules in Edit folder…, under Collect spaces from, separated by commas. Each rule takes the directory and everything under it.
@@ -166,8 +179,8 @@ A space dragged into a folder by hand stays there, whatever the rules say. A fol
 
 ### Restoring chats
 
-<img src="docs/features/space-edit.png" width="350" alt="The Edit space dialog: name, folder, color, and how its Claude Code chat restores, for it and for every folder">
-<img src="docs/features/archive-restore.png" width="340" alt="The right-click menu of an Archive row: how chats restore in this folder and in every folder">
+<img src="docs/features/space-edit.png" width="350" alt="The Edit space dialog: name, folder, color, and how its Claude Code chat restores">
+<img src="docs/features/archive-restore.png" width="340" alt="The right-click menu of an Archive row: how chats restore in this folder">
 
 A restored tab that had an agent either resumes its chat, with the agent's `resume` command or, where no chat was found, its `continue` one (see [Agent commands](#agent-commands)), or starts a new chat of the same agent with its `fresh` command in the directory the tab was in. The most specific choice set wins:
 
@@ -175,7 +188,7 @@ A restored tab that had an agent either resumes its chat, with the agent's `resu
 | --- | --- |
 | The space | Edit space… in the space's right-click menu, or the same item in an archived space's; kept through the archive |
 | Its folder | Edit folder…, or the right-click menu of the folder's `Archive` row |
-| Every folder | Either dialog, or the right-click menu of any `Archive` row; resume unless set |
+| Every folder | Restored agent tab in Settings > Look; resume unless set |
 
 Shift-click a restore button, or pick from an archived space's right-click menu, to restore the other way once.
 
@@ -253,7 +266,7 @@ Switched off in the update dialog and on again from the command line. See Update
 
 Restore resumes an agent's chat with nothing else installed: the chat comes from the agent's own files or CLI, as its `find` in [Agent commands](#agent-commands) says (Claude Code's file per process, Codex's chat files read with `ps`, `find`, `awk` and `stat`, `opencode session list`). A tab whose agent had already quit when it was archived comes back as a plain terminal in the same folder. When the chat can't be told for sure (a Codex started without `codex resume <id>`, one where a newer chat of its folder started since, after `/new` or in another terminal, or an agent whose lookup found nothing), the tab comes back with the agent's `continue` command, and any other such tab of that agent and folder as a new chat.
 
-After a reboot or a crashed core, `herdr-core` brings each kept terminal back, and relaunches a program that reported its own resume command over OSC 7577, as Codex did in a test here. A terminal whose agent reported none comes back as a bare shell, and once that shell has been idle for 3 seconds the folders mod types `cd -- '<folder>' &&` and the agent's `resume` command into it, quoting each word that needs it. When the typed command exits before Herdr sees the agent, a warning toast names the chat. When Herdr refuses the typing, a warning toast names the chat and its command. The chat is the one kept on the terminal as the label `folders.chat`, written while the agent runs; an OpenCode chat is kept only when the terminal's title names it, and a chat that changes under the agent (`/new`) leaves the label with no chat id until the new one is told for sure, unless another terminal runs the same agent in that folder, whose new chat would look the same. When `agents.json` has no command for the kept chat's agent, a warning toast names the chat, and it is typed if the file has one again within a minute; after that the chat is dropped. The chat is typed only into `bash`, `zsh`, `sh`, `dash`, `ksh` or `fish`; another shell gets a warning toast naming the chat. A new shell busy with another program is waited for up to a minute, then left alone and its chat dropped. Nothing is typed when the agent quit by itself (its own shell, or a program started after it, is in front), when no chat id was found (two chats of one folder would both come back as its latest), or when the folder or the command holds a quote, a backslash or a control character. Only this computer's terminals are covered.
+After a reboot or a crashed core, `herdr-core` brings each kept terminal back, and relaunches a program that reported its own resume command over OSC 7577, as Codex did in a test here. A terminal whose agent reported none comes back as a bare shell, and once that shell has been idle for 3 seconds the folders mod types `cd -- '<folder>' &&` and the agent's `resume` command into it, quoting each word that needs it. When the typed command exits before Herdr sees the agent, a warning toast names the chat. When Herdr refuses the typing, a warning toast names the chat and its command. The chat is the one kept on the terminal as the label `folders.chat`, written while the agent runs; an OpenCode chat is kept only when the terminal's title names it, and a chat that changes under the agent (`/new`) leaves the label with no chat id until the new one is told for sure, unless another terminal runs the same agent in that folder, whose new chat would look the same. When `agents.json` has no command for the kept chat's agent, a warning toast names the chat, and it is typed if the file has one again within a minute; after that the chat is dropped. The chat is typed only into `bash`, `zsh`, `sh`, `dash`, `ksh` or `fish`; another shell gets a warning toast naming the chat. A new shell busy with another program is waited for up to a minute (Chat recovery wait in Settings > Look), then left alone and its chat dropped. Nothing is typed when the agent quit by itself (its own shell, or a program started after it, is in front), when no chat id was found (two chats of one folder would both come back as its latest), or when the folder or the command holds a quote, a backslash or a control character. Only this computer's terminals are covered.
 
 ## Install
 
@@ -285,7 +298,7 @@ herdr-app do layout.switch --name my-t3
    jq 'del(.sounds.done)' ~/.config/herdr-app/settings.json > settings.tmp && mv settings.tmp ~/.config/herdr-app/settings.json
    ```
 
-Your folders stay in `~/.config/herdr-space-folders.json`. Delete that file too if no other mod uses it.
+What the mods kept stays: your folders in `~/.config/herdr-space-folders.json`, your settings and agents in `~/.config/herdr-mods/`, the notification log in `~/.local/state/herdr-mods/` and downloaded releases in `~/.cache/herdr-mods/`. Delete them too if you want them gone, the folders file only if no other mod uses it.
 
 ## Where the code comes from
 

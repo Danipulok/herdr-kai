@@ -1,11 +1,64 @@
 // What toast-filter, agent-list and folders share. A mod cannot import another mod's files, so this
 //  file is copied into each, and `just lint` fails when the copies differ.
 
-import { checking, exec, shared } from "herdr";
+import { checking, exec, home, readTextFile, shared } from "herdr";
 
 // Herdr's finish toasts, closed by toast-filter and rung again by agent-list once the agent stayed done.
+//  `wait` is the `finish_wait` in force when it was listed, in ms.
 export const FINISHES = "agents.finishes";
-export const finishes = () => /** @type {{ id: string, at: number, note: any }[]} */ (shared(FINISHES) ?? []);
+export const finishes = () => /** @type {{ id: string, at: number, wait: number, note: any }[]} */ (shared(FINISHES) ?? []);
+
+// Every setting of the mods, as the folders mod's Settings dialog shows it and `SETTINGS_FILE` keeps the user's values.
+//  A setting with a `unit` takes any number from `min` up, its `choices` being presets; without, only one of its choices.
+export const SETTINGS = [
+  { key: "finish_toast", label: "Finished agent toast", description: "When a finished agent shows a toast. The sound always plays.",
+    default: "always", choices: [["always", "Always"], ["background", "In background"], ["never", "Never"]] },
+  { key: "finish_wait", label: "Finished agent wait", description: "How long a finished agent must stay done before its toast and sound. 0 rings at once.",
+    default: 3, unit: "s", min: 0, choices: [[0, "Off"], [3, "3 s"], [10, "10 s"], [30, "30 s"]] },
+  { key: "restore_chat", label: "Restored agent tab", description: "What a restored tab that had an agent does, unless its space or folder says otherwise.",
+    default: "resume", choices: [["resume", "Resume its chat"], ["new", "Start a new chat"]] },
+  { key: "recovery_wait", label: "Chat recovery wait", description: "How long a recovered terminal busy with something else is waited for before its chat is dropped.",
+    default: 60, unit: "s", min: 1, choices: [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]] },
+  { key: "git_refresh", label: "Git refresh", description: "How often the spaces' git status is read again when nothing in the folder changed.",
+    default: 60, unit: "s", min: 5, choices: [[30, "30 s"], [60, "1 min"], [300, "5 min"]] },
+  { key: "update_check", label: "Update check", description: "How often herdr-mods looks for a new release. 0 turns it off.",
+    default: 6, unit: "h", min: 0, choices: [[6, "6 hours"], [24, "Daily"], [0, "Off"]] },
+];
+
+export const SETTINGS_FILE = `${home()}/.config/herdr-mods/settings.json`;
+const SETTINGS_READ_MS = 3000;
+
+let settingValues = {};
+let settingsReadAt = 0;
+
+// Reads the user's values again; a missing or broken file leaves every setting at its default.
+export async function readSettings() {
+  settingsReadAt = Date.now();
+  const text = await readTextFile(SETTINGS_FILE).catch(() => null);
+  try {
+    const parsed = JSON.parse(text ?? "{}");
+    settingValues = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    settingValues = {};
+  }
+  return settingValues;
+}
+
+// Whether `value` is one `spec` takes.
+export const settingTakes = (spec, value) => spec.unit
+  ? typeof value === "number" && Number.isFinite(value) && value >= spec.min
+  : spec.choices.some(([choice]) => choice === value);
+
+// The setting `key`: the user's value, else its default. The file is read again in the background every few seconds,
+//  so a change needs no restart.
+export function setting(key) {
+  if (Date.now() - settingsReadAt > SETTINGS_READ_MS) readSettings();
+
+  const spec = SETTINGS.find((each) => each.key === key);
+  return settingTakes(spec, settingValues[key]) ? settingValues[key] : spec.default;
+}
+
+readSettings();
 
 // Keeps the newest 2000 lines, trimmed once past 2400 so most appends rewrite nothing.
 const APPEND = 'dir="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-mods" && mkdir -p "$dir" && f="$dir/notifications.jsonl"'

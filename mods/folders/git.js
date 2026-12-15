@@ -3,6 +3,7 @@
 import { exec, notify, watchFolder, window } from "herdr";
 import { machines, panes } from "./store.js";
 import { place, where } from "./rules.js";
+import { setting } from "./handoff.js";
 
 // `--ff-only`: a branch that moved apart is left to a person, and git says why.
 export async function pull(s) {
@@ -19,12 +20,12 @@ const repoName = (common) => {
   const own = base(common);
   return own === ".bare" ? base(common.slice(0, -own.length - 1)) : own.replace(/\.git$/, "");
 };
-// Changes made outside Herdr (an editor's save, a commit in another app): looked
-// for this often, in repos the list shows, while the window is in front.
-const FALLBACK = 60000;
+// Changes made outside Herdr (an editor's save, a commit in another app): looked for as often as the `git_refresh`
+//  setting says, in repos the list shows, while the window is in front.
+const fallback = () => setting("git_refresh") * 1000;
 // Places looked at together (two git runs each). All at once, a few hundred spaces
 // run out of the app's open files (256 when started from the Dock on macOS) or
-// past a machine core's 16 running execs, and those spaces wait for FALLBACK.
+// past a machine core's 16 running execs, and those spaces wait for the next `fallback()`.
 const AT_ONCE = 6;
 
 // Both runs, finished: a place isn't done while one of its runs still holds a slot.
@@ -85,7 +86,7 @@ export class Repos {
     if (window().active) {
       for (const k of keys) {
         const asks = this.git[k] || this.unsure.has(k);
-        if (asks && !folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
+        if (asks && !folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > fallback()) due.add(k);
       }
     }
     return due;
