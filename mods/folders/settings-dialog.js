@@ -267,7 +267,7 @@ export class SettingsDialog {
     const agents = this.section === AGENT_COMMANDS;
     const heading = (label) => div().px(10).pt(10).pb(4).text_size(11.5).text_color(t.dim).child(label);
     const item = (key, label, action, external = false) => h_flex().id(`section-${key}`).h(30).px(10).gap(6).items_center().rounded(8).cursor_pointer()
-      .text_size(13).text_color(this.section === label ? t.foreground : t.muted).when(this.section === label, (el) => el.bg(t.selected).font_medium())
+      .text_size(13).text_color(!external && this.section === label ? t.foreground : t.muted).when(!external && this.section === label, (el) => el.bg(t.selected).font_medium())
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(action)
       .child(div().flex_1().min_w(0).truncate().child(label))
       .when(external, (el) => el.child(svg("mods/workspace-chrome/chevron-right.svg").size(12).flex_none().text_color(t.dim)));
