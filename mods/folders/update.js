@@ -28,7 +28,7 @@ const since = (key) => Date.now() - (memo()[key] ?? 0);
 // A check as often as `update_check` says, or with `now`, as `herdr-app do folders.check-updates` asks, one right away
 //  whatever it says, whose release toasts again.
 export async function checkUpdate({ now = false } = {}) {
-  const every = setting("update_check");
+  const every = Number(setting("update_check"));
   if (checking()) return;
   if (now) remember({ notified: 0 });
   else if (every === 0 || since("checked") < every * HOUR) return;

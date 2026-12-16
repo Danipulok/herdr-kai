@@ -4,6 +4,7 @@
 const WORKFLOW = /^\S\s+(\S+)\s+[░▒▓█]+\s+(\d+\/\d+)/;
 const SUB_AGENT = /^◯\s+\S+\s{2,}\S/;
 
+/** @param {string} screen */
 export function bottom(screen) {
   const lines = screen.trimEnd().split("\n").map((line) => line.trim());
   let rule = lines.length - 1;
@@ -12,6 +13,7 @@ export function bottom(screen) {
 }
 
 // What still runs behind an agent: the footer's counts, then its running sub-agents.
+/** @param {string[]} lines */
 export function background(lines) {
   const counts = lines.flatMap((line) => line.split(/ · |, /)).map((part) => part.trim()).filter((part) => /^\d+ [a-z][a-z ]*$/.test(part));
   const subAgents = lines.filter((line) => SUB_AGENT.test(line) && !WORKFLOW.test(line)).length;
@@ -20,6 +22,7 @@ export function background(lines) {
 }
 
 // Each running workflow's name and the steps done, `["harness-review-round", "0/8"]`.
+/** @param {string[]} lines */
 export function workflows(lines) {
-  return lines.map((line) => WORKFLOW.exec(line)).filter(Boolean).map(([, name, done]) => [name, done]);
+  return lines.map((line) => WORKFLOW.exec(line)).filter((match) => match !== null).map(([, name, done]) => [name, done]);
 }

@@ -19,7 +19,7 @@ const SHELLS = new Set(["bash", "zsh", "sh", "dash", "ksh", "fish"]);
 const SETTLE = 3000;
 // A new shell busy this long after the mod first saw it is the user's now, and its chat is dropped instead of typed:
 //  the `recovery_wait` setting.
-const wait = () => setting("recovery_wait") * 1000;
+const wait = () => Number(setting("recovery_wait")) * 1000;
 // `fish` reads `\\` and `\'` as escapes even inside single quotes: https://fishshell.com/docs/current/language.html#quotes
 const UNSAFE = /['\\\u0000-\u001f\u007f]/;
 // A word every listed shell reads as itself, left unquoted so a shell alias of the agent's name still runs.

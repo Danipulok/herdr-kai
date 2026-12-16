@@ -8,12 +8,15 @@ import { agents, hc, notify, playSound, settings, window } from "herdr";
 import { background, bottom, workflows } from "./footer.js";
 import { finishes, record, setting } from "./handoff.js";
 
+/** @typedef {ReturnType<typeof finishes>[number]} Finish */
+
 const DONE_SOUND = "mods/agent-list/done.mp3";
 
 export class FinishAlerts {
   // Finishes listed before this copy started were someone else's to ring.
   handled = new Set(finishes().map((finish) => finish.id));
 
+  /** @param {import("gpui-kit").Context} cx */
   watch(cx) {
     for (const finish of finishes()) {
       if (this.handled.has(finish.id)) continue;
@@ -29,6 +32,7 @@ export class FinishAlerts {
   }
 
   // Why this finish stays silent, or null when it rings.
+  /** @param {Finish} finish */
   async dropReason(finish) {
     const address = finish.note.action.args.terminal;
     const later = finishes().some((other) => other.note.action.args.terminal === address && other.at > finish.at);
@@ -46,6 +50,7 @@ export class FinishAlerts {
     return workflows(lines).length > 0 ? "workflow" : null;
   }
 
+  /** @param {Finish["note"]} note */
   ring({ overlay, ...note }) {
     if (/** @type {{ enabled?: boolean }} */ (settings().sounds)?.enabled !== false) playSound(DONE_SOUND);
 

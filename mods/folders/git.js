@@ -22,7 +22,7 @@ const repoName = (common) => {
 };
 // Changes made outside Herdr (an editor's save, a commit in another app): looked for as often as the `git_refresh`
 //  setting says, in repos the list shows, while the window is in front.
-const fallback = () => setting("git_refresh") * 1000;
+const fallback = () => Number(setting("git_refresh")) * 1000;
 // Places looked at together (two git runs each). All at once, a few hundred spaces
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for the next `fallback()`.

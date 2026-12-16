@@ -2,13 +2,19 @@
 // one stuck anywhere in it needs the person; then its own unread reply; an agent waiting on working sub-agents
 // is still at work.
 
+/** @typedef {ReturnType<typeof import("herdr").terminals>[number]} Terminal */
+/** @typedef {{ kids: Map<string, Terminal[]>, at: Map<string, Terminal> }} Index */
+
 // A turn that failed needs the person as a question does. Programs report it as `error`; agents() has no such
 // word, so it's read from the terminal's own (terminals()).
+/** @type {(word: string | null | undefined, address: string, all: Terminal[]) => string | null | undefined} */
 export const ownStatus = (word, address, all) => (byParent(all).at.get(address)?.status === "error" ? "blocked" : word);
 
 // Each list terminals() gave, indexed once, as a render asks about many agents: its live terminals by parent, and every one
 // by address.
+/** @type {WeakMap<Terminal[], Index>} */
 const indexes = new WeakMap();
+/** @param {Terminal[]} all */
 function byParent(all) {
   let ix = indexes.get(all);
   if (!ix) {
@@ -26,6 +32,7 @@ function byParent(all) {
 
 // A sub-agent's own word, error kept apart from blocked (subAgents puts them together). agents()'s done is unread
 // only; a sub-agent without a pane isn't in it, and Herdr's seen label says whether its last turn was read.
+/** @type {(k: Terminal, listed: Map<string, string | null>) => string} */
 export const kidStatus = (k, listed) => {
   if (k.status === "error") return "error";
   const s = listed.get(k.address) ?? k.status;
@@ -34,10 +41,16 @@ export const kidStatus = (k, listed) => {
 
 // An agent, as agents() has them: its program reports a status, or the program table says it's one (before its first
 // report). A shell an agent started to run a command (`hc run --bg`) is a child terminal, not a sub-agent.
+/** @param {Terminal} k */
 const isAgent = (k) => k.status != null || Boolean(k.program?.agent);
 
 // The live sub-agents a level under `addr`: a shell between isn't one, and what it started stands where it would have.
 // `seen` stops a loop in the parents.
+/**
+ * @param {Terminal[]} all
+ * @param {string} addr
+ * @returns {Terminal[]}
+ */
 function agentKids(all, addr, seen = new Set()) {
   return (byParent(all).kids.get(addr) ?? []).filter((k) => !seen.has(k.address))
     .flatMap((k) => isAgent(k) ? [k] : (seen.add(k.address), agentKids(all, k.address, seen)));
@@ -45,6 +58,12 @@ function agentKids(all, addr, seen = new Set()) {
 
 // Live sub-agents of `addr`, all the way down, depth first: each with its depth (0 a level under) and the tree's
 // guides in front of it (├ └ for itself, │ or "" for each level above).
+/**
+ * @param {Terminal[]} all
+ * @param {string} addr
+ * @param {string[]} [lead]
+ * @returns {{ k: Terminal, depth: number, lines: string[] }[]}
+ */
 export function kidTree(all, addr, lead = [], seen = new Set()) {
   if (seen.has(addr)) return [];
   seen.add(addr);
@@ -55,10 +74,15 @@ export function kidTree(all, addr, lead = [], seen = new Set()) {
   });
 }
 
+/** @type {(all: Terminal[], addr: string) => Terminal[]} */
 export const descendants = (all, addr) => kidTree(all, addr).map((r) => r.k);
 
 // Its own word with what's under it: needing the person first, then its own done, then busy or waiting on
 // sub-agents it will hear back from, else its own. No word of its own: no agent, whatever it started.
+/**
+ * @param {string | null | undefined} own
+ * @param {string[]} kids
+ */
 export function treeStatus(own, kids) {
   if (own == null) return own;
   if (own === "blocked" || kids.includes("blocked")) return "blocked";
@@ -66,8 +90,12 @@ export function treeStatus(own, kids) {
 }
 
 // Snapshot once per render, like namer(): what's under each address, as words to put together (treeStatus).
+/**
+ * @param {import("herdr").AgentInfo[]} agentList
+ * @param {Terminal[]} all
+ */
 export function subAgents(agentList, all) {
   const listed = new Map(agentList.map((a) => [a.address, a.status]));
   // A failed turn needs the person as a question does.
-  return (addr) => descendants(all, addr).map((k) => { const s = kidStatus(k, listed); return s === "error" ? "blocked" : s; });
+  return (/** @type {string} */ addr) => descendants(all, addr).map((k) => { const s = kidStatus(k, listed); return s === "error" ? "blocked" : s; });
 }

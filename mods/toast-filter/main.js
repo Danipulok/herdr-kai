@@ -6,6 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, setShared } from "herdr";
 import { FINISHES, finishes, record, recordFailures, setting } from "./handoff.js";
 
+/** @type {Record<string, string>} */
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
 // A finish is kept a minute past the longest wait listed, so every earlier finish still waiting finds it.
 const KEPT_MS = 60000;
@@ -13,6 +14,8 @@ const KEPT_MS = 60000;
 const BODY_LINE_H = 16;
 const BODY_MAX_H = 2 * BODY_LINE_H;
 
+// A toast's props, which `props()` in `herdr.d.ts` declares as `any`.
+/** @param {Record<string, any>} note */
 const fromHerdrFinish = (note) => !note.held && note.level === "info" && note.action?.name === "agent.focus" && / finished$/.test(note.title ?? "");
 
 export default class Toast extends View {
@@ -31,17 +34,19 @@ export default class Toast extends View {
     setShared(FINISHES, [...recent, { id: note.overlay, at: now, wait, note }]);
   }
 
+  /** @param {import("gpui-kit").Context} cx */
   render(cx) {
     return recordFailures("toast-filter", () => this.draw(cx));
   }
 
+  /** @param {import("gpui-kit").Context} cx */
   draw(cx) {
     const t = /** @type {Record<string, `#${string}`>} */ (theme());
     const p = props() ?? {};
     if (fromHerdrFinish(p)) return div();
 
     const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/.exec(p.body ?? "");
-    const command = login ? `hc machine login ${login[1]}` : null;
+    const command = login ? `hc machine login ${login[1]}` : "";
     return h_flex()
       .id("toast")
       .size_full()

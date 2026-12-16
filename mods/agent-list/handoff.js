@@ -10,6 +10,12 @@ export const finishes = () => /** @type {{ id: string, at: number, wait: number,
 
 // Every setting of the mods, as the folders mod's Settings dialog shows it under its `section` and `SETTINGS_FILE` keeps the user's values.
 //  A setting with a `unit` takes any number from `min` up, its `choices` being presets; without, only one of its choices.
+/**
+ * @typedef {string | number} SettingValue
+ * @typedef {{ key: string, section: string, label: string, description: string, default: SettingValue,
+ *   unit?: string, min?: number, choices: [SettingValue, string][] }} Setting
+ */
+/** @type {Setting[]} */
 export const SETTINGS = [
   { key: "finish_toast", section: "Agents", label: "Finished agent toast", description: "When a finished agent shows a toast. The sound always plays.",
     default: "always", choices: [["always", "Always"], ["background", "In background"], ["never", "Never"]] },
@@ -34,6 +40,7 @@ export const SETTINGS = [
 export const SETTINGS_FILE = `${home()}/.config/herdr-mods/settings.json`;
 const SETTINGS_READ_MS = 3000;
 
+/** @type {Record<string, unknown>} */
 let settingValues = {};
 let settingsReadAt = 0;
 
@@ -51,16 +58,29 @@ export async function readSettings() {
 }
 
 // Whether `value` is one `spec` takes.
-export const settingTakes = (spec, value) => spec.unit
-  ? typeof value === "number" && Number.isFinite(value) && value >= spec.min
-  : spec.choices.some(([choice]) => choice === value);
+/**
+ * @param {Setting} spec
+ * @param {unknown} value
+ * @returns {value is SettingValue}
+ */
+export function settingTakes(spec, value) {
+  return spec.unit
+    ? typeof value === "number" && Number.isFinite(value) && value >= (spec.min ?? 0)
+    : spec.choices.some(([choice]) => choice === value);
+}
 
 // The setting `key`: the user's value, else its default. The file is read again in the background every few seconds,
 //  so a change needs no restart.
+/**
+ * @param {string} key
+ * @returns {SettingValue}
+ */
 export function setting(key) {
   if (Date.now() - settingsReadAt > SETTINGS_READ_MS) readSettings();
 
   const spec = SETTINGS.find((each) => each.key === key);
+  if (!spec) throw new Error(`No setting ${key}`);
+
   return settingTakes(spec, settingValues[key]) ? settingValues[key] : spec.default;
 }
 
@@ -70,8 +90,10 @@ readSettings();
 const APPEND = 'dir="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-mods" && mkdir -p "$dir" && f="$dir/notifications.jsonl"'
   + ' && printf "%s\\n" "$1" >> "$f" && if [ "$(wc -l < "$f")" -gt 2400 ]; then tail -n 2000 "$f" > "$f.$$" && mv "$f.$$" "$f"; fi';
 
+/** @param {number} number */
 const pad = (number) => String(number).padStart(2, "0");
 
+/** @param {Date} date */
 const localTime = (date) => {
   const offset = -date.getTimezoneOffset();
   const zone = `${offset < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
@@ -79,6 +101,7 @@ const localTime = (date) => {
 };
 
 // Appends one JSON line per event, so a popup gone in a second can still be read afterwards.
+/** @param {Record<string, unknown>} entry */
 export const record = (entry) => {
   if (checking()) return;
 
@@ -87,11 +110,17 @@ export const record = (entry) => {
 
 const REPEAT_MS = 2000;
 
+/** @type {{ message: string | null, at: number }} */
 let lastFailure = { message: null, at: 0 };
 
 // A throwing render shows gpui-shell's error banner over the last good frame until the next render
 //  passes, and the shell logs it nowhere (`self.error` only), so the failure is recorded here.
 //  https://github.com/herdrdev/herdr-app/blob/034f8b85f7e6bb71f8ff55cb4a80c548b2578c0f/vendor/gpui-kit/crates/shell/src/view.rs#L263
+/**
+ * @template T
+ * @param {string} mod
+ * @param {() => T} render
+ */
 export const recordFailures = (mod, render) => {
   try {
     return render();

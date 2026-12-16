@@ -9,6 +9,15 @@ import { namer } from "./name.js";
 import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { recordFailures } from "./handoff.js";
 import { alpha } from "./color.js";
+
+/** @typedef {import("gpui-kit").Context} Context */
+/** @typedef {Record<string, import("gpui-kit").Color>} Theme */
+/** @typedef {import("herdr").AgentInfo} Agent */
+/** @typedef {import("./tree.js").Terminal} Terminal */
+/** @typedef {ReturnType<typeof kidTree>[number]} Sub */
+/** @typedef {{ id?: string, active?: string, children?: LayoutNode[] }} LayoutNode */
+
+/** @type {Record<string, number>} */
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
@@ -17,16 +26,24 @@ const SORTS = [
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 // Off the whole numbers, so each stored `sec-<rank>` fold stays on its section.
 const BACKGROUND = 1.5;
+/** @type {Record<number, string>} */
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", [BACKGROUND]: "Background", 1: "Idle" };
+/** @type {Record<number, string>} */
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", [BACKGROUND]: "working" };
 
 // The agent's icon from the app's program table: a one-color glyph or a picture.
+/**
+ * @param {import("herdr").Program | null | undefined} p
+ * @param {number} size
+ * @param {import("gpui-kit").Color} color
+ */
 function icon(p, size, color) {
   if (!p?.icon) return null;
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
 // How long it's been in its state, as the shipped agents list says it.
+/** @param {number} ms */
 function duration(ms) {
   const m = Math.floor(ms / 60000);
   if (m < 1) return "<1m";
@@ -36,6 +53,12 @@ function duration(ms) {
 }
 
 // Saved state that no longer parses, or has the wrong shape, starts as `empty` instead of failing the view, as Herdr's own mods.
+/**
+ * @template T
+ * @param {string} key
+ * @param {T} empty
+ * @returns {T}
+ */
 function readLocal(key, empty) {
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -46,24 +69,41 @@ function readLocal(key, empty) {
 }
 
 export default class Agents extends View {
+  /**
+   * @param {unknown} _props
+   * @param {Context} cx
+   */
   init(_props, cx) {
+    /** @type {Map<string, string | null>} */
+    this.listed = new Map();
+    /** @type {string | null} */
+    this.hot = null;
+    /** @type {string | null} */
+    this.hovered = null;
     if (props()?.sortMenu) return;
+    /** @type {Record<string, string>} */
     this.background = {};
+    /** @type {Record<string, string[][]>} */
     this.workflows = {};
     cx.timer.every(5000, (cx) => this.readBackground(cx));
     // The rows' times move with nothing else changing.
     cx.timer.every(30000, (cx) => cx.notify());
     const finishes = new FinishAlerts();
     cx.timer.every(1000, (cx) => finishes.watch(cx));
+    /** @type {Record<string, boolean>} */
     this.folded = readLocal("folded", {});
     // Each agent's last state and when it changed (ms), kept across restarts.
+    /** @type {Record<string, { s: string | null, at: number }>} */
     this.changed = readLocal("changed", {});
   }
 
   // Only Claude Code has this footer: on an OpenCode screen, with no rule, any `1 thought` in its output read as background work.
+  /** @param {Context} cx */
   readBackground(cx) {
     cx.spawn(async (cx) => {
+      /** @type {Record<string, string>} */
       const found = {};
+      /** @type {Record<string, string[][]>} */
       const running = {};
       for (const agent of agents().filter((agent) => agent.app === "claude-code")) {
         const reply = await hc(["read", agent.address]).catch(() => null);
@@ -87,10 +127,15 @@ export default class Agents extends View {
     return /** @type {string[]} */ (shared("agents.pins") ?? []);
   }
 
+  /** @param {string} id */
   isFolded(id, initial = true) {
     return this.folded[id] ?? initial;
   }
 
+  /**
+   * @param {string} id
+   * @param {Context} cx
+   */
   toggleFold(id, cx, initial = true) {
     this.folded[id] = !this.isFolded(id, initial);
     localStorage.setItem("folded", JSON.stringify(this.folded));
@@ -99,6 +144,10 @@ export default class Agents extends View {
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
   // finished agent turns done into idle, and looking isn't the agent doing anything.
+  /**
+   * @param {Agent[]} list
+   * @param {number} now
+   */
   track(list, now) {
     let dirty = false;
     // As the tab has it: a list that is not drawn (its sidebar hidden) would take the time it came back.
@@ -116,13 +165,16 @@ export default class Agents extends View {
     localStorage.setItem("changed", JSON.stringify(this.changed));
   }
 
+  /** @param {string[]} pins */
   setPins(pins) {
     setShared("agents.pins", pins);
   }
 
   // Drops pins and fold choices of agents that ended. Only for machines the list has heard from:
   // right after a start, or while a machine connects, its agents aren't listed yet.
+  /** @param {Terminal[]} all */
   prune(all) {
+    /** @param {string} addr */
     const machine = (addr) => (addr.includes("/") ? addr.split("/")[0] : "");
     const heard = new Set(all.map((k) => machine(k.address)));
     const live = new Set(all.filter((k) => k.state === "live").map((k) => k.address));
@@ -134,10 +186,12 @@ export default class Agents extends View {
     if (ended.length) localStorage.setItem("folded", JSON.stringify(this.folded));
   }
 
+  /** @param {Agent} a */
   since(a) {
     return this.changed[a.address]?.at ?? 0;
   }
 
+  /** @param {Theme} t */
   sortMenu(t) {
     const on = sortOf().id;
     return v_flex()
@@ -164,16 +218,23 @@ export default class Agents extends View {
         .when(s.id === on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)))));
   }
 
+  /** @param {string} addr */
   peek(addr) {
     run("terminal.peek", { terminal: addr });
   }
 
   // A sub-agent's word as its mark shows it: a failed turn needs the person as a question does.
+  /** @param {Terminal} k */
   kidWord(k) {
     const s = kidStatus(k, this.listed);
     return s === "error" ? "blocked" : s;
   }
 
+  /**
+   * @param {Theme} t
+   * @param {Sub} s
+   * @param {string | null | undefined} shown
+   */
   subRow(t, s, shown) {
     const k = s.k;
     const st = this.kidWord(k);
@@ -199,33 +260,39 @@ export default class Agents extends View {
       .children(s.lines.flatMap((l, j) => [
         l === "│" || l === "├" ? div().absolute().left(16.25 + 20 * j).top(0).bottom(0).w(1.5).bg(t.input) : null,
         l === "├" || l === "└" ? div().absolute().left(16.25 + 20 * j).top(-4).h(19).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input) : null,
-      ].filter(Boolean)))
+      ].filter((line) => line !== null)))
       .child(h_flex().size(18).flex_none().items_center().justify_center()
-        .when(Boolean(pic), el => el.child(pic)))
+        .children(pic ? [pic] : []))
       .child(h_flex().flex_1().min_w(0).overflow_hidden()
         .child(div().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(name)))
       .child(this.status(t, { status: st }).id(`sub-status-${k.address}`));
   }
 
+  /**
+   * @param {Theme} t
+   * @param {{ status: string | null | undefined }} a
+   */
   status(t, a, note = "") {
-    const color = t[a.status] ?? t.dim;
+    const color = t[a.status ?? ""] ?? t.dim;
     let mark;
     if (a.status === "working") mark = svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     else if (a.status === "blocked") mark = div().size(14).flex_none().rounded(4).bg(alpha(t.blocked, "26")).text_size(11).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     // Idle: a ring; done: a dot. Every mark is 14 wide, flush right, so the column ends where Spaces' git info does.
     else if (a.status === "idle") mark = div().size(7).mx(3.5).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
     else mark = div().size(7).mx(3.5).flex_none().rounded_full().bg(a.status === "done" ? color : alpha(t.dim, "00"));
-    const label = (SECTION[RANK[a.status]] ?? "Unknown") + note;
+    const label = (SECTION[RANK[a.status ?? ""]] ?? "Unknown") + note;
     return h_flex().size(20).flex_none().items_center().justify_end()
       .role("status").accessibility_label(label).child(mark);
   }
 
+  /** @param {Context} cx */
   render(cx) {
     return recordFailures("agent-list", () => this.draw(cx));
   }
 
+  /** @param {Context} cx */
   draw(cx) {
-    const t = /** @type {Record<string, `#${string}`>} */ (theme());
+    const t = /** @type {Theme} */ (theme());
     if (props()?.sortMenu) return this.sortMenu(t);
     const sort = sortOf();
     let list = agents();
@@ -242,21 +309,34 @@ export default class Agents extends View {
     const under = subAgents(every, all);
     const kidsOf = new Map(list.map((a) => [a.address, under(a.address)]));
     // As shown: its own word with its sub-agents'.
+    /** @param {Agent} a */
     const own = (a) => ownStatus(a.status, a.address, all);
-    const shownStatus = (a) => treeStatus(own(a), kidsOf.get(a.address));
+    /** @param {Agent} a */
+    const shownStatus = (a) => treeStatus(own(a), kidsOf.get(a.address) ?? []);
+    /** @param {Agent} a */
     const busy = (a) => Boolean(this.background[a.address]) || (this.workflows[a.address] ?? []).length > 0;
+    /**
+     * @param {Agent} a
+     * @param {number} rank
+     */
     const rankWithBackground = (a, rank) => ((rank === RANK.idle || rank === RANK.done) && busy(a) ? BACKGROUND : rank);
-    const urgency = new Map(list.map((a) => [a.address, rankWithBackground(a, RANK[shownStatus(a)] ?? 0)]));
-    const rankOf = (a) => urgency.get(a.address);
+    const urgency = new Map(list.map((a) => [a.address, rankWithBackground(a, RANK[shownStatus(a) ?? ""] ?? 0)]));
+    /** @param {Agent} a */
+    const rankOf = (a) => urgency.get(a.address) ?? 0;
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     this.prune(all);
-    const pinned = this.pins.map((p) => list.find((a) => a.address === p)).filter(Boolean);
+    const pinned = this.pins.map((p) => list.find((a) => a.address === p)).filter((a) => a !== undefined);
     const rest = list.filter((a) => !this.pins.includes(a.address));
     list = [...pinned, ...rest];
     // Only while this list shows: the inbox (t3-inbox) sets its own.
+    /** @type {(n: LayoutNode | undefined) => LayoutNode | undefined} */
     const find = (n) => n?.id === "sidebar-lists" ? n : (n?.children ?? []).map(find).find(Boolean);
-    if (find(layout())?.active !== "inbox") setAgentOrder(list.map((a) => a.address));
+    if (find(/** @type {LayoutNode} */ (layout()))?.active !== "inbox") setAgentOrder(list.map((a) => a.address));
 
+    /**
+     * @param {Agent} a
+     * @param {number} i
+     */
     const withKids = (a, i) => {
       const subs = kidTree(all, a.address);
       const r = row(a, i, subs);
@@ -268,14 +348,20 @@ export default class Agents extends View {
 
     // A button's icon and text brighten together: a hover style reaches the text but not the svg, so it's state,
     // as in the inbox. Inside a hovered row a button's own hover fill doesn't show, so this is the cue.
+    /** @type {(id: string) => (on: boolean, cx: Context) => void} */
     const glow = (id) => (on, cx) => {
       if (on) this.hot = id;
       else if (this.hot === id) this.hot = null;
       cx.notify();
     };
+    /** @param {string} id */
     const lit = (id) => (this.hot === id ? t.foreground : t.dim);
     // As the shipped agents list: a parent's fold arrow, and folded, the count. Dim: the row's status
     // carries any hidden child's urgency.
+    /**
+     * @param {Agent} a
+     * @param {Sub[]} subs
+     */
     const fold = (a, subs) => {
       const open = !this.isFolded(a.address), id = `fold-${a.address}`;
       return div()
@@ -302,17 +388,23 @@ export default class Agents extends View {
     // A row's detail is what the agent is on, as the inbox, tabs and pane headers name it.
     const label = namer();
     const detail = new Map(list.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
+    /** @type {Record<string, number>} */
     const seen = {};
     for (const a of list) { const k = `${a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
     for (const a of list) {
       if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
     }
 
+    /**
+     * @param {Agent} a
+     * @param {number} i
+     * @param {Sub[]} [subs]
+     */
     const row = (a, i, subs = []) => {
       const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which.
-      const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
+      const machine = a.address.includes("/") ? a.address.split("/")[0] : "";
       const st = shownStatus(a);
       const idle = st === "idle" && !a.focused;
       const isPinned = this.pins.includes(a.address);
@@ -334,7 +426,7 @@ export default class Agents extends View {
       // Without a space header above (priority, pinned) the space follows, dim, and gives way first.
       const full = byPriority || isPinned;
       const name = full ? more ?? (a.space_name || label(a)) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
-      const where = full && more && a.space_name && a.space_name !== more ? a.space_name : null;
+      const where = full && more && a.space_name && a.space_name !== more ? a.space_name : "";
       // Its sub-agents' word, when it isn't its own, is marked as theirs.
       const fromKid = st !== own(a);
       const when = this.since(a);
@@ -362,7 +454,7 @@ export default class Agents extends View {
           .when(subs.length > 0, el => el.accessibility_label(this.isFolded(a.address) ? "Expand sub-agents" : "Collapse sub-agents").on_click((_e, cx) => {
             cx.stop_propagation();
             this.toggleFold(a.address, cx);
-          })).when(Boolean(pic), el => el.child(pic)))
+          })).children(pic ? [pic] : []))
         .child(h_flex().flex_1().min_w(0).gap(8).items_center()
           .child(div().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(Boolean(where), el => el.child(div().flex_1().flex_shrink(1000).min_w(0).truncate().text_size(12).text_color(t.dim).child(where))))
@@ -382,20 +474,26 @@ export default class Agents extends View {
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
     // space are next to each other in agents(), so neighbours make a group.
+    /** @type {{ id: string, label: string, status: string | null, members: Agent[] }[]} */
     const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
     for (const a of rest) {
       const r = rankOf(a) || RANK.idle;
       const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
-      if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
+      const last = groups.at(-1);
+      if (last?.id === id) last.members.push(a);
       else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a] });
     }
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
     // The first group sits right under the heading, as Spaces' first row does; later ones keep 8px above.
+    /**
+     * @param {typeof groups[number]} g
+     * @param {number} i
+     */
     const header = (g, i) => {
       const initial = g.id === "sec-1";
       const open = !this.isFolded(g.id, initial);
-      const top = g.members.map(shownStatus).reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
+      const top = g.members.map(shownStatus).reduce((m, s) => ((RANK[s ?? ""] ?? 0) > (RANK[m ?? ""] ?? 0) ? s : m), /** @type {string | null | undefined} */ (null));
       return h_flex()
         .id(g.id)
         .px(8)
