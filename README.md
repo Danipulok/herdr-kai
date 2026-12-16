@@ -53,7 +53,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - A folder head shows a colored tile, the name, a `+` for a new space in it, the count of its spaces and a fold arrow. Click the head to fold it.
 - Folded, the head still shows the most urgent agent state of its spaces (a spinner or a dot).
 - Drag a head to reorder folders.
-- Right-click a head: color swatches, New space here, Edit folder…, Delete folder.
+- Right-click a head: color swatches, New space here, Edit folder…, Delete folder… in red. Delete asks first (Deleting a folder in [Settings](#settings) can turn that off).
 - Edit folder:
   - Name.
   - Start new spaces in: the directory its `+` and New space here open a space in, with Choose… and path completion. A path that is not a directory shows an error.
@@ -163,6 +163,7 @@ The gear at the top of the Spaces list opens Settings. It has two tabs: Settings
 | Finished agent wait | `finish_wait` | seconds, 0 or more | 3 |
 | Restored agent tab | `restore_chat` | `resume`, `new` | `resume` |
 | Chat recovery wait | `recovery_wait` | seconds, 1 or more | 60 |
+| Deleting a folder | `folder_delete` | `ask`, `now` | `ask` |
 | Git refresh | `git_refresh` | seconds, 5 or more | 60 |
 | Update check | `update_check` | hours, 0 for off | 6 |
 

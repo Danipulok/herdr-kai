@@ -36,7 +36,7 @@ The window is herdr-t3's, as its [recipe](https://github.com/JinJieBeWater/herdr
 - **Agent rows**: click runs `agent.focus`. Hover swaps the time for a pin button. Pinned agents go into a `Pinned` group on top. Pins are the shared state `agents.pins`, the same list herdr-t3's inbox uses. A parent's fold arrow folds its sub-agents and shows their count.
 - **Folders**:
   - Click a head to fold it. Drag a head to reorder folders.
-  - Right-click a head: color swatches, New space here, Edit folder…, Delete folder. After a delete, its spaces go where the other folders' rules put them, and its archived spaces stay in no folder.
+  - Right-click a head: color swatches, New space here, Edit folder…, Delete folder… (red; asks first unless `folder_delete` is `now`). After a delete, its spaces go where the other folders' rules put them, and its archived spaces stay in no folder.
   - Edit folder (dialog 460 wide): Name, "Start new spaces in" (one folder, with Choose… and completion hints), "Collect spaces from" (comma-separated rules, it follows the start folder until edited), Color (the swatches, a `#rrggbb` field and hue, saturation and lightness sliders whose tracks show the colors they give; stored as a preset name or the hex). Tab and Shift+Tab move between fields. Up, Down and Tab work the hints. A path that is not a folder shows an error in red.
   - A rule matches the directory a space works in: `~` is any home, `*` is one folder name, and a bare name (`web`) matches at any depth. The deepest match wins. A space dropped into a folder by hand stays there.
 - **Spaces**:

@@ -8,6 +8,7 @@ import { MODE_NAME } from "./restore.js";
 import { HEX, MARK, fillOf, hexHsl, hslHex } from "./colors.js";
 import { agentStartFolder, place } from "./rules.js";
 import { UPDATE, install, updatePrompt } from "./update.js";
+import { deleteFolder } from "./menus.js";
 
 const NEW_FOLDER = "New folder";
 // The edit dialog's fields, in the order Tab walks them.
@@ -432,6 +433,33 @@ export class EditDialog {
       .child(h_flex().pt(4).gap(8).justify_end()
         .child(button("folder-cancel", "Cancel", false, () => closeOverlay(overlay)))
         .child(button("folder-save", "Save", true, (_e, cx) => this.saveFolder(cx))));
+  }
+}
+
+export class DeleteFolderDialog {
+  constructor(state) {
+    this.state = state;
+  }
+
+  // Asks before Delete folder, as the `folder_delete` setting says; Enter deletes, Escape keeps.
+  view(t) {
+    const { id, machine, overlay } = this.state, folder = folders(machine).list.find((x) => x.id === id);
+    if (!folder) return div();
+
+    const { button } = dialogParts(t);
+    const remove = () => { deleteFolder(machine, id); closeOverlay(overlay); };
+    return v_flex().id("folder-delete").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
+      .on_key_down((e) => {
+        if (e.key === "escape") closeOverlay(overlay);
+        if (e.key === "enter") remove();
+      })
+      .child(div().text_size(15).font_semibold().child(`Delete the folder "${folder.name}"?`))
+      .child(div().text_size(12.5).text_color(t.muted).child("Its spaces go where the other folders' rules put them, and its archived spaces stay, in no folder."))
+      .child(h_flex().pt(4).gap(8).justify_end()
+        .child(button("folder-delete-keep", "Keep the folder", false, () => closeOverlay(overlay)))
+        .child(h_flex().id("folder-delete-confirm").h(32).px(14).flex_none().items_center().rounded(8).bg(t.ansi1)
+          .text_color(t.popover).text_size(12.5).font_medium().cursor_pointer().hover((el) => el.opacity(0.88))
+          .on_click(remove).child("Delete folder")));
   }
 }
 

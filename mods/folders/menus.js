@@ -8,6 +8,7 @@ import { folders, localId, paintFolder, paintSpace, saveFolders, sidebarJob, spa
 import { forget } from "./archive.js";
 import { MARK } from "./colors.js";
 import { pull } from "./git.js";
+import { setting } from "./handoff.js";
 import { MODE_NAME, RESTORE_LABEL, everyMode, otherMode, restoreMode, setRestore } from "./restore.js";
 
 // A right-click menu's row, led by an icon, a check mark column or nothing; a click closes the menu first.
@@ -20,26 +21,33 @@ function menuItem(t, overlay, key, label, action, { icon = null, checked = null,
     .child(label);
 }
 
+// Removes folder `id`; its spaces go where the other folders' rules put them, its archived spaces stay, in no folder.
+export function deleteFolder(machine, id) {
+  saveFolders(machine, (f) => ({
+    ...f,
+    list: f.list.filter((x) => x.id !== id),
+    of: Object.fromEntries(Object.entries(f.of).filter(([, v]) => v !== id)),
+    archive: (f.archive ?? []).map((e) => e.folder === id ? { ...e, folder: null } : e),
+  }));
+}
+
 export function folderMenuView(t, menu) {
   const { id, machine, overlay } = menu;
-  const item = (key, label, action) => menuItem(t, overlay, key, label, action);
+  const item = (key, label, icon, action, tone = null) => menuItem(t, overlay, key, label, action, { icon, tone });
   const current = folders(machine).list.find((x) => x.id === id)?.color ?? null;
   const swatch = (color) => div().id(`folder-color-${color ?? "grey"}`).size(20).flex_none().rounded(10).cursor_pointer()
     .bg(color ? MARK[color] : t.dim).border_2().border_color(color === current ? t.foreground : t.popover)
     .hover((s) => s.border_color(t.muted)).on_click(() => { paintFolder(machine, id, color); closeOverlay(overlay); });
+  const ask = setting("folder_delete") === "ask";
+  const remove = () => ask
+    ? openOverlay({ mod: "folders", kind: "dialog", width: 420, props: { deleteFolder: id, machine } })
+    : deleteFolder(machine, id);
   return v_flex().id("folder-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
     .child(h_flex().px(8).pt(6).pb(8).gap(6).items_center().children([null, ...Object.keys(MARK)].map(swatch)))
-    .child(item("folder-space", "New space here", () => sidebarJob({ do: "new", machine, id })))
-    .child(item("folder-edit", "Edit folder…", () => openOverlay({ mod: "folders", kind: "dialog", width: 460, props: { edit: id, machine } })))
-    .child(item("folder-delete", "Delete folder", () => {
-      // Its archived spaces stay, in no folder.
-      saveFolders(machine, (f) => ({
-        ...f,
-        list: f.list.filter((x) => x.id !== id),
-        of: Object.fromEntries(Object.entries(f.of).filter(([, v]) => v !== id)),
-        archive: (f.archive ?? []).map((e) => e.folder === id ? { ...e, folder: null } : e),
-      }));
-    }));
+    .child(item("folder-space", "New space here", "mods/workspace-chrome/plus.svg", () => sidebarJob({ do: "new", machine, id })))
+    .child(item("folder-edit", "Edit folder…", "mods/workspace-chrome/square-pen.svg",
+      () => openOverlay({ mod: "folders", kind: "dialog", width: 460, props: { edit: id, machine } })))
+    .child(item("folder-delete", ask ? "Delete folder…" : "Delete folder", "mods/folders/trash.svg", remove, t.ansi1));
 }
 
 // Herdr's own space menu (the `menu` mod) with the space's colour, git pull and
