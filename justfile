@@ -18,9 +18,10 @@ install:
     pre-commit install --install-hooks
 
 [group("check")]
-[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the stock agent table with Node")]
+[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the stock agent table and the stored data migrations with Node")]
 lint: _load typecheck
     node scripts/check-agents.mjs
+    node scripts/check-migrations.mjs
 
 [group("check")]
 [doc("Type check every mod against the `herdr` and `gpui-kit` declarations of the installed Herdr")]

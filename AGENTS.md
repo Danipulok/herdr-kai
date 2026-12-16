@@ -20,5 +20,5 @@ Rules for changing the code in this repository. How the mods look and behave is 
 
 ## Checks
 
-- `just lint` before every commit (the `pre-commit` hook runs it): every mod loads in a hidden Herdr window, the `handoff.js` copies match, the type check passes, and the stock agent table is valid.
+- `just lint` before every commit (the `pre-commit` hook runs it): every mod loads in a hidden Herdr window, the `handoff.js` copies match, the type check passes, the stock agent table is valid, and `scripts/check-migrations.mjs` carries the stored files of 1.5.0 over and runs every step twice. A new migration step adds its case there.
 - `just demo-up` starts a sandboxed Herdr with demo data for click-throughs and screenshots; `just demo-down` stops it. The sandbox runs on Linux only: it drives an Xvfb display through XTEST.

@@ -1,0 +1,125 @@
+// Fails when `MIGRATIONS` in `mods/folders/migrations.js` does not carry the stored files of the last release without
+//  migrations (1.5.0) over, gives a different result run twice, or a save stores a version its data never reached, so
+//  `just lint` checks what `AGENTS.md` asks of a step. It also fails when a remote agent is looked up by an address
+//  other than the one Herdr gave it.
+//  The mods import `herdr`, which only Herdr provides, so it is mapped to the stand-in `herdr-stub.mjs`.
+
+import { register } from "node:module";
+import { isDeepStrictEqual } from "node:util";
+
+register("data:text/javascript," + encodeURIComponent(`
+export async function resolve(specifier, context, next) {
+  if (specifier === "herdr") return { url: ${JSON.stringify(new URL("./herdr-stub.mjs", import.meta.url).href)}, shortCircuit: true };
+  return next(specifier, context);
+}`));
+
+const { FOLDERS_FILE, HOME, asked, files, logged, sharedState } = await import("herdr");
+const { MIGRATIONS, migrate, upgradeFiles } = await import("../mods/folders/migrations.js");
+const { newer, readFolders, saveFolders } = await import("../mods/folders/store.js");
+const { readSettings } = await import("../mods/folders/handoff.js");
+const { STATE, checkUpdate } = await import("../mods/folders/update.js");
+const { agentSession } = await import("../mods/folders/sessions.js");
+
+const SETTINGS = `${HOME}/.config/herdr-mods/settings.json`;
+const OLD_FOLDERS = {
+  list: [{ id: "f1", name: "work" }, { id: "f2", name: "home", restore: "resume" }],
+  of: {},
+  restore: "new",
+  archive: [{ id: "a1", folder: "f1", tabs: [{ name: "claude", cwd: "/w", live: "/w", session: "s1" }] }],
+  at: 1,
+};
+
+/** @type {string[]} */
+const failures = [];
+
+/**
+ * @param {string} name
+ * @param {unknown} actual
+ * @param {unknown} expected
+ */
+function expect(name, actual, expected) {
+  if (!isDeepStrictEqual(actual, expected)) failures.push(`${name}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
+}
+
+/** @param {Record<string, string>} start */
+function reset(start) {
+  files.clear();
+  sharedState.clear();
+  for (const [path, text] of Object.entries(start)) files.set(path, text);
+}
+
+const settings = () => JSON.parse(files.get(SETTINGS) ?? "null");
+const stored = () => JSON.parse(files.get(FOLDERS_FILE) ?? "null");
+
+// Each step below has its cases; a new step adds its own and raises its count here.
+expect("steps with a case here", Object.fromEntries(Object.entries(MIGRATIONS).map(([kind, steps]) => [kind, steps.length])), { folders: 2, settings: 1, agents: 0 });
+
+reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS) });
+const read = await readFolders(null);
+expect("this computer's folders: version", read?.version, 3);
+expect("this computer's folders: no restore left", read && "restore" in read, false);
+expect("this computer's folders: archived tab agent", read?.archive[0].tabs[0].agent, "claude");
+expect("this computer's folders: restore_chat setting", settings()?.restore_chat, "new");
+expect("this computer's folders: read twice", await readFolders(null), read);
+
+reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS), [SETTINGS]: "{ \"finish_wait\": 7," });
+const stuck = await readFolders(null);
+expect("a broken settings file: stopped at", stuck?.version, 2);
+expect("a broken settings file: restore kept for the next read", stuck?.restore, "new");
+expect("a broken settings file: archived tab agent", stuck?.archive[0].tabs[0].agent, "claude");
+expect("a broken settings file: left as it was", files.get(SETTINGS), "{ \"finish_wait\": 7,");
+await saveFolders(null, (data) => data);
+expect("a broken settings file: the save stores the version reached", [stored()?.version, stored()?.restore], [2, "new"]);
+
+reset({});
+const remote = await migrate("folders", OLD_FOLDERS, "box");
+expect("a remote machine's folders: wait at 2 for that machine", [remote.version, remote.restore, remote.list], [2, "new", OLD_FOLDERS.list]);
+expect("a remote machine's folders: settings untouched", files.has(SETTINGS), false);
+expect("a remote machine's folders: run twice", await migrate("folders", OLD_FOLDERS, "box"), remote);
+
+expect("a shared copy 1.5.0 left: the read replaces it", newer({ ...OLD_FOLDERS, version: 3 }, OLD_FOLDERS), true);
+expect("a shared copy saved later: kept", newer({ ...OLD_FOLDERS, version: 3 }, { ...OLD_FOLDERS, version: 3, at: 2 }), false);
+
+reset({});
+sharedState.set("space-folders", { "": OLD_FOLDERS });
+await saveFolders(null, (data) => data);
+expect("a shared copy 1.5.0 left, no file: stored at its own version", [stored()?.version, stored()?.restore], [1, "new"]);
+
+reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS) });
+sharedState.set("space-folders", { "": OLD_FOLDERS });
+await saveFolders(null, (data) => data);
+expect("a shared copy 1.5.0 left: the save stores the file upgraded", [stored()?.version, "restore" in stored(), stored()?.archive[0].tabs[0].agent], [3, false, "claude"]);
+
+reset({});
+sharedState.set(STATE, { off: true, checked: 5 });
+expect("Stop checking of 1.5.0: run twice", await migrate("settings", {}), await migrate("settings", {}));
+await upgradeFiles();
+expect("Stop checking of 1.5.0: update_check", settings()?.update_check, 0);
+expect("Stop checking of 1.5.0: the flag goes once stored", sharedState.get(STATE), { checked: 5 });
+files.delete(SETTINGS);
+await upgradeFiles();
+expect("Stop checking of 1.5.0: a settings file made later keeps the default", "update_check" in settings(), false);
+
+reset({ [SETTINGS]: JSON.stringify({ update_check: 12 }) });
+sharedState.set(STATE, { off: true });
+await upgradeFiles();
+expect("Stop checking of 1.5.0: a value of the user's kept", settings()?.update_check, 12);
+
+reset({ [SETTINGS]: JSON.stringify({ update_check: 0, version: 2 }) });
+await readSettings();
+let fetched = 0;
+globalThis.fetch = async () => { fetched++; return /** @type {Response} */ (/** @type {unknown} */ ({ ok: false, status: 503 })); };
+await checkUpdate();
+expect("Update check Off: the timer's check sends nothing", fetched, 0);
+await checkUpdate({ now: true });
+expect("Update check Off: folders.check-updates checks once", [fetched, logged.length], [1, 1]);
+
+await agentSession("box", "box/t7");
+expect("A remote agent is asked for by the address Herdr gave it", asked, [["get", "box/t7"]]);
+
+if (failures.length) {
+  console.error(`mods/folders/migrations.js: ${failures.length} check(s) failed; see Stored data in AGENTS.md\n${failures.join("\n")}`);
+  process.exit(1);
+}
+
+console.log("mods/folders/migrations.js: the stored files of 1.5.0 migrate and save, and twice gives the same result");
