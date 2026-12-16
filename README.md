@@ -155,7 +155,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <img src="docs/features/settings.png" width="400" alt="The Settings tab: every setting with its presets, and a field to type any number">
 <img src="docs/features/settings-agents.png" width="400" alt="The Agents tab: every agent with its commands, an alias of claude on top">
 
-The gear at the top of the Spaces list opens Settings. It has two tabs: Settings for the options below, Agents for the agents and their commands (see [Agent commands](#agent-commands)). A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved on Enter; a number under its minimum is refused with a note under the field. Everything is saved to `~/.config/herdr-mods/settings.json` and the mods read it again within 3 seconds, so you can also edit the file by hand.
+The gear at the top of the Spaces list opens Settings. It has two tabs: Settings for the options below, grouped into Agents, Spaces and Updates, Agents for the agents and their commands (see [Agent commands](#agent-commands)). A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved on Enter; a number under its minimum is refused with a note under the field. Everything is saved to `~/.config/herdr-mods/settings.json` and the mods read it again within 3 seconds, so you can also edit the file by hand.
 
 | Setting | Key in the file | Takes | Default |
 | --- | --- | --- | --- |

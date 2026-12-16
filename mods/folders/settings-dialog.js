@@ -297,7 +297,10 @@ export class SettingsDialog {
         .child(div().text_size(11.5).text_color(this.settingProblems[spec.key] ? t.ansi1 : t.dim).child(this.settingProblems[spec.key] ?? spec.description));
     };
     return [
-      v_flex().id("settings-list").flex_1().min_h(0).overflow_y_scroll().gap(10).children(SETTINGS.map(row)),
+      v_flex().id("settings-list").flex_1().min_h(0).overflow_y_scroll().gap(18).children([...new Set(SETTINGS.map((spec) => spec.section))]
+        .map((section) => v_flex().gap(10)
+          .child(div().pb(4).border_b_1().border_color(t.border).text_size(13).font_semibold().child(section))
+          .children(SETTINGS.filter((spec) => spec.section === section).map(row)))),
       div().text_size(11.5).text_color(t.dim).child(`Saved to ${shown(SETTINGS_FILE)}. A number setting takes any value typed in; Enter saves it.`),
     ];
   }

@@ -8,20 +8,20 @@ import { checking, exec, home, readTextFile, shared } from "herdr";
 export const FINISHES = "agents.finishes";
 export const finishes = () => /** @type {{ id: string, at: number, wait: number, note: any }[]} */ (shared(FINISHES) ?? []);
 
-// Every setting of the mods, as the folders mod's Settings dialog shows it and `SETTINGS_FILE` keeps the user's values.
+// Every setting of the mods, as the folders mod's Settings dialog shows it under its `section` and `SETTINGS_FILE` keeps the user's values.
 //  A setting with a `unit` takes any number from `min` up, its `choices` being presets; without, only one of its choices.
 export const SETTINGS = [
-  { key: "finish_toast", label: "Finished agent toast", description: "When a finished agent shows a toast. The sound always plays.",
+  { key: "finish_toast", section: "Agents", label: "Finished agent toast", description: "When a finished agent shows a toast. The sound always plays.",
     default: "always", choices: [["always", "Always"], ["background", "In background"], ["never", "Never"]] },
-  { key: "finish_wait", label: "Finished agent wait", description: "How long a finished agent must stay done before its toast and sound. 0 rings at once.",
+  { key: "finish_wait", section: "Agents", label: "Finished agent wait", description: "How long a finished agent must stay done before its toast and sound. 0 rings at once.",
     default: 3, unit: "s", min: 0, choices: [[0, "Off"], [3, "3 s"], [10, "10 s"], [30, "30 s"]] },
-  { key: "restore_chat", label: "Restored agent tab", description: "What a restored tab that had an agent does, unless its space or folder says otherwise.",
+  { key: "restore_chat", section: "Agents", label: "Restored agent tab", description: "What a restored tab that had an agent does, unless its space or folder says otherwise.",
     default: "resume", choices: [["resume", "Resume its chat"], ["new", "Start a new chat"]] },
-  { key: "recovery_wait", label: "Chat recovery wait", description: "How long a recovered terminal busy with something else is waited for before its chat is dropped.",
+  { key: "recovery_wait", section: "Agents", label: "Chat recovery wait", description: "How long a recovered terminal busy with something else is waited for before its chat is dropped.",
     default: 60, unit: "s", min: 1, choices: [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]] },
-  { key: "git_refresh", label: "Git refresh", description: "How often the spaces' git status is read again when nothing in the folder changed.",
+  { key: "git_refresh", section: "Spaces", label: "Git refresh", description: "How often the spaces' git status is read again when nothing in the folder changed.",
     default: 60, unit: "s", min: 5, choices: [[30, "30 s"], [60, "1 min"], [300, "5 min"]] },
-  { key: "update_check", label: "Update check", description: "How often herdr-mods looks for a new release. 0 turns it off.",
+  { key: "update_check", section: "Updates", label: "Update check", description: "How often herdr-mods looks for a new release. 0 turns it off.",
     default: 6, unit: "h", min: 0, choices: [[6, "6 hours"], [24, "Daily"], [0, "Off"]] },
 ];
 
