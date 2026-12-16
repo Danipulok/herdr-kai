@@ -21,6 +21,8 @@ export const SETTINGS = [
     default: 60, unit: "s", min: 1, choices: [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]] },
   { key: "space_status", section: "Spaces", label: "Agent state on spaces", description: "How a space shows that its agent works, waits for you or is done.",
     default: "bar", choices: [["bar", "Bar on the left"], ["mark", "Mark on the right"], ["hide", "Hide"]] },
+  { key: "space_git", section: "Spaces", label: "Git on spaces", description: "What a space shows after its name: its repo, branch and commits to push or pull, only the counts, or nothing.",
+    default: "all", choices: [["all", "Repo, branch and counts"], ["counts", "Only the counts"], ["hide", "Nothing"]] },
   { key: "folder_delete", section: "Spaces", label: "Deleting a folder", description: "Whether Delete folder asks first. Either way its spaces go where the other folders' rules put them.",
     default: "ask", choices: [["ask", "Ask first"], ["now", "Delete at once"]] },
   { key: "git_refresh", section: "Spaces", label: "Git refresh", description: "How often the spaces' git status is read again when nothing in the folder changed.",

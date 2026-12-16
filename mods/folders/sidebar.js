@@ -580,7 +580,7 @@ export class Sidebar {
     const same = (a) => [fullName, label].includes(a.toLowerCase());
     const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
-    const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
+    const where = setting("space_git") === "all" ? [repo, branch].filter(Boolean).join(" \u00b7 ") : "";
     return h_flex()
       .flex_auto()
       .min_w(where ? SIDE_MIN : 0)
@@ -672,7 +672,7 @@ export class Sidebar {
             .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).text_color(t.foreground))))
           .when(!tree && !(kids > 0 && this.hovered === w.id), el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(11).font_bold().text_color("#ffffff").child(initial(w.name))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w, t) : div().flex_1())
+          .child(g && setting("space_git") !== "hide" ? this.gitTail(g, tree, w, t) : div().flex_1())
           .when(folded, el => el.child(div().id(`space-count-${w.id}`).h(20).min_w(20).px(4).flex_none().flex().items_center().justify_center().rounded(4)
             .text_size(11).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
             .role("button").accessibility_label("Expand worktrees")

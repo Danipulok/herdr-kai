@@ -165,6 +165,7 @@ Settings at the bottom of the sidebar is the one way into settings. Its list at 
 | Restored agent tab | `restore_chat` | `resume`, `new` | `resume` |
 | Chat recovery wait | `recovery_wait` | seconds, 1 or more | 60 |
 | Agent state on spaces | `space_status` | `bar`, `mark`, `hide` | `bar` |
+| Git on spaces | `space_git` | `all`, `counts`, `hide` | `all` |
 | Deleting a folder | `folder_delete` | `ask`, `now` | `ask` |
 | Git refresh | `git_refresh` | seconds, 5 or more | 60 |
 | Update check | `update_check` | hours, 0 for off | 6 |
