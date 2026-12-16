@@ -29,6 +29,16 @@ const NEW_FOLDER = "New folder";
 /** @type {Field[]} */
 const FIELDS = ["name", "path", "match"];
 
+// A path under the home of `machine` written from "~", as the folder picker writes it; `expand` reads it back.
+/**
+ * @param {string | null} machine
+ * @param {string} path
+ */
+const homeAsTilde = (machine, path) => {
+  const own = machine ? homes[key(machine)] : home();
+  return own && (path === own || path.startsWith(`${own}/`)) ? `~${path.slice(own.length)}` : path;
+};
+
 // A path's last folder name: "~/Projects/herdr/" gives "herdr"; "~" or "/" give "".
 /** @param {string} p */
 const lastPart = (p) => {
@@ -264,9 +274,9 @@ export class EditDialog {
 
     const pinned = space ? folders(machine).pins?.[localId(space)] ?? null : null;
     /** @type {string} */
-    this.live = space ? place({ ...space, machine }, panes()) : "";
+    this.live = space ? homeAsTilde(machine, place({ ...space, machine }, panes())) : "";
     /** @type {TextState} */
-    this.path = InputState.new({ value: pinned ?? this.live, placeholder: "Empty: where its first agent started" });
+    this.path = InputState.new({ value: pinned ? homeAsTilde(machine, pinned) : this.live, placeholder: "Empty: where its first agent started" });
     if (space && !pinned) this.fillSessionFolder(space, machine, cx);
 
     /** @type {boolean} */
@@ -322,8 +332,8 @@ export class EditDialog {
       const folder = await agentStartFolder(machine, terminals);
       if (!folder || this.path.value() !== this.live) return;
 
-      this.live = folder;
-      this.path.set_value(folder);
+      this.live = homeAsTilde(machine, folder);
+      this.path.set_value(this.live);
       cx.notify();
     });
   }
@@ -350,7 +360,7 @@ export class EditDialog {
       closeOverlay(overlay);
     };
     if (!folder) return save(null);
-    if (!pinned && folder === this.live && folder === place({ ...space, machine }, panes())) return save(null);
+    if (!pinned && folder === this.live && folder === homeAsTilde(machine, place({ ...space, machine }, panes()))) return save(null);
 
     cx.spawn(async (cx) => {
       const full = await expand(machine, folder).catch(() => null);
@@ -565,7 +575,7 @@ export class EditDialog {
     cx.spawn(async (cx) => {
       const picked = await pickFolder({ prompt: "Start new spaces in" });
       if (!picked) return;
-      this.path.set_value(picked.startsWith(home()) ? `~${picked.slice(home().length)}` : picked);
+      this.path.set_value(homeAsTilde(null, picked));
       if (this.mirror) this.match.set_value(this.path.value());
       this.follow();
       cx.notify();
