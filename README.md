@@ -72,7 +72,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <img src="docs/features/spaces.png" width="350" alt="Spaces in folders with git branches, a worktree under its checkout and an open archive">
 <img src="docs/features/space-menu.png" width="350" alt="The right-click menu of a space: color swatches, Edit space, Git pull, New worktree, Open worktree, Archive, Close">
 
-- Each space shows a colored avatar with its initial and, only when unusual, its git info: `repo · branch`, `↑2` in green, `↓1` in red. `main` and `master` are left out.
+- Each space shows a colored avatar with its initial and, only when unusual, its git info: `repo · branch`, `↑2` in green, `↓1` in red. `main` and `master` are left out. Git on spaces in [Settings](#settings) can keep only the counts, or hide it.
 - Click a red `↓N` to pull.
 - A linked worktree sits under its checkout with tree lines; the checkout's avatar becomes a fold arrow for its worktrees.
 - Drag a space onto another to move it there and into that folder. While dragging, a "Drop here to take it out of its folder" zone shows.
@@ -153,28 +153,45 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <!-- --8<-- [start:configuration] -->
 ### Settings
 
-<img src="docs/features/settings.png" width="400" alt="The Settings tab: every setting with its presets, and a field to type any number">
-<img src="docs/features/settings-agents.png" width="400" alt="The Agents tab: every agent with its commands, an alias of claude on top">
+<img src="docs/features/settings.png" width="400" alt="The Settings dialog at its Agents section: Finished agent toast, Finished agent wait, Restored agent tab and Chat recovery wait, each with its presets and a field for any number">
+<img src="docs/features/settings-spaces.png" width="400" alt="The Settings dialog at its Spaces section: Agent state on spaces, Git on spaces, Deleting a folder and Git refresh">
 
-Settings at the bottom of the sidebar is the one way into settings. Its list at the left has the mods' sections (Agents, Spaces and Updates for the options below, Agent commands for the agents and their commands, see [Agent commands](#agent-commands)), then Herdr's own sections (Look, Machines, Alerts, Updates, Privacy, and Keyboard on macOS), which open Herdr's settings window at that section. A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved on Enter; a number under its minimum is refused with a note under the field. Everything is saved to `~/.config/herdr-mods/settings.json` and the mods read it again within 3 seconds, so you can also edit the file by hand.
+Settings at the bottom of the sidebar is the one way into settings. Its list at the left has the mods' sections (Agents, Spaces and Updates for the options below, Agent commands for the agents and their commands, see [Agent commands](#agent-commands)), then Herdr's own sections (Look, Machines, Alerts, Updates, Privacy, and Keyboard on macOS), which open Herdr's settings window at that section. A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved on Enter; a number under its minimum is refused with a note under the field. Everything is saved to `~/.config/herdr-mods/settings.json`, and the mods read it again within a few seconds, so a change shows without a restart and you can also edit the file by hand.
 
-| Setting | Key in the file | Takes | Default |
-| --- | --- | --- | --- |
-| Finished agent toast | `finish_toast` | `always`, `background`, `never` | `always` |
-| Finished agent wait | `finish_wait` | seconds, 0 or more | 3 |
-| Restored agent tab | `restore_chat` | `resume`, `new` | `resume` |
-| Chat recovery wait | `recovery_wait` | seconds, 1 or more | 60 |
-| Agent state on spaces | `space_status` | `bar`, `mark`, `hide` | `bar` |
-| Git on spaces | `space_git` | `all`, `counts`, `hide` | `all` |
-| Deleting a folder | `folder_delete` | `ask`, `now` | `ask` |
-| Git refresh | `git_refresh` | seconds, 5 or more | 60 |
-| Update check | `update_check` | hours, 0 for off | 6 |
+| Section | Setting | Key in the file | Takes | Default | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| Agents | Finished agent toast | `finish_toast` | `always`, `background`, `never` | `always` | When a finished agent shows a toast: always, only while Herdr is in the background, or never. The done sound plays either way. |
+| Agents | Finished agent wait | `finish_wait` | seconds, 0 or more | 3 | How long an agent must stay done before its toast and sound; an agent that works again, or that you looked at, rings nothing. 0 rings at once. |
+| Agents | Restored agent tab | `restore_chat` | `resume`, `new` | `resume` | What a restored tab that had an agent does: resume its chat or start a new one, unless its space or folder says otherwise ([Restoring chats](#restoring-chats)). |
+| Agents | Chat recovery wait | `recovery_wait` | seconds, 1 or more | 60 | How long a recovered terminal busy with something else is waited for before its chat is dropped. |
+| Spaces | Agent state on spaces | `space_status` | `bar`, `mark`, `hide` | `bar` | How a space shows that its agent works, waits for you or is done: a thin bar at its left edge, a spinner or dot at its right end, or nothing, not even on a folded folder. |
+| Spaces | Git on spaces | `space_git` | `all`, `counts`, `hide` | `all` | What a space shows after its name: its repo, branch and commits to push or pull, only the counts, or nothing. |
+| Spaces | Deleting a folder | `folder_delete` | `ask`, `now` | `ask` | Whether Delete folder… asks first. Either way its spaces go where the other folders' rules put them. |
+| Spaces | Git refresh | `git_refresh` | seconds, 5 or more | 60 | How often the spaces' git info is read again when nothing in the folder changed. |
+| Updates | Update check | `update_check` | hours, 0 for off | 6 | How often the mods look for a new release ([Update checks](#update-checks)). 0 turns it off. |
 
 ```json
 { "finish_wait": 7, "restore_chat": "new" }
 ```
 
 A missing key, or a value the setting does not take, means the default.
+
+Agent state on spaces (`acme-api` works, `acme-web` waits for you):
+
+| `bar` | `mark` | `hide` |
+| --- | --- | --- |
+| <img src="docs/features/space-status-bar.png" width="250" alt="Spaces with a thin yellow bar left of acme-api and a red one left of acme-web"> | <img src="docs/features/space-status-mark.png" width="250" alt="Spaces with a yellow spinner right of acme-api and a red dot right of acme-web"> | <img src="docs/features/space-status-hide.png" width="250" alt="Spaces with no agent state shown"> |
+
+Git on spaces (`acme-web` is on `login-page` with 2 commits to push, `blog` is 1 behind):
+
+| `all` | `counts` | `hide` |
+| --- | --- | --- |
+| <img src="docs/features/space-status-bar.png" width="250" alt="acme-web showing its branch login-page and a green up arrow 2, blog a red down arrow 1"> | <img src="docs/features/space-git-counts.png" width="250" alt="acme-web showing only a green up arrow 2, blog a red down arrow 1"> | <img src="docs/features/space-git-hide.png" width="250" alt="Spaces showing no git info"> |
+
+Deleting a folder set to `ask`, and the Updates section:
+
+<img src="docs/features/folder-delete.png" width="400" alt="The question Delete the folder personal?, saying its spaces go where the other folders' rules put them and its archived spaces stay, in no folder, with Keep the folder and a red Delete folder">
+<img src="docs/features/settings-updates.png" width="400" alt="The Settings dialog at its Updates section: Update check with 6 hours, Daily, Off and a field for any number of hours">
 
 ### Folder rules
 
@@ -192,7 +209,7 @@ A space dragged into a folder by hand stays there, whatever the rules say. A fol
 
 ### Restoring chats
 
-<img src="docs/features/space-edit.png" width="350" alt="The Edit space dialog: name, folder, color, and how its Claude Code chat restores">
+<img src="docs/features/space-edit.png" width="350" alt="The Edit space dialog: name, folder, color, and how its agent's chat restores">
 <img src="docs/features/archive-restore.png" width="340" alt="The right-click menu of an Archive row: how chats restore in this folder">
 
 A restored tab that had an agent either resumes its chat, with the agent's `resume` command or, where no chat was found, its `continue` one (see [Agent commands](#agent-commands)), or starts a new chat of the same agent with its `fresh` command in the directory the tab was in. The most specific choice set wins:
@@ -207,7 +224,9 @@ Shift-click a restore button, or pick from an archived space's right-click menu,
 
 ### Agent commands
 
-Which programs are agents, and how each starts, resumes and finds its chat, is data: `mods/folders/agents.json` in this repo is the stock table, and `~/.config/herdr-mods/agents.json` holds your own. The Agents tab of [Settings](#settings) shows them all: click an agent to change its commands (only what differs from the stock one is written, and Back to stock removes your entry), Add agent for a new one, Add alias for another name of one, and Edit the file to open your file in `$VISUAL` or `$EDITOR` in a new tab. Your file is merged over the stock one field by field, and `find` key by key; an agent you name there is added, and `null` removes an agent or one of its fields. Both are read again within 5 seconds of a change. A file that is not JSON is not used, an agent the merge leaves in the wrong shape is skipped while the others still work, and a toast says which and why.
+<img src="docs/features/settings-agents.png" width="400" alt="The Agent commands section of Settings: each agent with its new chat, resume and continue commands, and Edit the file, Add alias, Add agent">
+
+Which programs are agents, and how each starts, resumes and finds its chat, is data: `mods/folders/agents.json` in this repo is the stock table, and `~/.config/herdr-mods/agents.json` holds your own. The Agent commands section of [Settings](#settings) shows them all: click an agent to change its commands (only what differs from the stock one is written, and Back to stock removes your entry), Add agent for a new one, Add alias for another name of one, and Edit the file to open your file in `$VISUAL` or `$EDITOR` in a new tab. Your file is merged over the stock one field by field, and `find` key by key; an agent you name there is added, and `null` removes an agent or one of its fields. Both are read again within 5 seconds of a change. A file that is not JSON is not used, an agent the merge leaves in the wrong shape is skipped while the others still work, and a toast says which and why.
 
 ```json
 {
@@ -280,7 +299,7 @@ The folders file, `settings.json` and your `agents.json` carry a `version`. When
 ## Requirements
 
 - The Herdr desktop app with its `herdr-app` CLI. Tested with `herdr-app 0.1.21`; held finish alerts need `herdr-app 0.1.16`, whose layouts name their toast mod; on older versions alerts stay immediate.
-- The `t3-*` mods of [herdr-t3](https://github.com/JinJieBeWater/herdr-t3), installed as its README says: the layout uses its `t3-chrome`, `t3-tabs` and `t3-inbox` mods.
+- The `t3-*` mods of [herdr-t3](https://github.com/JinJieBeWater/herdr-t3), installed as its README says: the layout uses its `t3-chrome`, `t3-tabs`, `t3-inbox`, `t3-pane` and `t3-new-menu` mods.
 - [`just`](https://github.com/casey/just) and [`jq`](https://jqlang.org).
 - Only for `just lint`: Node with `npm`. It installs the `typescript` that `package.json` pins and type checks every mod against the `herdr` and `gpui-kit` declarations of the installed Herdr. `just install` sets up the type checker and, through [`pre-commit`](https://pre-commit.com), a git hook that runs it before every commit.
 
