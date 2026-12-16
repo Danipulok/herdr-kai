@@ -1,7 +1,7 @@
 // Fails when `MIGRATIONS` in `mods/folders/migrations.js` does not carry the stored files of the last release without
-//  migrations (1.5.0) over, gives a different result run twice, or a save stores a version its data never reached, so
-//  `just lint` checks what `AGENTS.md` asks of a step. It also fails when a remote agent is looked up by an address
-//  other than the one Herdr gave it.
+//  migrations (1.5.0) over, gives a different result run twice, or a save stores a version its data never reached or
+//  replaces a file that does not parse, so `just lint` checks what `AGENTS.md` asks of stored data. It also fails when a
+//  remote agent is looked up by an address other than the one Herdr gave it.
 //  The mods import `herdr`, which only Herdr provides, so it is mapped to the stand-in `herdr-stub.mjs`.
 
 import { register } from "node:module";
@@ -13,7 +13,7 @@ export async function resolve(specifier, context, next) {
   return next(specifier, context);
 }`));
 
-const { FOLDERS_FILE, HOME, asked, files, logged, sharedState } = await import("herdr");
+const { FOLDERS_FILE, HOME, asked, files, logged, notified, setChecking, sharedState } = await import("herdr");
 const { MIGRATIONS, migrate, upgradeFiles } = await import("../mods/folders/migrations.js");
 const { newer, readFolders, saveFolders } = await import("../mods/folders/store.js");
 const { readSettings } = await import("../mods/folders/handoff.js");
@@ -25,7 +25,7 @@ const OLD_FOLDERS = {
   list: [{ id: "f1", name: "work" }, { id: "f2", name: "home", restore: "resume" }],
   of: {},
   restore: "new",
-  archive: [{ id: "a1", folder: "f1", tabs: [{ name: "claude", cwd: "/w", live: "/w", session: "s1" }] }],
+  archive: [{ id: "a1", folder: "f1", tabs: [{ name: "claude", cwd: "/w", live: "/w", session: "s1" }, { name: "opencode", cwd: "/w", session: "s2", agent: "opencode" }] }],
   at: 1,
 };
 
@@ -45,6 +45,7 @@ function expect(name, actual, expected) {
 function reset(start) {
   files.clear();
   sharedState.clear();
+  notified.length = 0;
   for (const [path, text] of Object.entries(start)) files.set(path, text);
 }
 
@@ -58,7 +59,7 @@ reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS) });
 const read = await readFolders(null);
 expect("this computer's folders: version", read?.version, 3);
 expect("this computer's folders: no restore left", read && "restore" in read, false);
-expect("this computer's folders: archived tab agent", read?.archive[0].tabs[0].agent, "claude");
+expect("this computer's folders: archived tab agents", read?.archive[0].tabs.map((/** @type {any} */ tab) => tab.agent), ["claude", "opencode"]);
 expect("this computer's folders: restore_chat setting", settings()?.restore_chat, "new");
 expect("this computer's folders: read twice", await readFolders(null), read);
 
@@ -71,6 +72,10 @@ expect("a broken settings file: left as it was", files.get(SETTINGS), "{ \"finis
 await saveFolders(null, (data) => data);
 expect("a broken settings file: the save stores the version reached", [stored()?.version, stored()?.restore], [2, "new"]);
 
+reset({ [SETTINGS]: "" });
+await upgradeFiles();
+expect("an empty settings file: read as no settings", settings(), { version: 2 });
+
 reset({});
 const remote = await migrate("folders", OLD_FOLDERS, "box");
 expect("a remote machine's folders: wait at 2 for that machine", [remote.version, remote.restore, remote.list], [2, "new", OLD_FOLDERS.list]);
@@ -79,6 +84,27 @@ expect("a remote machine's folders: run twice", await migrate("folders", OLD_FOL
 
 expect("a shared copy 1.5.0 left: the read replaces it", newer({ ...OLD_FOLDERS, version: 3 }, OLD_FOLDERS), true);
 expect("a shared copy saved later: kept", newer({ ...OLD_FOLDERS, version: 3 }, { ...OLD_FOLDERS, version: 3, at: 2 }), false);
+
+reset({ [FOLDERS_FILE]: "{ \"list\": [{ \"id\": \"f1\", \"name\": \"work\" }], }" });
+await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
+expect("a folders file that does not parse: no save replaces it", files.get(FOLDERS_FILE), "{ \"list\": [{ \"id\": \"f1\", \"name\": \"work\" }], }");
+await saveFolders(null, (data) => data);
+expect("a folders file that does not parse: one toast says so", notified.map((/** @type {any} */ toast) => toast.title), ["Folders not saved"]);
+
+reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS), [SETTINGS]: JSON.stringify({ restore_chat: "resume" }) });
+await readFolders(null);
+expect("a restore_chat of the user's: kept", settings()?.restore_chat, "resume");
+
+reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS) });
+setChecking(true);
+await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
+setChecking(false);
+expect("under herdr-app check: no save", files.get(FOLDERS_FILE), JSON.stringify(OLD_FOLDERS));
+
+reset({ [FOLDERS_FILE]: "" });
+sharedState.set("space-folders", { "": OLD_FOLDERS });
+await saveFolders(null, (data) => data);
+expect("an empty folders file: the save writes the shared copy", stored()?.list, OLD_FOLDERS.list);
 
 reset({});
 sharedState.set("space-folders", { "": OLD_FOLDERS });

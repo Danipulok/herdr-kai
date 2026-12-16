@@ -92,10 +92,11 @@ export function parsed(text) {
   }
 }
 
+// An empty file, made with `touch` or emptied by hand, counts as `{}`, as an empty folders file counts as none.
 /** @param {string} text */
 const parsedOrNull = (text) => {
   try {
-    return JSON.parse(text);
+    return JSON.parse(text.trim() || "{}");
   } catch {
     return null;
   }
@@ -103,7 +104,7 @@ const parsedOrNull = (text) => {
 
 /**
  * Writes `change(values)` of the file of `kind`, upgraded first, back to it at the version reached, unless the file
- *  changed since `before` was read; the folder is made first. Returns whether it was written, never under `herdr-app check`.
+ *  changed since `before` was read. Returns whether it was written, never under `herdr-app check`.
  * @param {Exclude<Kind, "folders">} kind
  * @param {string | null} before
  * @param {(values: Record<string, any>) => Record<string, any>} change

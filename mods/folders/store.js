@@ -2,7 +2,8 @@
 //  and the shared keys the sidebar and its overlays hand each other.
 
 import * as herdr from "herdr";
-import { exec, run } from "herdr";
+import { checking, exec, run } from "herdr";
+import { report } from "./agents.js";
 import { migrate, versionOf } from "./migrations.js";
 
 /** @typedef {import("./types.js").Folders} Folders */
@@ -76,15 +77,31 @@ export const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.
 export const newer = (read, now) => !now || (read.at ?? 0) > (now.at ?? 0) || versionOf(read) > versionOf(now);
 
 // A machine's file, upgraded when an older version of the mods wrote it (see `migrations.js`); the next save stores it.
+//  `null` when there is none yet, or it is empty. A file that does not parse throws, with a toast, so no save replaces
+//  what its owner can still fix.
 /**
  * @param {string | null} machine
  * @returns {Promise<Folders | null>}
  */
 export async function readFolders(machine) {
   const r = await exec("sh", ["-c", `cat ${FILE} 2>/dev/null`], { on: machine });
+  const where = machine ? `${FILE} on ${machine}` : FILE;
+  if (r.code !== 0 || !r.stdout.trim()) {
+    report(`folders ${key(machine)}`, "Folders not saved", null);
+    return null;
+  }
+
   let d = null;
-  try { d = JSON.parse(r.stdout); } catch { return null; }
-  if (!d || typeof d !== "object" || Array.isArray(d)) return null;
+  let why = null;
+  try {
+    d = JSON.parse(r.stdout);
+  } catch (error) {
+    why = error instanceof Error ? error.message : String(error);
+  }
+
+  if (!why && (!d || typeof d !== "object" || Array.isArray(d))) why = "it holds no folders object";
+  report(`folders ${key(machine)}`, "Folders not saved", why && `${where}: ${why}. Changes show here and are saved once it is fixed.`);
+  if (why) throw new Error(`${where}: ${why}`);
 
   const upgraded = /** @type {Partial<Folders>} */ (await migrate("folders", d, machine));
   return { ...upgraded, version: versionOf(upgraded), list: upgraded.list ?? [], of: upgraded.of ?? {}, archive: upgraded.archive ?? [], at: upgraded.at ?? 0 };
@@ -151,9 +168,11 @@ export function saveFolders(machine, change) {
   queue.pending++;
   return queue.tail = queue.tail.then(async () => {
     queue.moved = Date.now();
-    const read = await readFolders(machine).catch(() => null);
+    const read = await readFolders(machine);
     const data = read && newer(read, base) ? next(read) : shown;
     if (data !== shown) setShared("space-folders", { ...all(), [key(machine)]: data });
+
+    if (checking()) return;
 
     queue.moved = Date.now();
     await exec("sh", ["-c", `mkdir -p ~/.config && printf '%s\\n' "$1" > ${FILE}.tmp && mv ${FILE}.tmp ${FILE}`, "sh", JSON.stringify(data)], { on: machine });

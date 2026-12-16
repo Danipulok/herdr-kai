@@ -25,7 +25,7 @@ const reported = new Map();
  * @param {string} title
  * @param {string | null} body
  */
-function report(key, title, body) {
+export function report(key, title, body) {
   if (body && reported.get(key) !== body) notify({ title, body, level: "error" });
   if (body) reported.set(key, body);
   else reported.delete(key);

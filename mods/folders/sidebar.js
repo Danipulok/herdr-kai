@@ -168,6 +168,10 @@ export class Sidebar {
     // Not in the render: reading every agent there took a render past the shell's budget.
     /** @type {Set<string>} */
     this.placing = new Set();
+    // Machines whose folders file was read, missing or not: until then their pins are unknown, and a pin made then
+    //  would replace one the file holds.
+    /** @type {Set<string>} */
+    this.loaded = new Set();
     cx.timer.every(1000, (cx) => readingOnce(() => this.pinAgentSpaces(spaces(), cx)));
     cx.timer.every(1000, () => readingOnce(() => this.keepChats()));
     this.refreshMachines(cx);
@@ -321,7 +325,7 @@ export class Sidebar {
     const ps = panes(), all = agents();
     for (const s of sp) {
       const machine = s.machine ?? null;
-      if (this.placing.has(s.id) || folders(machine).pins?.[localId(s)]) continue;
+      if (!this.loaded.has(key(machine)) || this.placing.has(s.id) || folders(machine).pins?.[localId(s)]) continue;
 
       const terminals = all.filter((a) => a.space === s.id).map((a) => a.address);
       if (terminals.length === 0) continue;
@@ -368,7 +372,8 @@ export class Sidebar {
     const names = [null, ...this.machines.filter((m) => m.state === "connected").map((m) => m.name)];
     cx.spawn(async (cx) => {
       for (const m of names) {
-        const read = await readFolders(m).catch(() => null), now = all()[key(m)];
+        const read = await readFolders(m).catch(() => undefined), now = all()[key(m)];
+        if (read !== undefined) this.loaded.add(key(m));
         if (read && newer(read, now)) setShared("space-folders", { ...all(), [key(m)]: read });
       }
       cx.notify();

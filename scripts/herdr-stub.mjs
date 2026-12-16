@@ -14,10 +14,16 @@ export const logged = [];
 /** @param {string} path */
 const full = (path) => path.replace(/^~/, HOME);
 
-export const checking = () => false;
+let checkingNow = false;
+export const checking = () => checkingNow;
+/** @param {boolean} value */
+export const setChecking = (value) => { checkingNow = value; };
 export const home = () => HOME;
 export const appHome = () => `${HOME}/.config/herdr-app`;
-export const notify = () => null;
+/** @type {unknown[]} */
+export const notified = [];
+/** @param {unknown} toast */
+export const notify = (toast) => { notified.push(toast); return null; };
 export const run = () => null;
 /** @type {string[][]} */
 export const asked = [];
@@ -52,7 +58,7 @@ export async function exec(command, args) {
   if (command !== "sh") throw new Error(`the stand-in herdr cannot run ${command} ${args.join(" ")}`);
 
   const script = args[1];
-  if (script.startsWith("cat ")) return { ...done, stdout: files.get(FOLDERS_FILE) ?? "" };
+  if (script.startsWith("cat ")) return files.has(FOLDERS_FILE) ? { ...done, stdout: files.get(FOLDERS_FILE) ?? "" } : { ...done, code: 1 };
   if (script.includes("herdr-space-folders.json.tmp")) files.set(FOLDERS_FILE, `${args[3]}\n`);
   else if (script.includes("notifications.jsonl")) logged.push(args[3]);
   else throw new Error(`the stand-in herdr cannot run sh -c ${script}`);
