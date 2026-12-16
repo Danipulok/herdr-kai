@@ -41,7 +41,7 @@ export const MIGRATIONS = {
   settings: [
     // 2: the "Stop checking" button of 1.5.0 kept its choice as `off` in shared state; it is now `update_check: 0`.
     async (data) => {
-      const state = /** @type {Record<string, any> | undefined} */ (shared(UPDATE_STATE));
+      const state = shared(UPDATE_STATE);
       return object(state) && state.off === true && !("update_check" in data) ? { ...data, update_check: 0 } : data;
     },
   ],
@@ -125,7 +125,7 @@ export async function writeJson(kind, before, change) {
 // Settings step 2 has stored what 1.5.0's `off` flag meant, so the flag goes: shared state outlives the file, and a
 //  settings file deleted or written by hand with no `version` would turn update checks off again.
 function forgetStopChecking() {
-  const state = /** @type {Record<string, any> | undefined} */ (shared(UPDATE_STATE));
+  const state = shared(UPDATE_STATE);
   if (!object(state) || !("off" in state)) return;
 
   const { off: _, ...rest } = state;

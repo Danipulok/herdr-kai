@@ -10,25 +10,47 @@ import { archiveMenuView, archivedMenuView, folderMenuView, spaceMenuView } from
 import { Sidebar } from "./sidebar.js";
 import { footerView } from "./footer.js";
 
+/** @typedef {import("./types.js").Theme} Theme */
+/** @typedef {{ view: (t: Theme) => import("gpui-kit").NativeElement }} Screen */
+
+/**
+ * @template S
+ * @param {(t: Theme, state: S) => import("gpui-kit").NativeElement} view
+ * @param {S} state
+ * @returns {Screen}
+ */
 const menu = (view, state) => ({ view: (t) => view(t, state) });
 
+// As an overlay of the sidebar: a folder's menu, or the dialog editing one; else the sidebar itself.
+/**
+ * @param {import("gpui-kit").AsyncContext} cx
+ * @returns {Screen}
+ */
+function screenOf(cx) {
+  const { footer, update, settings, deleteFolder, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
+  if (footer) return { view: footerView };
+  if (settings) return new SettingsDialog(overlay, cx);
+  if (deleteFolder) return new DeleteFolderDialog({ id: deleteFolder, machine, overlay });
+  if (update) return new UpdateDialog(overlay);
+  if (folderMenu) return menu(folderMenuView, { id: folderMenu, machine, overlay });
+  if (archivedMenu) return menu(archivedMenuView, { id: archivedMenu, machine, overlay });
+  if (archiveMenu) return menu(archiveMenuView, { folder, machine, overlay });
+  if (spaceMenu) return menu(spaceMenuView, { id: spaceMenu, machine, git, folder, overlay });
+  if (edit || editSpace || editArchived) return new EditDialog({ edit, editSpace, editArchived, machine, fresh, overlay }, cx);
+  return new Sidebar(cx);
+}
+
 export default class Spaces extends View {
+  /**
+   * @param {unknown} _props
+   * @param {import("gpui-kit").AsyncContext} cx
+   */
   init(_props, cx) {
-    // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
-    const { footer, update, settings, deleteFolder, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
-    if (footer) { this.screen = { view: footerView }; return; }
-    if (settings) { this.screen = new SettingsDialog(overlay, cx); return; }
-    if (deleteFolder) { this.screen = new DeleteFolderDialog({ id: deleteFolder, machine, overlay }); return; }
-    if (update) { this.screen = new UpdateDialog(overlay); return; }
-    if (folderMenu) { this.screen = menu(folderMenuView, { id: folderMenu, machine, overlay }); return; }
-    if (archivedMenu) { this.screen = menu(archivedMenuView, { id: archivedMenu, machine, overlay }); return; }
-    if (archiveMenu) { this.screen = menu(archiveMenuView, { folder, machine, overlay }); return; }
-    if (spaceMenu) { this.screen = menu(spaceMenuView, { id: spaceMenu, machine, git, folder, overlay }); return; }
-    if (edit || editSpace || editArchived) { this.screen = new EditDialog({ edit, editSpace, editArchived, machine, fresh, overlay }, cx); return; }
-    this.screen = new Sidebar(cx);
+    /** @type {Screen} */
+    this.screen = screenOf(cx);
   }
 
   render() {
-    return readingOnce(() => recordFailures("folders", () => this.screen.view(/** @type {import("./types.js").Theme} */ (theme()))));
+    return readingOnce(() => recordFailures("folders", () => this.screen.view(/** @type {Theme} */ (theme()))));
   }
 }

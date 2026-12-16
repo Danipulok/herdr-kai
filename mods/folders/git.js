@@ -6,15 +6,18 @@ import { place, where } from "./rules.js";
 import { setting } from "./handoff.js";
 
 // `--ff-only`: a branch that moved apart is left to a person, and git says why.
+/** @param {import("herdr").SpaceInfo} s */
 export async function pull(s) {
   const r = await exec("git", ["pull", "--ff-only"], { cwd: place(s, panes()), on: s.machine ?? null }).catch((er) => ({ code: 1, stdout: "", stderr: String(er) }));
   const said = (r.code === 0 ? r.stdout : r.stderr || r.stdout).trim().split("\n").at(-1) ?? "";
   notify({ title: r.code === 0 ? `Pulled ${s.name}` : `Can't pull ${s.name}`, body: said, level: r.code === 0 ? "success" : "error" });
 }
 
-const base = (path) => path.replace(/\/+$/, "").split("/").pop();
+/** @param {string} path */
+const base = (path) => path.replace(/\/+$/, "").split("/").pop() ?? "";
 // A repo's name from its git folder: the folder holding .git, a bare repo's own
 // name, or the folder holding a hidden bare repo (<project>/.bare).
+/** @param {string} common */
 const repoName = (common) => {
   if (common.endsWith("/.git")) return base(common.slice(0, -5));
   const own = base(common);
@@ -29,30 +32,55 @@ const fallback = () => Number(setting("git_refresh")) * 1000;
 const AT_ONCE = 6;
 
 // Both runs, finished: a place isn't done while one of its runs still holds a slot.
+/**
+ * @template A, B
+ * @param {Promise<A>} a
+ * @param {Promise<B>} b
+ * @returns {Promise<[A, B]>}
+ */
 async function both(a, b) {
-  const done = await Promise.allSettled([a, b]);
-  const failed = done.find((d) => d.status === "rejected");
-  if (failed) throw failed.reason;
-  return done.map((d) => /** @type {PromiseFulfilledResult<any>} */ (d).value);
+  const [first, second] = await Promise.allSettled([a, b]);
+  if (first.status === "rejected") throw first.reason;
+  if (second.status === "rejected") throw second.reason;
+  return [first.value, second.value];
 }
+
+/** @typedef {{ name: string, branch: string, ahead: number, behind: number, repo: string, linked: boolean }} Git */
+/** @typedef {import("gpui-kit").AsyncContext} AsyncContext */
 
 export class Repos {
   constructor() {
+    /** @type {Record<string, Git | null>} */
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
+    /** @type {Record<string, number>} */
     this.checked = {}; // where() -> when it was last looked at
+    /** @type {Set<string>} */
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
+    /** @type {Set<string>} */
     this.pending = new Set(); // where()s to look at next
+    /** @type {Record<string, boolean>} */
     this.busy = {}; // pane -> an agent working or a program in front of its shell
+    /** @type {Record<string, boolean>} */
     this.ready = {}; // machine -> its layout was readable at the last look
+    /** @type {Record<string, string>} */
     this.at = {}; // space -> its where() at the last look
-    this.watching = new Map(); // local repos' pending folder watches
+    /** @type {Map<string, import("herdr").FolderWatch>} */
+    this.watching = new Map();
+    this.refreshing = false; // local repos' pending folder watches
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
   // command or an agent's turn just ended (a checkout, a commit, edits), those on
   // a machine that is back, and repos in view whose fallback is due.
+  /**
+   * @param {number} now
+   * @param {import("herdr").SpaceInfo[]} sp
+   * @param {import("herdr").PaneInfo[]} ps
+   * @param {Set<string | null>} folded
+   */
   due(now, sp, ps, folded) {
     // Moved there: what it knew of that place may be old.
+    /** @type {Record<string, string>} */
     const at = {};
     for (const s of sp) at[s.id] = where(s, ps);
     const keys = new Set(Object.values(at).filter((k) => JSON.parse(k)[1]));
@@ -61,7 +89,7 @@ export class Repos {
       delete this.checked[k];
       this.unsure.delete(k);
     }
-    const repos = new Set(Object.values(this.git).filter(Boolean).map((g) => g.repo));
+    const repos = new Set(Object.values(this.git).filter((g) => g !== null).map((g) => g.repo));
     for (const [repo, pending] of this.watching) if (!repos.has(JSON.stringify([null, repo]))) {
       this.watching.delete(repo);
       pending.cancel();
@@ -69,8 +97,10 @@ export class Repos {
     const due = new Set([...keys].filter((k) => !(k in this.git)));
     for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k && keys.has(k)) due.add(k);
     this.at = at;
+    /** @type {Record<string, import("herdr").SpaceInfo>} */
     const spaceOf = {};
     for (const s of sp) for (const t of s.tabs ?? []) spaceOf[t.id] = s;
+    /** @type {Record<string, boolean>} */
     const busy = {};
     for (const p of ps) {
       if (!p.terminal || !spaceOf[p.tab]) continue;
@@ -80,10 +110,10 @@ export class Repos {
     this.busy = busy;
     for (const m of machines()) {
       const ready = m.layout === "ready";
-      if (ready && this.ready[m.name] === false) for (const k of keys) if (JSON.parse(k)[0] === m.name) due.add(k);
-      this.ready[m.name] = ready;
+      if (ready && this.ready[m.name ?? ""] === false) for (const k of keys) if (JSON.parse(k)[0] === m.name) due.add(k);
+      this.ready[m.name ?? ""] = ready;
     }
-    if (window().active) {
+    if (window()?.active) {
       for (const k of keys) {
         const asks = this.git[k] || this.unsure.has(k);
         if (asks && !folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > fallback()) due.add(k);
@@ -93,12 +123,20 @@ export class Repos {
   }
 
   // `key` and the other places in its repo (a commit there moves their ahead/behind).
+  /**
+   * @param {string} key
+   * @param {Set<string>} keys
+   */
   sameRepo(key, keys) {
     const repo = this.git[key]?.repo;
     return [key, ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : [])];
   }
 
   // One look at a time, each place once however often it was asked for meanwhile.
+  /**
+   * @param {Iterable<string>} keys
+   * @param {AsyncContext} cx
+   */
   refreshGit(keys, cx) {
     for (const k of keys) this.pending.add(k);
     if (this.refreshing) return;
@@ -118,6 +156,10 @@ export class Repos {
   }
 
   // One place's git: branch, ahead/behind, its repo.
+  /**
+   * @param {string} key
+   * @param {AsyncContext} cx
+   */
   async check(key, cx) {
     const [on, cwd] = JSON.parse(key);
     this.checked[key] = Date.now();
@@ -159,6 +201,10 @@ export class Repos {
     }
   }
 
+  /**
+   * @param {string} repo
+   * @param {AsyncContext} cx
+   */
   watch(repo, cx) {
     if (this.watching.has(repo)) return;
     const pending = watchFolder(repo);

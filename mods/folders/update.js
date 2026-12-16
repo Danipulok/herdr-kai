@@ -13,8 +13,13 @@ const NOTIFY_MS = 24 * 60 * 60 * 1000;
 // Shared, not `localStorage`, which Herdr keeps per mod copy: the dialog stops and installs, the sidebar checks.
 export const STATE = "folders.update.state";
 
+/** @param {string} version */
 const parts = (version) => version.split(".").map(Number);
 
+/**
+ * @param {string} latest
+ * @param {string} installed
+ */
 function newer(latest, installed) {
   const latestParts = parts(latest), installedParts = parts(installed);
   const index = latestParts.findIndex((part, at) => part !== installedParts[at]);
@@ -22,7 +27,9 @@ function newer(latest, installed) {
 }
 
 const memo = () => /** @type {Record<string, any>} */ (shared(STATE) ?? {});
+/** @param {Record<string, unknown>} patch */
 const remember = (patch) => setShared(STATE, { ...memo(), ...patch });
+/** @param {string} key */
 const since = (key) => Date.now() - (memo()[key] ?? 0);
 
 // A check as often as `update_check` says, or with `now`, as `herdr-app do folders.check-updates` asks, one right away
@@ -56,6 +63,7 @@ export async function checkUpdate({ now = false } = {}) {
   notify({ title: `herdr-mods ${latest} is out`, body: `This is ${VERSION}. Click to update.`, level: "info", action: { name: "folders.update" } });
 }
 
+/** @param {{ latest: string, url: string }} release */
 export const updatePrompt = ({ latest, url }) =>
   `Read ${REPO} and update my installed herdr-mods from ${VERSION} to ${latest}, as its README installs it. What changed: ${url}`;
 
@@ -69,6 +77,7 @@ cd "$dir"
 just deploy`;
 
 // Resolves with the output of a failed install; a finished one replaces this mod, whose next copy says so (`announceInstalled`).
+/** @param {string} latest */
 export async function install(latest) {
   remember({ installing: latest });
   const result = await exec("sh", ["-c", INSTALL, "sh", latest]).catch((error) => ({ code: -1, stdout: "", stderr: String(error) }));

@@ -6,15 +6,25 @@
 import { appHome, home, notify, readTextFile } from "herdr";
 import { object, valid } from "./agent-shape.js";
 
+/** @typedef {import("./types.js").Agent} Agent */
+/** @typedef {Record<string, Agent>} Agents */
+
 export const STOCK = `${appHome()}/mods/folders/agents.json`;
 export const CUSTOM = `${home()}/.config/herdr-mods/agents.json`;
 const KEPT_FOR = 5000;
 
+/** @type {Agents | null} */
 let table = null;
 let readAt = 0;
+/** @type {Map<string, string>} */
 const reported = new Map();
 
 // Posts `body` once while it stays the same, and forgets it once it is gone.
+/**
+ * @param {string} key
+ * @param {string} title
+ * @param {string | null} body
+ */
 function report(key, title, body) {
   if (body && reported.get(key) !== body) notify({ title, body, level: "error" });
   if (body) reported.set(key, body);
@@ -22,6 +32,10 @@ function report(key, title, body) {
 }
 
 // The agents of the file at `path`, or none, with a toast when it is unreadable, or missing while `required`.
+/**
+ * @param {string} path
+ * @returns {Promise<Record<string, any>>}
+ */
 async function read(path, { required = false } = {}) {
   const text = await readTextFile(path).catch(() => null);
   if (text === null) {
@@ -34,7 +48,7 @@ async function read(path, { required = false } = {}) {
   try {
     parsed = JSON.parse(text);
   } catch (er) {
-    why = er.message;
+    why = String(er instanceof Error ? er.message : er);
   }
 
   if (!why && (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) why = "it is not an object of agents";
@@ -43,6 +57,10 @@ async function read(path, { required = false } = {}) {
 }
 
 // `over` merged into `agent`, `find` one level down, a `null` dropping its field.
+/**
+ * @param {Record<string, any> | undefined} agent
+ * @param {Record<string, any>} over
+ */
 export function mergeAgent(agent, over) {
   const find = object(over.find) && object(agent?.find) ? { ...agent.find, ...over.find } : over.find;
   const merged = { ...agent, ...over, ...(over.find === undefined ? {} : { find }) };
@@ -80,9 +98,13 @@ export async function agentTable() {
 
 // `base`'s commands run as `id`: an alias such as `"claudew": { "type": "claude" }` starts, resumes and finds its chats as
 //  `claude` does, under its own name.
+/**
+ * @param {Record<string, any>} base
+ * @param {string} id
+ */
 export function aliasOf(base, id) {
   const { match: _, ...rest } = base;
-  const renamed = Object.fromEntries(["fresh", "resume", "continue"].filter((key) => base[key]).map((key) => [key, [id, ...base[key].slice(1)]]));
+  const renamed = Object.fromEntries((/** @type {const} */ (["fresh", "resume", "continue"])).flatMap((key) => (base[key] ? [[key, [id, ...base[key].slice(1)]]] : [])));
   return { ...rest, ...renamed };
 }
 
@@ -90,11 +112,19 @@ export function aliasOf(base, id) {
 export const rereadAgents = () => { readAt = 0; };
 
 // The id of the agent known by any of `names` (its id, or a name in its `match`), or null.
+/**
+ * @param {Agents} agents
+ * @param {(string | null | undefined)[]} names
+ */
 export const agentNamed = (agents, names) =>
   Object.keys(agents).find((id) => names.some((name) => name && (name === id || agents[id].match?.includes(name)))) ?? null;
 
 // How to bring a chat back: by its id with `resume`, or with no id the folder's latest chat with `continue`; else null,
 //  so a known chat never opens as the folder's latest one.
+/**
+ * @param {Agent | undefined} agent
+ * @param {string | null | undefined} session
+ */
 export function chatArgv(agent, session) {
   if (session) return agent?.resume?.map((part) => part.replaceAll("{session}", () => session)) ?? null;
 

@@ -5,8 +5,13 @@ import { LABEL, keptChat, quitIn } from "./recovery.js";
 import { agentSession } from "./sessions.js";
 import { agents, folders, localId, panes, saveFolders } from "./store.js";
 
+/**
+ * @param {import("herdr").SpaceInfo} s
+ * @param {string | null} folder
+ */
 export async function archive(s, folder) {
   const machine = s.machine ?? null, ps = panes(), mine = agents().filter((a) => a.space === s.id);
+  /** @type {import("./types.js").ArchivedTab[]} */
   const tabs = [];
   for (const c of s.tabs) {
     const agent = mine.find((a) => a.tab === c.id);
@@ -15,7 +20,7 @@ export async function archive(s, folder) {
 
     const held = machine ? null : terminals().find((t) => t.address === terminal);
     const kept = keptChat(held?.labels?.[LABEL]);
-    const labelled = kept && (running ? kept.agent === running.agent : !(await quitIn(kept, held))) ? kept : null;
+    const labelled = kept && held && (running ? kept.agent === running.agent : !(await quitIn(kept, held))) ? kept : null;
     // A sure chat first, then the label's, then a guessed agent with no chat, so no other terminal's chat is taken.
     const found = running && !running.guessed ? running
       : labelled ? { agent: labelled.agent, session: labelled.session, cwd: labelled.folder }
@@ -37,6 +42,10 @@ export async function archive(s, folder) {
   run("space.close", { id: s.id, confirmed: true });
 }
 
+/**
+ * @param {string | null} machine
+ * @param {string} id
+ */
 export function forget(machine, id) {
   saveFolders(machine, (f) => ({ ...f, archive: (f.archive ?? []).filter((e) => e.id !== id) }));
 }

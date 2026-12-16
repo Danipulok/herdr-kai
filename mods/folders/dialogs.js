@@ -10,29 +10,66 @@ import { agentStartFolder, place } from "./rules.js";
 import { UPDATE, install, updatePrompt } from "./update.js";
 import { deleteFolder } from "./menus.js";
 
+/** @typedef {import("./types.js").Theme} Theme */
+/** @typedef {import("gpui-kit").Context} Context */
+/** @typedef {import("gpui-kit").NativeElement} NativeElement */
+/** @typedef {import("gpui-base").InputState} TextState */
+/** @typedef {"name" | "path" | "match" | "hex"} Field */
+/**
+ * @typedef {{ id?: string, space?: string, archived?: string, machine: string | null, fresh?: boolean,
+ *   overlay: string }} Editing
+ */
+/**
+ * @template T
+ * @typedef {(key: string, label: string, options: [T, string][], value: T, pick: (value: T, cx: Context) => void) => NativeElement} Choice
+ */
+
 const NEW_FOLDER = "New folder";
 // The edit dialog's fields, in the order Tab walks them.
+/** @type {Field[]} */
 const FIELDS = ["name", "path", "match"];
 
 // A path's last folder name: "~/Projects/herdr/" gives "herdr"; "~" or "/" give "".
+/** @param {string} p */
 const lastPart = (p) => {
   const part = p.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
   return part === "~" ? "" : part;
 };
 
 // The buttons and labelled fields of the folder and space dialogs.
+/** @param {Theme} t */
 export function dialogParts(t) {
+  /**
+   * @param {string} key
+   * @param {string} label
+   * @param {boolean} primary
+   * @param {(event: import("gpui-kit").ClickEvent, cx: Context) => void} action
+   */
   const button = (key, label, primary, action) => h_flex().id(key).h(32).px(14).flex_none().items_center().rounded(8).border_1()
     .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
     .text_size(12.5).font_medium().cursor_pointer().hover((s) => s.opacity(0.88)).on_click(action).child(label);
+  /**
+   * @param {string} label
+   * @param {TextState} input
+   * @param {string | null} hint
+   * @param {NativeElement | null} extra
+   */
   const field = (label, input, hint, extra = null) => v_flex().gap(6)
     .child(div().text_size(12).font_medium().text_color(t.muted).child(label))
     .child(h_flex().gap(8)
       .child(div().flex_1().min_w(0).h(34).px(10).flex().items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
         .child(Input.new(input).w_full().text_size(13).text_color(t.foreground)))
-      .when(Boolean(extra), (el) => el.child(extra)))
-    .when(Boolean(hint), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(hint)));
+      .children(extra ? [extra] : []))
+    .children(hint ? [div().text_size(11.5).text_color(t.dim).child(hint)] : []);
   // One of a few answers, the chosen one outlined; `pick` holds it until the dialog is saved.
+  /**
+   * @template T
+   * @param {string} key
+   * @param {string} label
+   * @param {[T, string][]} options
+   * @param {T} value
+   * @param {(value: T, cx: Context) => void} pick
+   */
   const choice = (key, label, options, value, pick) => v_flex().gap(6)
     .child(div().text_size(12).font_medium().text_color(t.muted).child(label))
     .child(h_flex().flex_wrap().gap(6).children(options.map(([option, text]) => h_flex().id(`${key}-${option ?? "inherit"}`).h(30).px(10).flex_none()
@@ -43,25 +80,38 @@ export function dialogParts(t) {
 }
 
 export class EditDialog {
+  /**
+   * @param {{ edit?: string, editSpace?: string, editArchived?: string, machine: string | null, fresh: boolean, overlay: string }} props
+   * @param {Context} cx
+   */
   constructor({ edit, editSpace, editArchived, machine, fresh, overlay }, cx) {
     if (editSpace) { this.editSpace(editSpace, machine, overlay, cx); return; }
     if (editArchived) { this.editArchived(editArchived, machine, overlay, cx); return; }
+    /** @type {Partial<import("./types.js").Folder>} */
     const f = folders(machine).list.find((x) => x.id === edit) ?? { name: NEW_FOLDER };
-    /** @type {{ id?: string, space?: string, archived?: string, machine: string | null, fresh?: boolean, overlay: string }} */
+    /** @type {Editing} */
     this.editing = { id: edit, machine, fresh, overlay };
+    /** @type {Field[]} */
     this.fields = FIELDS;
+    /** @type {TextState} */
     this.name = InputState.new({ value: f.name ?? "" });
+    /** @type {TextState} */
     this.path = InputState.new({ value: f.path ?? "", placeholder: "e.g. ~/Documents/github.com/owner/repo" });
+    /** @type {TextState} */
     this.match = InputState.new({ value: f.match ?? "", placeholder: "e.g. web, ~/code/client-*" });
+    /** @type {string | null} */
     this.chosenMode = f.restore ?? null;
-    this.colorState(f.color ?? null, theme().dim);
+    this.colorState(f.color ?? null, /** @type {Theme} */ (theme()).dim);
     // The rules follow the start folder until they're given rules of their own.
+    /** @type {boolean} */
     this.mirror = !f.match || f.match === f.path;
     this.path.on("change", (_e, cx) => { if (this.mirror) { this.match.set_value(this.path.value()); cx.notify(); } });
     this.match.on("change", () => { this.mirror = this.match.value() === this.path.value(); });
     // The name follows the start folder's last part while it's still the default
     // (or already that part); typing a name of its own stops that.
+    /** @param {string} n */
     const named = (n) => !n || n === NEW_FOLDER || n === lastPart(this.path.value());
+    /** @type {boolean} */
     this.nameMirror = named(this.name.value());
     this.path.on("change", (_e, cx) => { this.follow(); cx.notify(); });
     this.name.on("change", () => { this.nameMirror = named(this.name.value()); });
@@ -69,6 +119,7 @@ export class EditDialog {
     this.dialogFields("name", (cx) => this.saveFolder(cx), cx);
   }
 
+  /** @param {Theme} t */
   view(t) {
     if (this.editing.archived) return this.archivedEditView(t);
     if (this.editing.space) return this.spaceEditView(t);
@@ -76,26 +127,43 @@ export class EditDialog {
   }
 
   // A dialog's restore setting, its own space's or folder's; `inherit` names what leaving it unset means.
+  /**
+   * @param {Choice<string | null>} choice
+   * @param {string} inherit
+   */
   restoreChoices(choice, inherit) {
+    /** @type {[string | null, string][]} */
     const modes = [["resume", MODE_NAME.resume], ["new", MODE_NAME.new]];
     return [choice("restore-own", "Restoring an agent's chat from the archive", [[null, inherit], ...modes], this.chosenMode, (mode) => { this.chosenMode = mode; })];
   }
 
   // A dialog's color: `color` is what is stored (a preset name, a "#rrggbb" or null), `shown` what null looks like now.
   //  The hex field and the sliders write each other; `syncing` keeps one from answering the other's write.
+  /**
+   * @param {string | null} color
+   * @param {import("gpui-kit").Color} shown
+   */
   colorState(color, shown) {
+    /** @type {string | null} */
     this.color = color;
+    /** @type {import("gpui-kit").Color} */
     this.colorShown = shown;
+    /** @type {boolean} */
+    this.syncing = false;
+    /** @type {TextState} */
     this.hex = InputState.new({ value: color ? fillOf(color) : "", placeholder: "#rrggbb" });
     const [hue, saturation, lightness] = hexHsl(color ? fillOf(color) : shown);
+    /** @type {import("gpui-base").SliderState} */
     this.hue = SliderState.new({ max: 360, value: hue });
+    /** @type {import("gpui-base").SliderState} */
     this.saturation = SliderState.new({ value: saturation });
+    /** @type {import("gpui-base").SliderState} */
     this.lightness = SliderState.new({ value: lightness });
     for (const slider of [this.hue, this.saturation, this.lightness]) {
       slider.on("change", (_value, cx) => {
         if (this.syncing) return;
 
-        this.color = hslHex(this.hue.value(), this.saturation.value(), this.lightness.value());
+        this.color = hslHex(Number(this.hue.value()), Number(this.saturation.value()), Number(this.lightness.value()));
         this.syncing = true;
         this.hex.set_value(this.color);
         this.syncing = false;
@@ -119,12 +187,14 @@ export class EditDialog {
     this.hex.on("submit", (_e, cx) => this.saveEditing(cx));
   }
 
+  /** @param {string} fill */
   slideTo(fill) {
     this.syncing = true;
     hexHsl(fill).forEach((value, at) => [this.hue, this.saturation, this.lightness][at].set_value(value));
     this.syncing = false;
   }
 
+  /** @param {string | null} color */
   pickColor(color) {
     this.color = color;
     this.syncing = true;
@@ -134,15 +204,27 @@ export class EditDialog {
   }
 
   // Presets (`none` first or last, with its look), the hex field and three sliders, each track drawn in what it would give.
+  /**
+   * @param {Theme} t
+   * @param {{ fill: import("gpui-kit").Color, label: string, mark: string | null }} none
+   * @param {boolean} noneFirst
+   */
   colorPart(t, none, noneFirst) {
     const presets = noneFirst ? [null, ...Object.keys(MARK)] : [...Object.keys(MARK), null];
+    /** @param {string | null} color */
     const swatch = (color) => div().id(`color-${color ?? "none"}`).size(22).flex_none().rounded(11).cursor_pointer()
       .bg(color ? MARK[color] : none.fill).border_2().border_color(color === this.color ? t.foreground : t.popover)
       .hover((el) => el.border_color(t.muted)).tooltip(color ? MARK[color] : none.label)
       .on_click((_e, cx) => { this.pickColor(color); cx.notify(); })
-      .when(Boolean(none.mark) && !color, (el) => el.flex().items_center().justify_center().child(svg(none.mark).size(12).text_color(t.muted)));
-    const [hue, saturation, lightness] = [this.hue, this.saturation, this.lightness].map((slider) => slider.value());
+      .when(Boolean(none.mark) && !color, (el) => el.flex().items_center().justify_center().child(svg(none.mark ?? "").size(12).text_color(t.muted)));
+    const [hue, saturation, lightness] = [this.hue, this.saturation, this.lightness].map((slider) => Number(slider.value()));
     const steps = [...Array(24).keys()].map((n) => n / 23);
+    /**
+     * @param {string} key
+     * @param {string} label
+     * @param {import("gpui-base").SliderState} state
+     * @param {(step: number) => import("gpui-kit").Color} paint
+     */
     const slider = (key, label, state, paint) => h_flex().gap(10).items_center()
       .child(div().w(74).flex_none().text_size(12).text_color(t.muted).child(label))
       .child(Slider.new(state).flex_1().child(SliderTrack.new(state).flex().items_center().h(20).w_full().child(
@@ -165,31 +247,56 @@ export class EditDialog {
 
   // The dialog editing a space: its name, and the folder it is pinned to, empty
   //  to pin it back where its first agent started; the folder field's hints and picker are the folder dialog's.
+  /**
+   * @param {string} id
+   * @param {string | null} machine
+   * @param {string} overlay
+   * @param {Context} cx
+   */
   editSpace(id, machine, overlay, cx) {
     const space = spaces().find((x) => x.id === id);
+    /** @type {Editing} */
     this.editing = { space: id, machine, overlay };
+    /** @type {Field[]} */
     this.fields = ["name", "path"];
+    /** @type {TextState} */
     this.name = InputState.new({ value: space?.name ?? "" });
 
     const pinned = space ? folders(machine).pins?.[localId(space)] ?? null : null;
+    /** @type {string} */
     this.live = space ? place({ ...space, machine }, panes()) : "";
+    /** @type {TextState} */
     this.path = InputState.new({ value: pinned ?? this.live, placeholder: "Empty: where its first agent started" });
     if (space && !pinned) this.fillSessionFolder(space, machine, cx);
 
+    /** @type {boolean} */
     this.mirror = false;
+    /** @type {boolean} */
     this.nameMirror = false;
+    /** @type {string | null} */
     this.chosenMode = space ? folders(machine).restores?.[localId(space)] ?? null : null;
-    this.colorState(space ? folders(machine).colors?.[localId(space)] ?? null : null, fillOf(shared("space.colors")?.[id] ?? "ansi6"));
+    this.colorState(space ? folders(machine).colors?.[localId(space)] ?? null : null, fillOf(/** @type {Record<string, string> | null} */ (shared("space.colors"))?.[id] ?? "ansi6"));
     this.dialogFields("path", (cx) => this.saveSpace(cx), cx);
   }
 
   // Both dialogs' text fields: hints answer the field being typed in, except the name; Enter saves.
+  /**
+   * @param {Field} focused
+   * @param {(cx: Context) => void} save
+   * @param {Context} cx
+   */
   dialogFields(focused, save, cx) {
+    /** @type {Field} */
     this.focused = focused;
+    /** @type {string[]} */
     this.hints = [];
+    /** @type {Field | null} */
     this.hintFor = null;
+    /** @type {number} */
     this.hintAt = 0;
+    /** @type {number} */
     this.hintSeq = 0;
+    /** @type {string | null} */
     this.problem = null;
 
     for (const field of this.fields) {
@@ -202,6 +309,11 @@ export class EditDialog {
     cx.timer.after(300, () => this[focused].focus());
   }
 
+  /**
+   * @param {import("herdr").SpaceInfo} space
+   * @param {string | null} machine
+   * @param {Context} cx
+   */
   fillSessionFolder(space, machine, cx) {
     const terminals = agents().filter((a) => a.space === space.id).map((a) => a.address);
     if (terminals.length === 0) return;
@@ -218,6 +330,7 @@ export class EditDialog {
 
   // A folder left as found pins nothing, so the space keeps following its terminals;
   //  a name left as shown renames nothing, so a space nobody named keeps following its folder.
+  /** @param {Context} cx */
   saveSpace(cx) {
     const { space: id, machine, overlay } = this.editing;
     const space = spaces().find((x) => x.id === id);
@@ -225,6 +338,7 @@ export class EditDialog {
 
     const name = this.name.value().trim(), folder = this.path.value().trim();
     const pinned = folders(machine).pins?.[localId(space)] ?? null;
+    /** @param {string | null} full */
     const save = (full) => {
       if (name && name !== space.name) run("space.rename", { id, name });
       if (full !== pinned) pin(space, full);
@@ -240,12 +354,13 @@ export class EditDialog {
 
     cx.spawn(async (cx) => {
       const full = await expand(machine, folder).catch(() => null);
-      if (await isFolder(machine, full)) return save(full.replace(/(.)\/+$/, "$1"));
+      if (full && await isFolder(machine, full)) return save(full.replace(/(.)\/+$/, "$1"));
       this.problem = `${folder} is not a folder${machine ? ` on ${machine}` : ""}.`;
       cx.notify();
     });
   }
 
+  /** @param {Theme} t */
   spaceEditView(t) {
     const { machine, overlay } = this.editing;
     const { button, field, choice } = dialogParts(t);
@@ -258,12 +373,13 @@ export class EditDialog {
       .when(this.hintFor === "path" && this.hints.length > 0, (el) => el.child(this.hintList("path", t)))
       .child(this.colorPart(t, { fill: t.input, label: "Automatic: by the space's id", mark: "mods/folders/auto.svg" }, false))
       .children(this.restoreChoices(choice, "As its folder"))
-      .when(Boolean(this.problem), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(this.problem)))
+      .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])
       .child(h_flex().pt(4).gap(8).justify_end()
         .child(button("space-cancel", "Cancel", false, () => closeOverlay(overlay)))
         .child(button("space-save", "Save", true, (_e, cx) => this.saveSpace(cx))));
   }
 
+  /** @param {Context} cx */
   saveEditing(cx) {
     if (this.editing.archived) return this.saveArchived();
     if (this.editing.space) return this.saveSpace(cx);
@@ -271,14 +387,24 @@ export class EditDialog {
   }
 
   // The dialog editing an archived space: its name, color and restore mode, which its restore gives the new space.
+  /**
+   * @param {string} id
+   * @param {string | null} machine
+   * @param {string} overlay
+   * @param {Context} cx
+   */
   editArchived(id, machine, overlay, cx) {
     const entry = (folders(machine).archive ?? []).find((x) => x.id === id);
+    /** @type {Editing} */
     this.editing = { archived: id, machine, overlay };
+    /** @type {Field[]} */
     this.fields = ["name"];
+    /** @type {TextState} */
     this.name = InputState.new({ value: entry?.label ?? "" });
 
+    /** @type {string | null} */
     this.chosenMode = entry?.restore ?? null;
-    this.colorState(entry?.color ?? null, theme().dim);
+    this.colorState(entry?.color ?? null, /** @type {Theme} */ (theme()).dim);
     this.dialogFields("name", () => this.saveArchived(), cx);
   }
 
@@ -298,6 +424,7 @@ export class EditDialog {
     closeOverlay(overlay);
   }
 
+  /** @param {Theme} t */
   archivedEditView(t) {
     const { overlay } = this.editing;
     const { button, field, choice } = dialogParts(t);
@@ -313,8 +440,11 @@ export class EditDialog {
   }
 
   // A start folder is one folder that is there: `space.new` starts no terminal anywhere else.
+  /** @param {Context} cx */
   saveFolder(cx) {
     const { id, machine, fresh, overlay } = this.editing;
+    if (!id) return closeOverlay(overlay);
+
     const name = this.name.value().trim(), path = this.path.value().trim() || null, match = this.match.value().trim() || null;
     const save = () => {
       // A folder deleted while its dialog was open isn't made again; a new one is made now.
@@ -346,9 +476,17 @@ export class EditDialog {
   // A field's text completed: the start folder from the folder's machine; the
   // rules' last part the same, or as a bare name from the folders the open
   // spaces there work in. A slower answer to an older value is dropped.
+  /**
+   * @param {Field} field
+   * @param {Context} cx
+   */
   suggest(field, cx) {
     const seq = ++this.hintSeq, { machine } = this.editing, value = this[field].value();
-    const part = (field === "match" ? value.split(",").at(-1) : value).trim();
+    const part = (field === "match" ? value.split(",").at(-1) ?? "" : value).trim();
+    /**
+     * @param {string[]} hints
+     * @param {Context} cx
+     */
     const show = (hints, cx) => { this.hints = hints; this.hintFor = field; this.hintAt = 0; cx.notify(); };
     if (!part) return show([], cx);
     if (!/[\\/~]/.test(part)) {
@@ -357,16 +495,26 @@ export class EditDialog {
       return show([...new Set(mine.map((s) => lastPart(place(s, ps) ?? "")))].filter((n) => n && n !== part && n.startsWith(part)).slice(0, 8), cx);
     }
     cx.spawn(async (cx) => {
-      const full = await expand(machine, part);
+      // A string in, a string out: `expand` passes a path not starting with "~" through.
+      const full = /** @type {string} */ (await expand(machine, part));
       const r = await exec("sh", ["-c", 'ls -d -- "$1"*/ 2>/dev/null | head -8', "sh", full], { on: machine }).catch(() => null);
       if (seq !== this.hintSeq) return;
-      const home = homes[key(machine)], tilde = (d) => part.startsWith("~") && home && d.startsWith(home) ? `~${d.slice(home.length)}` : d;
+      const home = homes[key(machine)];
+      /** @param {string} d */
+      const tilde = (d) => part.startsWith("~") && home && d.startsWith(home) ? `~${d.slice(home.length)}` : d;
       show((r?.stdout ?? "").split("\n").filter(Boolean).map((d) => tilde(d.replace(/\/+$/, ""))).filter((d) => d !== part), cx);
     });
   }
 
+  /**
+   * @param {string} hint
+   * @param {Context} cx
+   */
   takeHint(hint, cx) {
-    const field = this.hintFor, input = this[field];
+    const field = this.hintFor;
+    if (!field) return;
+
+    const input = this[field];
     const parts = field === "match" ? input.value().split(",") : [""];
     parts[parts.length - 1] = (parts.length > 1 ? " " : "") + hint;
     const next = parts.join(",");
@@ -378,6 +526,10 @@ export class EditDialog {
 
   // Up and down walk the hints and Tab takes one; with none shown, Tab goes to
   // the next field and Shift+Tab to the one before.
+  /**
+   * @param {import("gpui-kit").KeyEvent} e
+   * @param {Context} cx
+   */
   editKey(e, cx) {
     const shown = this.hintFor === this.focused ? this.hints : [];
     if (e.key === "escape" && shown.length) this.hints = [];
@@ -385,6 +537,7 @@ export class EditDialog {
     else if ((e.key === "down" || e.key === "up") && shown.length) this.hintAt = (this.hintAt + (e.key === "down" ? 1 : shown.length - 1)) % shown.length;
     else if (e.key === "tab" && !e.modifiers.shift && shown.length) this.takeHint(shown[this.hintAt], cx);
     else if (e.key === "tab") {
+      /** @type {Field[]} */
       const fields = [...this.fields, "hex"], next = fields[(fields.indexOf(this.focused) + (e.modifiers.shift ? fields.length - 1 : 1)) % fields.length];
       this.hints = [];
       this.focused = next;
@@ -395,6 +548,10 @@ export class EditDialog {
     cx.notify();
   }
 
+  /**
+   * @param {Field} field
+   * @param {Theme} t
+   */
   hintList(field, t) {
     return v_flex().id(`folder-hints-${field}`).mt(-10).p(4).gap(1).rounded(8).border_1().border_color(t.input).bg(t.background)
       .children(this.hints.map((h, i) => div().id(`folder-hint-${field}-${i}`).h(24).px(8).flex().items_center().rounded(5).cursor_pointer()
@@ -403,6 +560,7 @@ export class EditDialog {
   }
 
   // The system's folder picker, for this computer: home written as "~".
+  /** @param {Context} cx */
   choose(cx) {
     cx.spawn(async (cx) => {
       const picked = await pickFolder({ prompt: "Start new spaces in" });
@@ -414,6 +572,7 @@ export class EditDialog {
     });
   }
 
+  /** @param {Theme} t */
   editView(t) {
     const { machine, overlay } = this.editing;
     const { button, field, choice } = dialogParts(t);
@@ -429,7 +588,7 @@ export class EditDialog {
       .when(this.hintFor === "match" && this.hints.length > 0, (el) => el.child(this.hintList("match", t)))
       .child(this.colorPart(t, { fill: t.dim, label: "Grey", mark: null }, true))
       .children(this.restoreChoices(choice, "As in Settings"))
-      .when(Boolean(this.problem), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(this.problem)))
+      .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])
       .child(h_flex().pt(4).gap(8).justify_end()
         .child(button("folder-cancel", "Cancel", false, () => closeOverlay(overlay)))
         .child(button("folder-save", "Save", true, (_e, cx) => this.saveFolder(cx))));
@@ -437,11 +596,13 @@ export class EditDialog {
 }
 
 export class DeleteFolderDialog {
+  /** @param {{ id: string, machine: string | null, overlay: string }} state */
   constructor(state) {
     this.state = state;
   }
 
   // Asks before Delete folder, as the `folder_delete` setting says; Enter deletes, Escape keeps.
+  /** @param {Theme} t */
   view(t) {
     const { id, machine, overlay } = this.state, folder = folders(machine).list.find((x) => x.id === id);
     if (!folder) return div();
@@ -464,18 +625,29 @@ export class DeleteFolderDialog {
 }
 
 export class UpdateDialog {
+  /** @param {string} overlay */
   constructor(overlay) {
     this.update = { overlay };
+    this.installing = false;
+    /** @type {string | null} */
+    this.failure = null;
+    this.agent = false;
   }
 
   // The update toast's dialog: Update installs the release here; when that fails, or by choice,
   //  the prompt an agent updates the mods with, to copy into a new space.
+  /** @param {Theme} t */
   view(t) {
-    const { overlay } = this.update, found = shared(UPDATE);
+    const { overlay } = this.update, found = /** @type {{ latest: string, url: string } | null} */ (shared(UPDATE));
     if (!found) return div();
 
     const { button } = dialogParts(t), prompt = updatePrompt(found);
+    /** @param {Context} cx */
     const copy = (cx) => { cx.write_to_clipboard(prompt); };
+    /**
+     * @param {unknown} _e
+     * @param {Context} cx
+     */
     const update = (_e, cx) => {
       this.installing = true;
       this.failure = null;
