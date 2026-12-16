@@ -19,6 +19,8 @@ export const SETTINGS = [
     default: "resume", choices: [["resume", "Resume its chat"], ["new", "Start a new chat"]] },
   { key: "recovery_wait", section: "Agents", label: "Chat recovery wait", description: "How long a recovered terminal busy with something else is waited for before its chat is dropped.",
     default: 60, unit: "s", min: 1, choices: [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]] },
+  { key: "space_status", section: "Spaces", label: "Agent state on spaces", description: "How a space shows that its agent works, waits for you or is done.",
+    default: "bar", choices: [["bar", "Bar on the left"], ["mark", "Mark on the right"], ["hide", "Hide"]] },
   { key: "folder_delete", section: "Spaces", label: "Deleting a folder", description: "Whether Delete folder asks first. Either way its spaces go where the other folders' rules put them.",
     default: "ask", choices: [["ask", "Ask first"], ["now", "Delete at once"]] },
   { key: "git_refresh", section: "Spaces", label: "Git refresh", description: "How often the spaces' git status is read again when nothing in the folder changed.",

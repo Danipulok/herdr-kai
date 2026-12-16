@@ -1,7 +1,7 @@
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
-// switch, right-click for its menu, drag to reorder.
+// its first terminal is in now, only where unusual: branch, ahead/behind; its agent's state as the `space_status`
+// setting says. Click to switch, right-click for its menu, drag to reorder.
 //
 // Folders (grown from Herdr's own spaces mod, see the README's source table): spaces dragged onto a folder's
 // header go in it, dropped on a space they join its folder, dropped below the
@@ -21,6 +21,7 @@ import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor } from "./colors.js";
 import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
+import { setting } from "./handoff.js";
 import { UPDATE, announceInstalled, checkUpdate, startChecking } from "./update.js";
 
 const URGENT = ["blocked", "done", "working"];
@@ -80,6 +81,13 @@ export function glyph(status) {
 
 export function tone(t, status) {
   return t[status] ?? t.unknown;
+}
+
+// A spinner while an agent works, a dot when it waits for you or is done, nothing otherwise.
+function statusMark(t, status) {
+  if (status === "working") return svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
+  if (URGENT.includes(status)) return div().flex_none().text_color(tone(t, status)).child(glyph(status));
+  return null;
 }
 
 export class Sidebar {
@@ -446,9 +454,8 @@ export class Sidebar {
     return head
       .child(tile)
       .child(div().flex_1().min_w(0).truncate().font_medium().child(f.name))
-      // Folded, it still says when something in it is running or needs you.
-      .when(f.folded && status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
-      .when(f.folded && Boolean(status) && status !== "working", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
+      // Folded, it still says when something in it is running or needs you, unless spaces show no state.
+      .when(f.folded && Boolean(status) && setting("space_status") !== "hide", (el) => el.child(statusMark(t, status)))
       .child(div().id(`folder-add-${f.id}`).flex_none().px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(machine, f.id); }).child("+"))
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(String(inside.length)))
@@ -641,6 +648,8 @@ export class Sidebar {
         cx.notify();
       })
       .on_mouse_down("right", (_e, cx) => { this.hovered = null; cx.notify(); this.menu(w, folder); })
+      // Its agent's state, in the state's color: working, waiting for you, or done.
+      .when(setting("space_status") === "bar" && URGENT.includes(w.status), el => el.child(div().absolute().left(2).top(8).bottom(8).w(3).rounded(2).bg(tone(t, w.status))))
       // The same tree lines as sub-agents: from the checkout's avatar center, turning into the branch icon.
       .when(tree === "├─", el => el.child(div().absolute().left(line).top(0).bottom(0).w(1.5).bg(t.input)))
       .when(Boolean(tree), el => el.child(div().absolute().left(line).top(-4).h(19).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input)))
@@ -662,6 +671,7 @@ export class Sidebar {
             .text_size(11).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
             .role("button").accessibility_label("Expand worktrees")
             .on_mouse_down("left", stop).on_click(toggle).child(String(kids))))
+          .when(this.hovered !== w.id && setting("space_status") === "mark" && URGENT.includes(w.status), el => el.child(statusMark(t, w.status)))
           .when(this.hovered === w.id, el => el.child(this.tool(`space-archive-${w.id}`, "Archive space", "mods/workspace-chrome/archive.svg", t, (cx) => this.archive(w, folder, cx)))),
       );
   }
@@ -747,7 +757,7 @@ export class Sidebar {
       .hover((s) => s.bg(t.hover))
       .on_click(() => select(w))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().text_color(tone(t, w.status)).child(glyph(w.status)));
+      .children(setting("space_status") === "hide" ? [] : [div().text_color(tone(t, w.status)).child(glyph(w.status))]);
   }
 
   view(t) {

@@ -81,6 +81,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - Right-click a space: color swatches with an automatic one (picked from the space's id, so it never changes on its own), Edit space… (name, its folder, empty for where its first agent started, its color with the same editor as Edit folder, and how its agent chat restores), Git pull, New worktree, Open worktree, Remove worktree (linked ones), Archive, Close.
 - A space made from the front one (keys, palette) lands right under it in the same folder; one made from a folder's `+` joins that folder. Closing the front space selects the one above it.
 - Spaces of another machine get their own header, or sit inside the first folder whose rules match. The header folds on a click, carries New folder here and New space here while the machine is connected, and shows its state (`asleep`) while it is not.
+- A thin bar at the left of a space shows its agent's state in the state's color: working, waiting for you, or done. Agent state on spaces in [Settings](#settings) can show it as a spinner or dot at the right end instead, or hide it.
 - Narrower than 160px, the list draws a compact rail of avatars.
 
 </details>
@@ -163,6 +164,7 @@ The gear at the top of the Spaces list opens Settings. It has two tabs: Settings
 | Finished agent wait | `finish_wait` | seconds, 0 or more | 3 |
 | Restored agent tab | `restore_chat` | `resume`, `new` | `resume` |
 | Chat recovery wait | `recovery_wait` | seconds, 1 or more | 60 |
+| Agent state on spaces | `space_status` | `bar`, `mark`, `hide` | `bar` |
 | Deleting a folder | `folder_delete` | `ask`, `now` | `ask` |
 | Git refresh | `git_refresh` | seconds, 5 or more | 60 |
 | Update check | `update_check` | hours, 0 for off | 6 |
