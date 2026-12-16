@@ -7,11 +7,12 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { closeOverlay, exec, home, knownAgents, readTextFile, run, window, writeTextFile } from "herdr";
+import { closeOverlay, home, knownAgents, readTextFile, run, window } from "herdr";
 import { CUSTOM, STOCK, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
 import { object, valid } from "./agent-shape.js";
 import { dialogParts } from "./dialogs.js";
 import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes } from "./handoff.js";
+import { parsed, writeJson } from "./migrations.js";
 
 // The three commands, in the order the dialog shows them.
 const COMMANDS = [
@@ -70,24 +71,6 @@ function words(text) {
 
 const same = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 
-// The JSON object in `text`, or `{}` for a missing or broken file.
-function parsed(text) {
-  try {
-    const value = JSON.parse(text ?? "{}");
-    return object(value) ? value : {};
-  } catch {
-    return {};
-  }
-}
-
-// Writes `change(values)` of the JSON object in `path` back to it, unless the file changed since `before` was read;
-//  the folder is made first. Returns whether it was written.
-async function writeJson(path, before, change) {
-  const text = `${JSON.stringify(change(parsed(before)), null, 2)}\n`;
-  const made = await exec("mkdir", ["-p", path.slice(0, path.lastIndexOf("/"))]).catch(() => null);
-  return made?.code === 0 && await writeTextFile(path, text, before).then(() => true, () => false);
-}
-
 const unitName = { s: "seconds", h: "hours" };
 
 const AGENT_COMMANDS = "Agent commands";
@@ -135,7 +118,8 @@ export class SettingsDialog {
       const [stockText, customText] = await Promise.all([readTextFile(STOCK).catch(() => null), readTextFile(CUSTOM).catch(() => null)]);
       this.stock = parsed(stockText);
       this.customText = customText;
-      this.custom = parsed(customText);
+      const { version: _, ...custom } = parsed(customText);
+      this.custom = custom;
       cx.notify();
     });
   }
@@ -151,8 +135,8 @@ export class SettingsDialog {
     delete this.settingProblems[spec.key];
     cx.spawn(async (cx) => {
       const before = await readTextFile(SETTINGS_FILE).catch(() => null);
-      const written = await writeJson(SETTINGS_FILE, before, (values) => ({ ...values, [spec.key]: value }));
-      if (!written) this.settingProblems[spec.key] = `${shown(SETTINGS_FILE)} could not be written; try again.`;
+      const written = await writeJson("settings", before, (values) => ({ ...values, [spec.key]: value }));
+      if (!written) this.settingProblems[spec.key] = `${shown(SETTINGS_FILE)} could not be written: if it was edited by hand, check it is valid JSON, then try again.`;
       await readSettings();
       this.numbers[spec.key]?.set_value(String(setting(spec.key)));
       cx.notify();
@@ -207,8 +191,8 @@ export class SettingsDialog {
 
   // Writes `change(custom)` to the user's file, unless it changed on disk since the dialog read it.
   async save(change, cx) {
-    if (!await writeJson(CUSTOM, this.customText, change)) {
-      this.problem = `${shown(CUSTOM)} could not be written, or changed since this dialog opened; close it and open it again.`;
+    if (!await writeJson("agents", this.customText, change)) {
+      this.problem = `${shown(CUSTOM)} could not be written: it is not valid JSON, or it changed since this dialog opened; fix it or open the dialog again.`;
       cx.notify();
       return;
     }
@@ -267,10 +251,10 @@ export class SettingsDialog {
     }, cx));
   }
 
-  // Opens the user's file in a new tab with `$VISUAL` or `$EDITOR`, made with `{}` first when missing.
+  // Opens the user's file in a new tab with `$VISUAL` or `$EDITOR`, made with only its `version` first when missing.
   openFile(cx) {
     cx.spawn(async () => {
-      if (this.customText === null) await exec("sh", ["-c", 'mkdir -p "${1%/*}" && [ -e "$1" ] || printf "{}\\n" > "$1"', "sh", CUSTOM]).catch(() => null);
+      if (this.customText === null) await writeJson("agents", null, (values) => values).catch(() => null);
       run("tab.new", { name: "agents.json", argv: ["sh", "-c", 'exec "${VISUAL:-${EDITOR:-vi}}" "$1"', "sh", CUSTOM], focus: true });
       closeOverlay(this.overlay);
     });

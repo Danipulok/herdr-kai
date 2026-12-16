@@ -14,15 +14,16 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, openOverlay, hc, terminals, watchFolder, home, nextCommand } from "herdr";
-import { JOB, agents, all, folders, key, layout, localId, machines, panes, pin, readFolders, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
+import { JOB, agents, all, folders, key, layout, localId, machines, newer, panes, pin, readFolders, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
 import { archive, forget } from "./archive.js";
 import { keepChats } from "./recovery.js";
 import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor } from "./colors.js";
 import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
-import { setting } from "./handoff.js";
-import { UPDATE, announceInstalled, checkUpdate, startChecking } from "./update.js";
+import { readSettings, setting } from "./handoff.js";
+import { upgradeFiles } from "./migrations.js";
+import { UPDATE, announceInstalled, checkUpdate } from "./update.js";
 
 const URGENT = ["blocked", "done", "working"];
 // A space's name and its git tail never shrink below this, so a short one ("api")
@@ -120,7 +121,12 @@ export class Sidebar {
     // Another screen may have changed them: read every machine's file again now and then.
     this.loadFolders(cx);
     announceInstalled();
-    cx.spawn(async () => checkUpdate());
+    // The first check waits for `update_check` as the settings migration leaves it.
+    cx.spawn(async () => {
+      await upgradeFiles();
+      await readSettings();
+      await checkUpdate();
+    });
     cx.timer.every(60 * 60 * 1000, (cx) => cx.spawn(async () => checkUpdate()));
     cx.timer.every(15000, cx => this.loadFolders(cx));
     this.watchFolders(cx);
@@ -139,7 +145,7 @@ export class Sidebar {
         if (c === "new") newSpaceIn(front?.machine ?? null, folder);
         if (c === "job") this.job(cx);
         if (c === "update" && shared(UPDATE)) openOverlay({ mod: "folders", kind: "dialog", width: 540, props: { update: true } });
-        if (c === "check-updates") { startChecking(); cx.spawn(async () => checkUpdate()); }
+        if (c === "check-updates") cx.spawn(async () => checkUpdate({ now: true }));
         cx.notify();
       }
     });
@@ -269,7 +275,7 @@ export class Sidebar {
     cx.spawn(async (cx) => {
       for (const m of names) {
         const read = await readFolders(m).catch(() => null), now = all()[key(m)];
-        if (read && (!now || read.at > now.at)) setShared("space-folders", { ...all(), [key(m)]: read });
+        if (read && newer(read, now)) setShared("space-folders", { ...all(), [key(m)]: read });
       }
       cx.notify();
     });

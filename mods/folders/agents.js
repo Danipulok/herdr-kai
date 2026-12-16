@@ -54,7 +54,7 @@ export function mergeAgent(agent, over) {
 export async function agentTable() {
   if (table && Date.now() - readAt < KEPT_FOR) return table;
 
-  const [stock, custom] = await Promise.all([read(STOCK, { required: true }), read(CUSTOM)]);
+  const [stock, { version: _, ...custom }] = await Promise.all([read(STOCK, { required: true }), read(CUSTOM)]);
   const merged = { ...stock };
   for (const [id, agent] of Object.entries(custom)) {
     if (agent === null) delete merged[id];

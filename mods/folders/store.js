@@ -3,6 +3,7 @@
 
 import * as herdr from "herdr";
 import { exec, run } from "herdr";
+import { migrate, versionOf } from "./migrations.js";
 
 // Each host read copies its value out of Herdr, and a render read the folders 61 times, spaces and
 //  panes once per section and the colors once per row: on a loaded machine that took a render past
@@ -45,12 +46,19 @@ export const all = () => shared("space-folders") ?? {};
 export const folders = (machine) => all()[key(machine)] ?? { list: [], of: {}, archive: [], colors: {} };
 export const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
 
+// Whether `read` from the file replaces the shared copy `now`: it was saved later, or upgraded further, as when the
+//  copy is one an older release of the mods left in shared state.
+export const newer = (read, now) => !now || (read.at ?? 0) > (now.at ?? 0) || versionOf(read) > versionOf(now);
+
+// A machine's file, upgraded when an older version of the mods wrote it (see `migrations.js`); the next save stores it.
 export async function readFolders(machine) {
   const r = await exec("sh", ["-c", `cat ${FILE} 2>/dev/null`], { on: machine });
-  try {
-    const d = JSON.parse(r.stdout);
-    return { ...d, list: d.list ?? [], of: d.of ?? {}, archive: d.archive ?? [], at: d.at ?? 0 };
-  } catch { return null; }
+  let d = null;
+  try { d = JSON.parse(r.stdout); } catch { return null; }
+  if (!d || typeof d !== "object" || Array.isArray(d)) return null;
+
+  const upgraded = await migrate("folders", d, machine);
+  return { ...upgraded, version: versionOf(upgraded), list: upgraded.list ?? [], of: upgraded.of ?? {}, archive: upgraded.archive ?? [], at: upgraded.at ?? 0 };
 }
 
 // A machine's home, asked once, for a start folder written with "~".
@@ -85,7 +93,7 @@ export function sidebarJob(job) {
 const STUCK = 45000;
 const saving = {};
 export function saveFolders(machine, change) {
-  const next = (data) => ({ ...change(data), at: Date.now() });
+  const next = (data) => ({ ...change(data), version: versionOf(data), at: Date.now() });
   const base = folders(machine), shown = next(base);
   setShared("space-folders", { ...all(), [key(machine)]: shown });
 
@@ -96,10 +104,10 @@ export function saveFolders(machine, change) {
 
   if (queue.pending === 0) queue.moved = Date.now();
   queue.pending++;
-  queue.tail = queue.tail.then(async () => {
+  return queue.tail = queue.tail.then(async () => {
     queue.moved = Date.now();
     const read = await readFolders(machine).catch(() => null);
-    const data = read && read.at > (base.at ?? 0) ? next(read) : shown;
+    const data = read && newer(read, base) ? next(read) : shown;
     if (data !== shown) setShared("space-folders", { ...all(), [key(machine)]: data });
 
     queue.moved = Date.now();

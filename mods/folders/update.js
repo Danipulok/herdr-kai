@@ -11,7 +11,7 @@ const LATEST = "https://api.github.com/repos/Danipulok/herdr-mods/releases/lates
 const HOUR = 60 * 60 * 1000;
 const NOTIFY_MS = 24 * 60 * 60 * 1000;
 // Shared, not `localStorage`, which Herdr keeps per mod copy: the dialog stops and installs, the sidebar checks.
-const STATE = "folders.update.state";
+export const STATE = "folders.update.state";
 
 const parts = (version) => version.split(".").map(Number);
 
@@ -25,13 +25,13 @@ const memo = () => /** @type {Record<string, any>} */ (shared(STATE) ?? {});
 const remember = (patch) => setShared(STATE, { ...memo(), ...patch });
 const since = (key) => Date.now() - (memo()[key] ?? 0);
 
-// `herdr-app do folders.check-updates`: a check right now, whose release toasts again, and on again where an older
-//  release's "Stop checking" button left `off`.
-export const startChecking = () => remember({ off: false, checked: 0, notified: 0 });
-
-export async function checkUpdate() {
+// A check as often as `update_check` says, or with `now`, as `herdr-app do folders.check-updates` asks, one right away
+//  whatever it says, whose release toasts again.
+export async function checkUpdate({ now = false } = {}) {
   const every = setting("update_check");
-  if (checking() || every === 0 || memo().off || since("checked") < every * HOUR) return;
+  if (checking()) return;
+  if (now) remember({ notified: 0 });
+  else if (every === 0 || since("checked") < every * HOUR) return;
 
   remember({ checked: Date.now() });
   // Herdr's `fetch` sends no `User-Agent`, which GitHub answers with 403.

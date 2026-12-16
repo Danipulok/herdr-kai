@@ -7,11 +7,10 @@ import { setting } from "./handoff.js";
 
 // Archived spaces stay in their folder's file: { id, name, label, folder, at, restore, color, pin, tabs:
 //  [{ name, cwd, live, agent, session }] }. A chat is resumed in the folder it started in (`cwd`): Claude looks a
-//  session up by that folder only. A new chat starts where the tab was (`live`). An entry archived before OpenCode was
-//  resumed has no `agent`, and its sessions are all Claude's. How each agent starts or resumes is its entry in
-//  `agents.json`; the first tab of an agent with no session in a folder comes back as the folder's latest chat of that
-//  agent, unless another tab of that agent resumes a chat there, and any other such tab as a new chat, so two tabs
-//  of one restore never open one chat. A live terminal of that agent in the folder is not looked at.
+//  session up by that folder only. A new chat starts where the tab was (`live`). How each agent starts or resumes is
+//  its entry in `agents.json`; the first tab of an agent with no session in a folder comes back as the folder's latest
+//  chat of that agent, unless another tab of that agent resumes a chat there, and any other such tab as a new chat, so
+//  two tabs of one restore never open one chat. A live terminal of that agent in the folder is not looked at.
 
 // How a restore starts a tab that had an agent, the most specific setting first: the one of the archived
 //  space (`restore` of its entry, copied from `restores` when it was archived), of its folder, then the `restore_chat`
@@ -26,7 +25,7 @@ export const RESTORE_LABEL = { resume: "Restore, resume the chat", new: "Restore
 // anew (`mode` "new"). A folder that's gone (a removed worktree) stops it, and the entry stays.
 export async function restore(machine, entry, mode) {
   const agents = await agentTable();
-  const agentOf = (c) => c.agent ?? (c.session ? "claude" : null);
+  const agentOf = (c) => c.agent ?? null;
 
   const key = (c) => JSON.stringify([agentOf(c), c.cwd]);
   const taken = new Set(entry.tabs.filter((c) => c.session).map(key));

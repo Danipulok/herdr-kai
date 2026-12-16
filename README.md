@@ -128,7 +128,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - When a newer one is out, a toast at the bottom right says so, at most once a day. Click it for the update dialog.
 - Update downloads that release into a cache directory (its path is under [Configuration](#configuration)) and runs its `just deploy`; it needs `curl` and `tar` besides the [requirements](#requirements). A toast says when the new version is running.
 - If that fails, or with Use an agent, the dialog shows a prompt to give an agent in a new space, with Copy and open a new space.
-- `herdr-app do folders.check-updates` checks at once, unless Update check is off.
+- `herdr-app do folders.check-updates` checks at once, even when Update check is off.
 
 </details>
 
@@ -271,6 +271,8 @@ How often, or 0 for never, is Update check in [Settings](#settings). See Updates
 | `~/.config/herdr-mods/settings.json` | Your settings. See [Settings](#settings). |
 | `~/.config/herdr-mods/agents.json` | Your own agents and aliases, merged over the stock ones. See [Agent commands](#agent-commands). |
 | `~/.codex/sessions/` and `~/.codex/thread-writer-locks/` (or `$CODEX_HOME`) | Codex's own chat files and the locks of its open chats, read at the same moments |
+
+The folders file, `settings.json` and your `agents.json` carry a `version`. When an update changes what one of them holds, the mods upgrade the file once and raise its `version`, so leave that number as it is. A file without one is taken as the oldest shape. Upgrading from 1.5.0 moves the restore choice for every folder out of the folders file into Restored agent tab in [Settings](#settings), and Stop checking into Update check set to Off. A remote machine's folders file keeps its choice until that machine's own mods move it into its own settings.
 <!-- --8<-- [end:configuration] -->
 
 <!-- --8<-- [start:install] -->
