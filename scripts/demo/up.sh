@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the screenshot sandbox in `$HERDR_DEMO`: a second Herdr with its own home and core on Xvfb, this repository's mods
-#  deployed over herdr-t3's, two folders, four spaces in made-up git repositories and two archived spaces.
+#  deployed over herdr-t3's, two folders, four spaces in made-up git repositories (one on a branch ahead, one behind), two
+#  of them with an agent, and two archived spaces.
 #  Usage: up.sh <herdr-t3 checkout>. Linux only, since the sandbox draws on Xvfb.
 set -euo pipefail
 demo="${HERDR_DEMO:?run it through just demo-up, which sets HERDR_DEMO}"
@@ -24,6 +25,16 @@ for repository in acme-api acme-web blog dotfiles; do
     git -C "$code/$repository" -c user.name=demo -c user.email=demo@example.com commit -q --allow-empty -m init
     git -C "$code/$repository" push -q origin main
 done
+# acme-web works on a branch with two commits to push, and blog is one commit behind its remote, so the spaces show their git.
+commit() { git -C "$1" -c user.name=demo -c user.email=demo@example.com commit -q --allow-empty -m "$2"; }
+git -C "$code/acme-web" switch -q -c login-page
+commit "$code/acme-web" "add the login form"
+commit "$code/acme-web" "check the password field"
+git -C "$code/acme-web" push -q origin HEAD~2:refs/heads/login-page
+git -C "$code/acme-web" branch -q -u origin/login-page
+commit "$code/blog" "draft a post"
+git -C "$code/blog" push -q origin main
+git -C "$code/blog" reset -q --hard HEAD~1
 
 now=$(date +%s%3N)
 jq -n --arg code "$code" --argjson now "$now" '{
@@ -81,5 +92,13 @@ folders="$demo/home/.config/herdr-space-folders.json"
 spaces=$(sandbox herdr-app ls | jq -c '[.spaces[] | select(.name | IN("acme-api", "acme-web", "blog", "dotfiles"))
     | {key: .id, value: (if .name | startswith("acme-") then "f1" else "f2" end)}] | from_entries')
 jq --argjson of "$spaces" --argjson at "$(date +%s%3N)" '.of = $of | .at = $at' "$folders" > "$folders.tmp" && mv "$folders.tmp" "$folders"
+
+# Three agents through OSC 7501, Herdr's status protocol: working in acme-api, waiting for you in acme-web, done in blog.
+#  https://github.com/herdrdev/herdr-core/blob/b63ecbd1e6b6a7d63fb7bcf40f268930417723ba/README.md?plain=1#L101
+for pair in acme-api:working acme-web:blocked blog:done; do
+    terminal=$(sandbox hc ls | jq -r --arg folder "$code/${pair%%:*}" '.terminals[] | select(.cwd == $folder) | .address')
+    timeout 30 bash -c 'until "$1" hc read "$2" | grep -q "\\$"; do sleep 1; done' sh "$here/env.sh" "$terminal"
+    sandbox hc send "$terminal" "clear; printf '\\033]7501;state=${pair#*:}\\033\\\\'; sleep 1000000" > /dev/null
+done
 
 echo "sandbox up on display $(cat "$demo/display"); the folders mod rereads its file within 20 s"
