@@ -21,7 +21,7 @@ import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor } from "./colors.js";
 import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
-import { readSettings, setting } from "./handoff.js";
+import { SETTINGS, readSettings, setting } from "./handoff.js";
 import { upgradeFiles } from "./migrations.js";
 import { UPDATE, announceInstalled, checkUpdate } from "./update.js";
 
@@ -121,6 +121,15 @@ export class Sidebar {
     // Another screen may have changed them: read every machine's file again now and then.
     this.loadFolders(cx);
     announceInstalled();
+
+    // A setting changed in the file or the dialog redraws the list within a few seconds, not at its next change.
+    this.settingsShown = "";
+    cx.timer.every(3000, (cx) => {
+      const values = JSON.stringify(SETTINGS.map((spec) => setting(spec.key)));
+      if (values === this.settingsShown) return;
+      this.settingsShown = values;
+      cx.notify();
+    });
     // The first check waits for `update_check` as the settings migration leaves it.
     cx.spawn(async () => {
       await upgradeFiles();
