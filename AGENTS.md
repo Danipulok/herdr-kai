@@ -1,0 +1,24 @@
+# Engineering rules
+
+Rules for changing the code in this repository. How the mods look and behave is in [DESIGN.md](DESIGN.md).
+
+## Code
+
+- **Every module is fully typed.** `just typecheck` runs `tsc` with `strict`, `noImplicitAny` and `strictNullChecks` over every mod; a parameter, a field or a returned object whose type is not inferred carries a JSDoc type. A `@ts-ignore` or an `any` needs a comment saying which upstream declaration forces it, except an `any` on a value parsed from JSON or read from Herdr's shared state, which no declaration types.
+- **The mods stand alone.** They read only Herdr (`hc`, its API) and each agent's own files and CLI (`~/.claude/sessions/<pid>.json`, `opencode session list`), never anything of one machine's setup: no shell config, no other tool's records. Anyone installing the mods has none of those.
+- **`handoff.js` is one file in three places.** `mods/folders`, `mods/agent-list` and `mods/toast-filter` each carry an identical copy, since a mod loads only its own directory; `just lint` compares them.
+
+## Stored data
+
+- **Stored data changes only through a migration.** Every file the mods write (the folders file, `~/.config/herdr-mods/settings.json`, the user's `agents.json`) carries a `version`, 1 when missing. A change to what is stored (a renamed key, a changed value, a moved setting) adds a step to `MIGRATIONS` in `mods/folders/migrations.js`: the folders file is upgraded as it is read and stored by the next save, the other two on the sidebar's start, and a write stamps the version its data was upgraded to, so a step that failed runs again on the next read. A step runs again until its file is stored, so it must give the same result twice. Code never reads an old shape as a fallback.
+- **A space's folder is permanent from its first agent run.** No later `cd`, compact, `/clear` or resume moves it; `pinAgentSpaces` in `mods/folders/sidebar.js` pins it.
+
+## Releases
+
+- **Breaking changes only in a major release.** A change that drops a setting, a key binding, a file key or a behaviour people rely on, or that a migration cannot carry over, is a `feat!:` or `fix!:` commit with a `BREAKING CHANGE:` footer, so release-please makes a major version. Everything else stays compatible.
+- **Docs and screenshots ship with the change.** A commit that changes a setting, a menu or how something looks updates `README.md`, `RECIPE.md` and the screenshots in `docs/features/` in the same commit.
+
+## Checks
+
+- `just lint` before every commit (the `pre-commit` hook runs it): every mod loads in a hidden Herdr window, the `handoff.js` copies match, the type check passes, and the stock agent table is valid.
+- `just demo-up` starts a sandboxed Herdr with demo data for click-throughs and screenshots; `just demo-down` stops it. The sandbox runs on Linux only: it drives an Xvfb display through XTEST.
