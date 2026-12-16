@@ -783,7 +783,6 @@ export class Sidebar {
       .child(h_flex().id("spaces-heading").h(32).flex_none().pl(16).pr(10).items_center().justify_between().text_size(12).font_medium().text_color(t.dim)
         .when(!collapsed, el => el.child(div().text_color(t.muted).child("Spaces")))
         .child(h_flex().gap(2)
-          .when(!collapsed, el => el.child(button("settings-open", "Settings", "settings", () => openOverlay({ mod: "folders", kind: "dialog", width: 600, height: 0.8, props: { settings: true } }))))
           .when(!collapsed, el => el.child(button("folder-new", "New folder", "folder-plus", () => this.newFolder(null))))
           .child(button("space-new", "New space", "plus", () => newSpaceIn(null, null)))))
       .child(v_flex().id("space-list").flex_1().min_h(0).overflow_y_scroll()

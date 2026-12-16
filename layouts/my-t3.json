@@ -60,7 +60,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "t3-chrome",
+            "mod": "folders",
             "props": {
               "footer": true
             }

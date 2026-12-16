@@ -49,7 +49,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <img src="docs/features/folder-menu.png" width="350" alt="The right-click menu of a folder: color swatches, New space here, Edit folder, Delete folder">
 <img src="docs/features/folder-edit.png" width="350" alt="The Edit folder dialog with a name, a start folder and the rules it collects spaces by">
 
-- New folder from the `folder-plus` button at the top of the list; the gear beside it opens [Settings](#settings).
+- New folder from the `folder-plus` button at the top of the list.
 - A folder head shows a colored tile, the name, a `+` for a new space in it, the count of its spaces and a fold arrow. Click the head to fold it.
 - Folded, the head still shows the most urgent agent state of its spaces (a spinner or a dot).
 - Drag a head to reorder folders.
@@ -156,7 +156,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <img src="docs/features/settings.png" width="400" alt="The Settings tab: every setting with its presets, and a field to type any number">
 <img src="docs/features/settings-agents.png" width="400" alt="The Agents tab: every agent with its commands, an alias of claude on top">
 
-The gear at the top of the Spaces list opens Settings. It has two tabs: Settings for the options below, grouped into Agents, Spaces and Updates, Agents for the agents and their commands (see [Agent commands](#agent-commands)). A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved on Enter; a number under its minimum is refused with a note under the field. Everything is saved to `~/.config/herdr-mods/settings.json` and the mods read it again within 3 seconds, so you can also edit the file by hand.
+Settings at the bottom of the sidebar is the one way into settings. Its list at the left has the mods' sections (Agents, Spaces and Updates for the options below, Agent commands for the agents and their commands, see [Agent commands](#agent-commands)), then Herdr's own sections (Look, Machines, Alerts, Updates, Privacy, and Keyboard on macOS), which open Herdr's settings window at that section. A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved on Enter; a number under its minimum is refused with a note under the field. Everything is saved to `~/.config/herdr-mods/settings.json` and the mods read it again within 3 seconds, so you can also edit the file by hand.
 
 | Setting | Key in the file | Takes | Default |
 | --- | --- | --- | --- |

@@ -1,4 +1,4 @@
-// The folders mod's view: the spaces sidebar, or one of its overlays (a menu or a dialog).
+// The folders mod's view: the spaces sidebar, the sidebar's footer, or one of its overlays (a menu or a dialog).
 
 import { View } from "gpui-kit";
 import { props, theme } from "herdr";
@@ -8,13 +8,15 @@ import { SettingsDialog } from "./settings-dialog.js";
 import { DeleteFolderDialog, EditDialog, UpdateDialog } from "./dialogs.js";
 import { archiveMenuView, archivedMenuView, folderMenuView, spaceMenuView } from "./menus.js";
 import { Sidebar } from "./sidebar.js";
+import { footerView } from "./footer.js";
 
 const menu = (view, state) => ({ view: (t) => view(t, state) });
 
 export default class Spaces extends View {
   init(_props, cx) {
     // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
-    const { update, settings, deleteFolder, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
+    const { footer, update, settings, deleteFolder, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
+    if (footer) { this.screen = { view: footerView }; return; }
     if (settings) { this.screen = new SettingsDialog(overlay, cx); return; }
     if (deleteFolder) { this.screen = new DeleteFolderDialog({ id: deleteFolder, machine, overlay }); return; }
     if (update) { this.screen = new UpdateDialog(overlay); return; }
@@ -27,6 +29,6 @@ export default class Spaces extends View {
   }
 
   render() {
-    return readingOnce(() => recordFailures("folders", () => this.screen.view(theme())));
+    return readingOnce(() => recordFailures("folders", () => this.screen.view(/** @type {import("./types.js").Theme} */ (theme()))));
   }
 }
