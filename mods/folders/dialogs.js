@@ -597,7 +597,7 @@ export class EditDialog {
         "Spaces working in these folders join this one. Comma-separated: a folder name like web, or a path like ~/code/client-*."))
       .when(this.hintFor === "match" && this.hints.length > 0, (el) => el.child(this.hintList("match", t)))
       .child(this.colorPart(t, { fill: t.dim, label: "Grey", mark: null }, true))
-      .children(this.restoreChoices(choice, "As in Settings"))
+      .children(this.restoreChoices(choice, "As in Mod settings"))
       .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])
       .child(h_flex().pt(4).gap(8).justify_end()
         .child(button("folder-cancel", "Cancel", false, () => closeOverlay(overlay)))

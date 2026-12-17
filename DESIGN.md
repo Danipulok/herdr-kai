@@ -4,7 +4,7 @@ How the mods look and behave for the person using them. Every change to a mod, a
 
 ## Settings
 
-- **One way into settings.** The Settings row at the bottom of the sidebar opens the mods' Settings dialog. Every setting of the mods is in it, and its Herdr items open Herdr's own window at that section. No second button, menu item or shortcut leads to settings.
+- **One way into each settings window.** The sidebar's footer is one row of two buttons: Settings opens Herdr's own settings window, and Mod settings opens the mods' dialog, which holds every setting of the mods and nothing of Herdr's. No other button, menu item or shortcut leads to either.
 - **Everything worth changing can be changed.** A number, a delay, a choice of what to show or what a click does: if a person could reasonably want it different, it is a setting.
 - **A bad option is not added.** An option nobody would change, one that only exists because a decision was not made, or one that makes the mods worse whichever way it is set, stays out. A new option says in its description what it changes, in one plain sentence.
 - **A field takes your own value when the setting can.** A number setting shows its presets and a field where any value can be typed; a choice setting shows its choices only. A value the setting cannot take is refused with a note under the field, and nothing is saved.

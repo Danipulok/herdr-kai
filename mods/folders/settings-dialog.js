@@ -1,13 +1,12 @@
-// The Settings dialog, the one way into settings: a list of sections at the left. Each section of `SETTINGS` shows its
+// The mods' Settings dialog: a list of sections at the left. Each section of `SETTINGS` shows its
 //  settings, a number one typed freely and a choice one picked, written to `SETTINGS_FILE`. Agent commands: every
 //  agent the mod knows with the commands that start, resume and continue its chats, and the user's changes and
 //  aliases, written to the user's `agents.json` over the stock one; a `find` lookup is a shell script, so it is
-//  edited in the file itself, which Edit the file opens. The Herdr items open Herdr's own window at that section,
-//  whose section list a mod cannot add to.
+//  edited in the file itself, which Edit the file opens.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { closeOverlay, home, knownAgents, readTextFile, run, window } from "herdr";
+import { closeOverlay, home, knownAgents, readTextFile, run } from "herdr";
 import { CUSTOM, STOCK, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
 import { object, valid } from "./agent-shape.js";
 import { dialogParts } from "./dialogs.js";
@@ -96,16 +95,6 @@ const same = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(ri
 const unitName = { s: "seconds", h: "hours" };
 
 const AGENT_COMMANDS = "Agent commands";
-// Herdr's own settings sections, as `app.settings` takes them (`SECTIONS` of its `frame/settings/main.js`).
-/** @returns {[string, string][]} */
-const herdrSections = () => [
-  ["look", "Look"],
-  ...(window()?.platform === "macos" ? /** @type {[string, string][]} */ ([["keyboard", "Keyboard"]]) : []),
-  ["machines", "Machines"],
-  ["alerts", "Alerts"],
-  ["updates", "Updates"],
-  ["privacy", "Privacy"],
-];
 /** @param {string} path */
 const shown = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
 
@@ -342,38 +331,28 @@ export class SettingsDialog {
 
     const { button } = dialogParts(t);
     const agents = this.section === AGENT_COMMANDS;
-    /** @param {string} label */
-    const heading = (label) => div().px(10).pt(10).pb(4).text_size(11.5).text_color(t.dim).child(label);
     /**
      * @param {string} key
      * @param {string} label
      * @param {(event: import("gpui-kit").ClickEvent, cx: Context) => void} action
      */
-    const item = (key, label, action, external = false) => h_flex().id(`section-${key}`).h(30).px(10).gap(6).items_center().rounded(8).cursor_pointer()
-      .text_size(13).text_color(!external && this.section === label ? t.foreground : t.muted).when(!external && this.section === label, (el) => el.bg(t.selected).font_medium())
+    const item = (key, label, action) => h_flex().id(`section-${key}`).h(30).px(10).gap(6).items_center().rounded(8).cursor_pointer()
+      .text_size(13).text_color(this.section === label ? t.foreground : t.muted).when(this.section === label, (el) => el.bg(t.selected).font_medium())
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(action)
-      .child(div().flex_1().min_w(0).truncate().child(label))
-      .when(external, (el) => el.child(svg("mods/workspace-chrome/chevron-right.svg").size(12).flex_none().text_color(t.dim)));
+      .child(div().flex_1().min_w(0).truncate().child(label));
     /** @param {string} label */
     const pick = (label) => /** @type {(event: unknown, cx: Context) => void} */ ((_e, cx) => { this.section = label; this.problem = null; cx.notify(); });
-    /** @param {string} section */
-    const herdr = (section) => () => { closeOverlay(this.overlay); run("app.settings", { section }); };
     return h_flex().id("settings").size_full().bg(t.popover).text_color(t.foreground)
       .on_key_down((e) => { if (e.key === "escape") closeOverlay(this.overlay); })
       .child(v_flex().id("settings-sections").w(180).flex_none().h_full().p(10).gap(1).border_r_1().border_color(t.border).bg(t.chrome)
-        .child(heading("Mods"))
-        .children([...new Set(SETTINGS.map((spec) => spec.section)), AGENT_COMMANDS].map((label) => item(label, label, pick(label))))
-        .child(heading("Herdr"))
-        .children(herdrSections().map(([section, label]) => item(`herdr-${section}`, label, herdr(section), true))))
+        .children([...new Set(SETTINGS.map((spec) => spec.section)), AGENT_COMMANDS].map((label) => item(label, label, pick(label)))))
       .child(v_flex().flex_1().min_w(0).h_full().p(20).gap(12)
         .child(div().text_size(15).font_semibold().child(this.section))
         .children(agents ? this.agentsTab(t) : this.settingsTab(t))
-        .child(h_flex().gap(8).justify_end()
-          .when(agents, (el) => el
-            .child(button("agents-file", "Edit the file", false, (_e, cx) => this.openFile(cx)))
-            .child(button("agents-alias", "Add alias", false, (_e, cx) => this.edit(null, cx, true)))
-            .child(button("agents-add", "Add agent", false, (_e, cx) => this.edit(null, cx))))
-          .child(button("settings-close", "Close", true, () => closeOverlay(this.overlay)))));
+        .when(agents, (el) => el.child(h_flex().gap(8).justify_end()
+          .child(button("agents-file", "Edit the file", false, (_e, cx) => this.openFile(cx)))
+          .child(button("agents-alias", "Add alias", false, (_e, cx) => this.edit(null, cx, true)))
+          .child(button("agents-add", "Add agent", false, (_e, cx) => this.edit(null, cx))))));
   }
 
   /** @param {Theme} t */

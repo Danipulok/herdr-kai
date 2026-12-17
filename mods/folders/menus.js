@@ -144,7 +144,7 @@ export function archiveMenuView(t, menu) {
   const item = (key, label, chosen, action) => menuItem(t, overlay, key, label, action, { checked: chosen });
   return v_flex().id("archive-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
     .child(heading("Restoring in this folder"))
-    .child(item("archive-folder-every", `As in Settings: ${MODE_NAME[every].toLowerCase()}`, own === null, () => setRestore(machine, folder, null)))
+    .child(item("archive-folder-every", `As in Mod settings: ${MODE_NAME[every].toLowerCase()}`, own === null, () => setRestore(machine, folder, null)))
     .child(item("archive-folder-resume", MODE_NAME.resume, own === "resume", () => setRestore(machine, folder, "resume")))
     .child(item("archive-folder-new", MODE_NAME.new, own === "new", () => setRestore(machine, folder, "new")));
 }

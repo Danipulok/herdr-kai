@@ -53,13 +53,13 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - A folder head shows a colored tile, the name, a `+` for a new space in it, the count of its spaces and a fold arrow. Click the head to fold it.
 - Folded, the head still shows the most urgent agent state of its spaces (a spinner or a dot).
 - Drag a head to reorder folders.
-- Right-click a head: color swatches, New space here, Edit folder…, Delete folder… in red. Delete asks first (Deleting a folder in [Settings](#settings) can turn that off).
+- Right-click a head: color swatches, New space here, Edit folder…, Delete folder… in red. Delete asks first (Deleting a folder in [Mod settings](#settings) can turn that off).
 - Edit folder:
   - Name.
   - Start new spaces in: the directory its `+` and New space here open a space in, with Choose… and path completion. A path that is not a directory shows an error.
   - Collect spaces from: comma-separated rules, explained with examples under [Configuration](#configuration). It follows the start folder until you edit it.
   - Color: the presets and grey, a `#rrggbb` field, and hue, saturation and lightness sliders, each track drawn in the colors it gives.
-  - Restoring an agent's chat from the archive: as in Settings, resume it, or start a new one.
+  - Restoring an agent's chat from the archive: as in Mod settings, resume it, or start a new one.
   - Tab and Shift+Tab move between fields; Up, Down and Tab pick a completion.
 - Delete a folder and its spaces go where the other folders' rules put them.
 - The folders live in the file [herdr-space-folders](https://github.com/jankeesvw/herdr-space-folders) uses, so folders made with that mod show up here; its path is under [Configuration](#configuration).
@@ -72,7 +72,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <img src="docs/features/spaces.png" width="350" alt="Spaces in folders with git branches, a worktree under its checkout and an open archive">
 <img src="docs/features/space-menu.png" width="350" alt="The right-click menu of a space: color swatches, Edit space, Git pull, New worktree, Open worktree, Archive, Close">
 
-- Each space shows a colored avatar with its initial and, only when unusual, its git info: `repo · branch`, `↑2` in green, `↓1` in red. `main` and `master` are left out. Git on spaces in [Settings](#settings) can keep only the counts, or hide it.
+- Each space shows a colored avatar with its initial and, only when unusual, its git info: `repo · branch`, `↑2` in green, `↓1` in red. `main` and `master` are left out. Git on spaces in [Mod settings](#settings) can keep only the counts, or hide it.
 - Click a red `↓N` to pull.
 - A linked worktree sits under its checkout with tree lines; the checkout's avatar becomes a fold arrow for its worktrees.
 - Drag a space onto another to move it there and into that folder. While dragging, a "Drop here to take it out of its folder" zone shows.
@@ -81,7 +81,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - Right-click a space: color swatches with an automatic one (picked from the space's id, so it never changes on its own), Edit space… (name, its folder, empty for where its first agent started, its color with the same editor as Edit folder, and how its agent chat restores), Git pull, New worktree, Open worktree, Remove worktree (linked ones), Archive, Close.
 - A space made from the front one (keys, palette) lands right under it in the same folder; one made from a folder's `+` joins that folder. Closing the front space selects the one above it.
 - Spaces of another machine get their own header, or sit inside the first folder whose rules match. The header folds on a click, carries New folder here and New space here while the machine is connected, and shows its state (`asleep`) while it is not.
-- A thin bar at the left of a space shows its agent's state in the state's color: working, waiting for you, or done. Agent state on spaces in [Settings](#settings) can show it as a spinner or dot at the right end instead, or hide it.
+- A thin bar at the left of a space shows its agent's state in the state's color: working, waiting for you, or done. Agent state on spaces in [Mod settings](#settings) can show it as a spinner or dot at the right end instead, or hide it.
 - Narrower than 160px, the list draws a compact rail of avatars.
 
 </details>
@@ -114,7 +114,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - Sub-agents sit under their parent with tree lines; the parent's fold arrow hides them and shows their count. A parent reads blocked if any sub-agent is.
 - Hover a row to pin it. Pinned agents go into a Pinned group on top, the same pins herdr-t3's inbox uses.
 - Click a row to focus the agent.
-- A finish alert (toast and sound) waits 3 seconds (Finished agent wait in [Settings](#settings)) and is dropped if by then the agent works again, you looked at it, or, for Claude Code, its footer shows a shell, a monitor or a workflow still running: Claude Code often finishes a turn and starts the next at once. Finished agent toast in Settings can show the toast only while Herdr is in the background, or never; the sound always plays. Needs the Herdr version under Requirements.
+- A finish alert (toast and sound) waits 3 seconds (Finished agent wait in [Mod settings](#settings)) and is dropped if by then the agent works again, you looked at it, or, for Claude Code, its footer shows a shell, a monitor or a workflow still running: Claude Code often finishes a turn and starts the next at once. Finished agent toast in Mod settings can show the toast only while Herdr is in the background, or never; the sound always plays. Needs the Herdr version under Requirements.
 - Every notification, gone in a few seconds on screen, stays in a log file, one JSON line each (its path is under [Configuration](#configuration)), while the layout draws them with `toast-filter` (`my-t3` does). Each held finish alert adds a line saying whether it rang, and if not, why, and an error banner a mod of this repo flashes adds its message and stack.
 
 </details>
@@ -124,7 +124,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 
 <img src="docs/features/update.png" width="500" alt="The update dialog: Use an agent, Update">
 
-- Every 6 hours (Update check in [Settings](#settings): any number of hours, 0 for off) the folders mod asks GitHub for the newest release (`api.github.com`, no token) and compares it with the installed version.
+- Every 6 hours (Update check in [Mod settings](#settings): any number of hours, 0 for off) the folders mod asks GitHub for the newest release (`api.github.com`, no token) and compares it with the installed version.
 - When a newer one is out, a toast at the bottom right says so, at most once a day. Click it for the update dialog.
 - Update downloads that release into a cache directory (its path is under [Configuration](#configuration)) and runs its `just deploy`; it needs `curl` and `tar` besides the [requirements](#requirements). A toast says when the new version is running.
 - If that fails, or with Use an agent, the dialog shows a prompt to give an agent in a new space, with Copy and open a new space.
@@ -153,10 +153,10 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <!-- --8<-- [start:configuration] -->
 ### Settings
 
-<img src="docs/features/settings.png" width="400" alt="The Settings dialog at its Agents section: Finished agent toast, Finished agent wait, Restored agent tab and Chat recovery wait, each with its presets and a field for any number">
-<img src="docs/features/settings-spaces.png" width="400" alt="The Settings dialog at its Spaces section: Agent state on spaces, Git on spaces, Deleting a folder and Git refresh">
+<img src="docs/features/settings.png" width="400" alt="Mod settings at its Agents section: Finished agent toast, Finished agent wait, Restored agent tab and Chat recovery wait, each with its presets and a field for any number">
+<img src="docs/features/settings-spaces.png" width="400" alt="Mod settings at its Spaces section: Agent state on spaces, Git on spaces, Deleting a folder and Git refresh">
 
-Settings at the bottom of the sidebar is the one way into settings. Its list at the left has the mods' sections (Agents, Spaces and Updates for the options below, Agent commands for the agents and their commands, see [Agent commands](#agent-commands)), then Herdr's own sections (Look, Machines, Alerts, Updates, Privacy, and Keyboard on macOS), which open Herdr's settings window at that section. A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved on Enter; a number under its minimum is refused with a note under the field. Everything is saved to `~/.config/herdr-mods/settings.json`, and the mods read it again within a few seconds, so a change shows without a restart and you can also edit the file by hand.
+The bottom of the sidebar has two buttons: Settings opens Herdr's own settings window, and Mod settings opens the mods' settings. Its list at the left has Agents, Spaces and Updates for the options below, and Agent commands for the agents and their commands (see [Agent commands](#agent-commands)). A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved on Enter; a number under its minimum is refused with a note under the field. Everything is saved to `~/.config/herdr-mods/settings.json`, and the mods read it again within a few seconds, so a change shows without a restart and you can also edit the file by hand.
 
 | Section | Setting | Key in the file | Takes | Default | What it changes |
 | --- | --- | --- | --- | --- | --- |
@@ -191,7 +191,7 @@ Git on spaces (`acme-web` is on `login-page` with 2 commits to push, `blog` is 1
 Deleting a folder set to `ask`, and the Updates section:
 
 <img src="docs/features/folder-delete.png" width="400" alt="The question Delete the folder personal?, saying its spaces go where the other folders' rules put them and its archived spaces stay, in no folder, with Keep the folder and a red Delete folder">
-<img src="docs/features/settings-updates.png" width="400" alt="The Settings dialog at its Updates section: Update check with 6 hours, Daily, Off and a field for any number of hours">
+<img src="docs/features/settings-updates.png" width="400" alt="Mod settings at its Updates section: Update check with 6 hours, Daily, Off and a field for any number of hours">
 
 ### Folder rules
 
@@ -218,7 +218,7 @@ A restored tab that had an agent either resumes its chat, with the agent's `resu
 | --- | --- |
 | The space | Edit space… in the space's right-click menu, or the same item in an archived space's; kept through the archive |
 | Its folder | Edit folder…, or the right-click menu of the folder's `Archive` row |
-| Every folder | Restored agent tab in [Settings](#settings); resume unless set |
+| Every folder | Restored agent tab in [Mod settings](#settings); resume unless set |
 
 Shift-click a restore button, or pick from an archived space's right-click menu, to restore the other way once.
 
@@ -277,7 +277,7 @@ The layout's keys sit in the `layout:my-t3` section of the app's `keys.json` (pa
 
 ### Update checks
 
-How often, or 0 for never, is Update check in [Settings](#settings). See Updates.
+How often, or 0 for never, is Update check in [Mod settings](#settings). See Updates.
 
 ### Files
 
@@ -292,7 +292,7 @@ How often, or 0 for never, is Update check in [Settings](#settings). See Updates
 | `~/.config/herdr-mods/agents.json` | Your own agents and aliases, merged over the stock ones. See [Agent commands](#agent-commands). |
 | `~/.codex/sessions/` and `~/.codex/thread-writer-locks/` (or `$CODEX_HOME`) | Codex's own chat files and the locks of its open chats, read at the same moments |
 
-The folders file, `settings.json` and your `agents.json` carry a `version`. When an update changes what one of them holds, the mods upgrade the file once and raise its `version`, so leave that number as it is. A file without one is taken as the oldest shape. Upgrading from 1.5.0 moves the restore choice for every folder out of the folders file into Restored agent tab in [Settings](#settings), and Stop checking into Update check set to Off. A remote machine's folders file keeps its choice until that machine's own mods move it into its own settings.
+The folders file, `settings.json` and your `agents.json` carry a `version`. When an update changes what one of them holds, the mods upgrade the file once and raise its `version`, so leave that number as it is. A file without one is taken as the oldest shape. Upgrading from 1.5.0 moves the restore choice for every folder out of the folders file into Restored agent tab in [Mod settings](#settings), and Stop checking into Update check set to Off. A remote machine's folders file keeps its choice until that machine's own mods move it into its own settings.
 <!-- --8<-- [end:configuration] -->
 
 <!-- --8<-- [start:install] -->
@@ -305,7 +305,7 @@ The folders file, `settings.json` and your `agents.json` carry a `version`. When
 
 Restore resumes an agent's chat with nothing else installed: the chat comes from the agent's own files or CLI, as its `find` in [Agent commands](#agent-commands) says (Claude Code's file per process, Codex's chat files read with `ps`, `find`, `awk` and `stat`, `opencode session list`). A tab whose agent had already quit when it was archived comes back as a plain terminal in the same folder. When the chat can't be told for sure (a Codex started without `codex resume <id>`, one where a newer chat of its folder started since, after `/new` or in another terminal, or an agent whose lookup found nothing), the tab comes back with the agent's `continue` command, and any other such tab of that agent and folder as a new chat.
 
-After a reboot or a crashed core, `herdr-core` brings each kept terminal back, and relaunches a program that reported its own resume command over OSC 7577, as Codex did in a test here. A terminal whose agent reported none comes back as a bare shell, and once that shell has been idle for 3 seconds the folders mod types `cd -- '<folder>' &&` and the agent's `resume` command into it, quoting each word that needs it. When the typed command exits before Herdr sees the agent, a warning toast names the chat. When Herdr refuses the typing, a warning toast names the chat and its command. The chat is the one kept on the terminal as the label `folders.chat`, written while the agent runs; an OpenCode chat is kept only when the terminal's title names it, and a chat that changes under the agent (`/new`) leaves the label with no chat id until the new one is told for sure, unless another terminal runs the same agent in that folder, whose new chat would look the same. When `agents.json` has no command for the kept chat's agent, a warning toast names the chat, and it is typed if the file has one again within a minute; after that the chat is dropped. The chat is typed only into `bash`, `zsh`, `sh`, `dash`, `ksh` or `fish`; another shell gets a warning toast naming the chat. A new shell busy with another program is waited for up to a minute (Chat recovery wait in [Settings](#settings)), then left alone and its chat dropped. Nothing is typed when the agent quit by itself (its own shell, or a program started after it, is in front), when no chat id was found (two chats of one folder would both come back as its latest), or when the folder or the command holds a quote, a backslash or a control character. Only this computer's terminals are covered.
+After a reboot or a crashed core, `herdr-core` brings each kept terminal back, and relaunches a program that reported its own resume command over OSC 7577, as Codex did in a test here. A terminal whose agent reported none comes back as a bare shell, and once that shell has been idle for 3 seconds the folders mod types `cd -- '<folder>' &&` and the agent's `resume` command into it, quoting each word that needs it. When the typed command exits before Herdr sees the agent, a warning toast names the chat. When Herdr refuses the typing, a warning toast names the chat and its command. The chat is the one kept on the terminal as the label `folders.chat`, written while the agent runs; an OpenCode chat is kept only when the terminal's title names it, and a chat that changes under the agent (`/new`) leaves the label with no chat id until the new one is told for sure, unless another terminal runs the same agent in that folder, whose new chat would look the same. When `agents.json` has no command for the kept chat's agent, a warning toast names the chat, and it is typed if the file has one again within a minute; after that the chat is dropped. The chat is typed only into `bash`, `zsh`, `sh`, `dash`, `ksh` or `fish`; another shell gets a warning toast naming the chat. A new shell busy with another program is waited for up to a minute (Chat recovery wait in [Mod settings](#settings)), then left alone and its chat dropped. Nothing is typed when the agent quit by itself (its own shell, or a program started after it, is in front), when no chat id was found (two chats of one folder would both come back as its latest), or when the folder or the command holds a quote, a backslash or a control character. Only this computer's terminals are covered.
 
 ## Install
 
