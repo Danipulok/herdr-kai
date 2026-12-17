@@ -1,11 +1,23 @@
 // A stand-in for Herdr's `herdr` module, for `check-migrations.mjs`: files and shared state are maps in memory, and
-//  `exec` answers only what reading and saving a folders file and appending to the notification log run.
+//  `exec` answers only what reading and saving a folders file and appending to the notification log run. Another
+//  machine's scripts run through the real `sh`, with that machine's home under `node_modules/.cache/` holding its
+//  `remoteFiles` entry, so the gate tests the scripts the mods send.
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 export const HOME = "/home/user";
 export const FOLDERS_FILE = `${HOME}/.config/herdr-space-folders.json`;
 
 /** @type {Map<string, string>} */
 export const files = new Map();
+// Another machine's folders file, by machine name.
+/** @type {Map<string, string>} */
+export const remoteFiles = new Map();
+// Runs after a folders file read has taken its text and before it returns, so a case can write in between.
+/** @type {{ afterRead: (() => Promise<void> | void) | null }} */
+export const hooks = { afterRead: null };
 /** @type {Map<string, unknown>} */
 export const sharedState = new Map();
 /** @type {string[]} */
@@ -45,22 +57,62 @@ export const readTextFile = async (path) => files.get(full(path)) ?? null;
  * @param {string | null} expected
  */
 export async function writeTextFile(path, text, expected) {
-  if ((files.get(full(path)) ?? null) !== expected) throw new Error(`${path} changed since it was read`);
+  // Herdr's limit: https://github.com/herdrdev/herdr-app/blob/4e6c8b3b3a146925aeae9069d4c06d328c2c44a1/src/mod_files.rs#L8
+  if (text.length > 1024 * 1024) throw new Error("Text file exceeds 1 MiB");
+  if ((files.get(full(path)) ?? null) !== expected) throw new Error("The file changed outside Herdr. Reload before saving; your draft is still here.");
   files.set(full(path), text);
 }
 /**
  * @param {string} command
  * @param {string[]} args
+ * @param {{ on?: string | null }} [options]
  */
-export async function exec(command, args) {
+export async function exec(command, args, options = {}) {
   const done = { code: 0, stdout: "", stderr: "" };
-  if (command === "mkdir") return done;
   if (command !== "sh") throw new Error(`the stand-in herdr cannot run ${command} ${args.join(" ")}`);
 
-  const script = args[1];
-  if (script.startsWith("cat ")) return files.has(FOLDERS_FILE) ? { ...done, stdout: files.get(FOLDERS_FILE) ?? "" } : { ...done, code: 1 };
-  if (script.includes("herdr-space-folders.json.tmp")) files.set(FOLDERS_FILE, `${args[3]}\n`);
-  else if (script.includes("notifications.jsonl")) logged.push(args[3]);
-  else throw new Error(`the stand-in herdr cannot run sh -c ${script}`);
+  const script = args[1], machine = options.on ?? null;
+  const reading = script.startsWith("[ -e ") && script.includes("cat ");
+  if (reading && !machine) {
+    const text = files.get(FOLDERS_FILE);
+    await hooks.afterRead?.();
+    return text === undefined ? { ...done, code: 3 } : { ...done, stdout: text };
+  }
+
+  // Linux refuses one argument over 128 KiB, `MAX_ARG_STRLEN`: https://man7.org/linux/man-pages/man2/execve.2.html#ERRORS
+  if (args.some((arg) => arg.length > 128 * 1024)) throw new Error("spawn sh E2BIG");
+  if (machine) {
+    const ran = onMachine(machine, args);
+    if (reading) await hooks.afterRead?.();
+    return ran;
+  }
+
+  if (!script.includes("notifications.jsonl")) throw new Error(`the stand-in herdr cannot run sh -c ${script}`);
+  logged.push(args[3]);
   return done;
+}
+
+const HOMES = fileURLToPath(new URL("../node_modules/.cache/herdr-stub/", import.meta.url));
+
+// Runs `sh args` with HOME at `machine`'s scratch home, its folders file written from `remoteFiles` first and read back
+//  after.
+/**
+ * @param {string} machine
+ * @param {string[]} args
+ */
+function onMachine(machine, args) {
+  const machineHome = `${HOMES}${machine}`;
+  const file = `${machineHome}/.config/herdr-space-folders.json`;
+  rmSync(machineHome, { recursive: true, force: true });
+  mkdirSync(machineHome, { recursive: true });
+  const text = remoteFiles.get(machine);
+  if (text !== undefined) {
+    mkdirSync(`${machineHome}/.config`);
+    writeFileSync(file, text);
+  }
+
+  const ran = spawnSync("sh", args, { env: { HOME: machineHome, PATH: process.env.PATH }, encoding: "utf8" });
+  if (existsSync(file)) remoteFiles.set(machine, readFileSync(file, "utf8"));
+  else remoteFiles.delete(machine);
+  return { code: ran.status ?? -1, stdout: ran.stdout, stderr: ran.stderr };
 }

@@ -14,7 +14,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, openOverlay, hc, terminals, watchFolder, home, nextCommand } from "herdr";
-import { JOB, agents, all, folders, key, layout, localId, machines, newer, panes, pin, readFolders, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
+import { JOB, agents, folders, key, layout, localId, machines, panes, pin, readSettled, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
 import { archive, forget } from "./archive.js";
 import { keepChats } from "./recovery.js";
 import { Repos, pull } from "./git.js";
@@ -366,15 +366,13 @@ export class Sidebar {
     });
   }
 
-  // Each machine's file, read again; a newer copy here (a save on its way) wins.
+  // Each machine's file, read again and shown unless a save ran meanwhile (see `readSettled`).
   /** @param {Context} cx */
   loadFolders(cx) {
     const names = [null, ...this.machines.filter((m) => m.state === "connected").map((m) => m.name)];
     cx.spawn(async (cx) => {
       for (const m of names) {
-        const read = await readFolders(m).catch(() => undefined), now = all()[key(m)];
-        if (read !== undefined) this.loaded.add(key(m));
-        if (read && newer(read, now)) setShared("space-folders", { ...all(), [key(m)]: read });
+        if (await readSettled(m) !== undefined) this.loaded.add(key(m));
       }
       cx.notify();
     });

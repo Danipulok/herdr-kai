@@ -52,7 +52,7 @@ export const MIGRATIONS = {
 const FILES = { settings: SETTINGS_FILE, agents: CUSTOM };
 
 /** @param {Kind} kind */
-const currentVersion = (kind) => MIGRATIONS[kind].length + 1;
+export const currentVersion = (kind) => MIGRATIONS[kind].length + 1;
 
 /** @param {Record<string, any>} data */
 export const versionOf = (data) => (typeof data.version === "number" ? data.version : 1);

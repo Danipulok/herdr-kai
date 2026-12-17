@@ -1,7 +1,8 @@
 // Fails when `MIGRATIONS` in `mods/folders/migrations.js` does not carry the stored files of the last release without
-//  migrations (1.5.0) over, gives a different result run twice, or a save stores a version its data never reached or
-//  replaces a file that does not parse, so `just lint` checks what `AGENTS.md` asks of stored data. It also fails when a
-//  remote agent is looked up by an address other than the one Herdr gave it.
+//  migrations (1.5.0) over, gives a different result run twice, or a save stores a version its data never reached,
+//  replaces a file that does not parse, drops a hand edit or fails to write without a toast, so `just lint` checks
+//  what `AGENTS.md` asks of stored data. It also fails when a remote agent is looked up by an address other than the
+//  one Herdr gave it.
 //  The mods import `herdr`, which only Herdr provides, so it is mapped to the stand-in `herdr-stub.mjs`.
 
 import { register } from "node:module";
@@ -13,9 +14,9 @@ export async function resolve(specifier, context, next) {
   return next(specifier, context);
 }`));
 
-const { FOLDERS_FILE, HOME, asked, files, logged, notified, setChecking, sharedState } = await import("herdr");
+const { FOLDERS_FILE, HOME, asked, files, hooks, logged, notified, remoteFiles, setChecking, sharedState } = await import("herdr");
 const { MIGRATIONS, migrate, upgradeFiles } = await import("../mods/folders/migrations.js");
-const { newer, readFolders, saveFolders } = await import("../mods/folders/store.js");
+const { readFolders, readSettled, saveFolders } = await import("../mods/folders/store.js");
 const { readSettings } = await import("../mods/folders/handoff.js");
 const { STATE, checkUpdate } = await import("../mods/folders/update.js");
 const { agentSession } = await import("../mods/folders/sessions.js");
@@ -44,13 +45,21 @@ function expect(name, actual, expected) {
 /** @param {Record<string, string>} start */
 function reset(start) {
   files.clear();
+  remoteFiles.clear();
   sharedState.clear();
+  hooks.afterRead = null;
   notified.length = 0;
   for (const [path, text] of Object.entries(start)) files.set(path, text);
 }
 
 const settings = () => JSON.parse(files.get(SETTINGS) ?? "null");
 const stored = () => JSON.parse(files.get(FOLDERS_FILE) ?? "null");
+const box = () => JSON.parse(remoteFiles.get("box") ?? "null");
+const shownHere = () => /** @type {any} */ (sharedState.get("space-folders"))?.[""];
+// A save of this computer's folders by a fresh start of the mods, which has read no file yet.
+let starts = 0;
+/** @param {(data: any) => any} change */
+const firstSave = async (change) => (await import(`../mods/folders/store.js?start=${++starts}`)).saveFolders(null, change);
 
 // Each step below has its cases; a new step adds its own and raises its count here.
 expect("steps with a case here", Object.fromEntries(Object.entries(MIGRATIONS).map(([kind, steps]) => [kind, steps.length])), { folders: 2, settings: 1, agents: 0 });
@@ -82,14 +91,164 @@ expect("a remote machine's folders: wait at 2 for that machine", [remote.version
 expect("a remote machine's folders: settings untouched", files.has(SETTINGS), false);
 expect("a remote machine's folders: run twice", await migrate("folders", OLD_FOLDERS, "box"), remote);
 
-expect("a shared copy 1.5.0 left: the read replaces it", newer({ ...OLD_FOLDERS, version: 3 }, OLD_FOLDERS), true);
-expect("a shared copy saved later: kept", newer({ ...OLD_FOLDERS, version: 3 }, { ...OLD_FOLDERS, version: 3, at: 2 }), false);
+reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS) });
+sharedState.set("space-folders", { "": OLD_FOLDERS });
+expect("a shared copy 1.5.0 left: the sidebar takes the file", (await readSettled(null))?.version, 3);
 
 reset({ [FOLDERS_FILE]: "{ \"list\": [{ \"id\": \"f1\", \"name\": \"work\" }], }" });
 await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
 expect("a folders file that does not parse: no save replaces it", files.get(FOLDERS_FILE), "{ \"list\": [{ \"id\": \"f1\", \"name\": \"work\" }], }");
 await saveFolders(null, (data) => data);
 expect("a folders file that does not parse: one toast says so", notified.map((/** @type {any} */ toast) => toast.title), ["Folders not saved"]);
+files.set(FOLDERS_FILE, "{}");
+await readFolders(null);
+files.set(FOLDERS_FILE, "{ \"list\": [{ \"id\": \"f1\", \"name\": \"work\" }], }");
+await readFolders(null).catch(() => null);
+expect("the same typo again after a fix: a second toast", notified.length, 2);
+
+const SAVED = { list: [{ id: "f1", name: "work" }], of: {}, archive: [], at: 5, version: 3 };
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+sharedState.set("space-folders", { "": await readFolders(null) });
+files.set(FOLDERS_FILE, JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "clients" }] }));
+await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
+expect("a hand edit that keeps its at: the next save keeps it", [stored()?.list, stored()?.pins], [[{ id: "f1", name: "clients" }], { s1: "/w" }]);
+expect("a hand edit that keeps its at: shown here", shownHere()?.list, [{ id: "f1", name: "clients" }]);
+files.set(FOLDERS_FILE, "{ \"list\": [{ \"id\": \"f1\", \"name\": \"home\" }], }");
+await saveFolders(null, (data) => data);
+files.set(FOLDERS_FILE, JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "home" }] }));
+await saveFolders(null, (data) => data);
+expect("a hand edit with a typo, then fixed: the next save keeps it", stored()?.list, [{ id: "f1", name: "home" }]);
+
+// Herdr keeps shared state across a restart, so after an edit made while it was closed the copy here has the file's `at`.
+reset({ [FOLDERS_FILE]: JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "clients" }] }) });
+sharedState.set("space-folders", { "": SAVED });
+expect("a hand edit made while Herdr was closed: the sidebar takes it", (await readSettled(null))?.list, [{ id: "f1", name: "clients" }]);
+await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
+expect("a hand edit made while Herdr was closed: the first save keeps it", [stored()?.list, stored()?.pins], [[{ id: "f1", name: "clients" }], { s1: "/w" }]);
+
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+sharedState.set("space-folders", { "": SAVED });
+/** @type {Promise<unknown> | null} */
+let racing = null;
+hooks.afterRead = () => {
+  hooks.afterRead = null;
+  racing = saveFolders(null, (data) => ({ ...data, list: [{ id: "f1", name: "clients" }] }));
+  return racing;
+};
+expect("a read a save overlapped: not shown", await readSettled(null), undefined);
+await racing;
+expect("a read a save overlapped: the save stored", stored()?.list, [{ id: "f1", name: "clients" }]);
+// The first read to start pauses a moment, long enough for a save to finish meanwhile.
+hooks.afterRead = () => {
+  hooks.afterRead = null;
+  return new Promise((resolve) => setTimeout(resolve, 0));
+};
+const running = saveFolders(null, (data) => ({ ...data, list: [{ id: "f1", name: "work" }] }));
+expect("a read started while a save runs: not shown", await readSettled(null), undefined);
+await running;
+
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+sharedState.set("space-folders", { "": SAVED });
+hooks.afterRead = () => {
+  hooks.afterRead = null;
+  files.set(FOLDERS_FILE, JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "clients" }] }));
+};
+await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
+expect("a file written between a save's read and its write: both changes stored", [stored()?.list, stored()?.pins], [[{ id: "f1", name: "clients" }], { s1: "/w" }]);
+expect("a file written between a save's read and its write: no toast", notified.length, 0);
+
+reset({});
+remoteFiles.set("box", JSON.stringify(SAVED));
+hooks.afterRead = () => {
+  hooks.afterRead = null;
+  remoteFiles.set("box", JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "clients" }] }));
+};
+await saveFolders("box", (data) => ({ ...data, pins: { s1: "/w" } }));
+expect("a remote file written between a save's read and its write: both changes stored", [box()?.list, box()?.pins], [[{ id: "f1", name: "clients" }], { s1: "/w" }]);
+
+reset({});
+remoteFiles.set("box", JSON.stringify(SAVED));
+hooks.afterRead = () => {
+  hooks.afterRead = null;
+  throw new Error("box did not answer");
+};
+await saveFolders("box", (data) => ({ ...data, pins: { s1: "/w" } }));
+expect("a machine that does not answer: its file stays, a toast says so", [box(), notified.length], [SAVED, 1]);
+
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+await readSettled(null);
+files.delete(FOLDERS_FILE);
+expect("a folders file deleted by hand: the sidebar shows no folders", (await readSettled(null))?.list, []);
+await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
+expect("a folders file deleted by hand: the next save writes only its change", [stored()?.list, stored()?.pins], [[], { s1: "/w" }]);
+
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+sharedState.set("space-folders", { "": SAVED });
+/** @type {any} */
+let during = null;
+let readsSeen = 0;
+hooks.afterRead = () => {
+  if (++readsSeen < 2) return;
+
+  hooks.afterRead = null;
+  during = shownHere();
+};
+await Promise.all([saveFolders(null, (data) => ({ ...data, list: [{ id: "f1", name: "clients" }] })), saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }))]);
+expect("two changes in a row: both shown while the first is written", [during?.list, during?.pins], [[{ id: "f1", name: "clients" }], { s1: "/w" }]);
+expect("two changes in a row: both stored", [stored()?.list, stored()?.pins], [[{ id: "f1", name: "clients" }], { s1: "/w" }]);
+
+// A reload leaves the first save's read unsettled for good; the next save past STUCK starts over.
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+sharedState.set("space-folders", { "": SAVED });
+hooks.afterRead = () => {
+  hooks.afterRead = null;
+  return new Promise(() => {});
+};
+saveFolders(null, (data) => ({ ...data, list: [{ id: "f1", name: "clients" }] }));
+saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
+const clock = Date.now;
+Date.now = () => clock() + 60_000;
+await saveFolders(null, (data) => ({ ...data, colors: { f1: "red" } }));
+Date.now = clock;
+expect("a save stranded by a reload: the changes after it stored", [stored()?.pins, stored()?.colors], [{ s1: "/w" }, { f1: "red" }]);
+expect("a save stranded by a reload: a toast says so", notified.length, 1);
+
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+hooks.afterRead = () => {
+  hooks.afterRead = null;
+  return new Promise(() => {});
+};
+saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
+files.set(FOLDERS_FILE, JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "clients" }] }));
+Date.now = () => clock() + 60_000;
+expect("a save stranded by a reload: a read past it shows the file", (await readSettled(null))?.list, [{ id: "f1", name: "clients" }]);
+await saveFolders(null, (data) => data);
+Date.now = clock;
+
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+/** @type {(value?: unknown) => void} */
+let resume = () => {};
+hooks.afterRead = () => {
+  hooks.afterRead = null;
+  return new Promise((resolve) => { resume = resolve; });
+};
+const older = readSettled(null);
+files.set(FOLDERS_FILE, JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "clients" }] }));
+await readSettled(null);
+resume();
+expect("two reads landing out of order: the older is not shown", [await older, shownHere()?.list], [undefined, [{ id: "f1", name: "clients" }]]);
+
+const BIG = { ...SAVED, archive: Array.from({ length: 1000 }, (_, n) => ({ id: `a${n}`, folder: "f1", tabs: [{ name: "claude", cwd: "/home/user/code/a-long-project-name", session: "0".repeat(36) }, { name: "shell", cwd: "/home/user/code/a-long-project-name" }] })) };
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+await saveFolders(null, () => BIG);
+expect("a folders file past 128 KiB on this computer: stored", stored()?.archive.length, 1000);
+reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
+await saveFolders("box", () => BIG);
+expect("a write that fails: a toast says so", notified.map((/** @type {any} */ toast) => toast.title), ["Folders not saved"]);
+await saveFolders("box", () => SAVED);
+expect("a remote write: lands on that machine only", [JSON.parse(remoteFiles.get("box") ?? "null")?.list, stored()?.list], [SAVED.list, SAVED.list]);
+await saveFolders("box", () => BIG);
+expect("a write that fails again after a good one: a second toast", notified.length, 2);
 
 reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS), [SETTINGS]: JSON.stringify({ restore_chat: "resume" }) });
 await readFolders(null);
@@ -101,19 +260,25 @@ await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
 setChecking(false);
 expect("under herdr-app check: no save", files.get(FOLDERS_FILE), JSON.stringify(OLD_FOLDERS));
 
+reset({ [SETTINGS]: JSON.stringify({ restore_chat: "resume" }) });
+setChecking(true);
+await upgradeFiles();
+setChecking(false);
+expect("under herdr-app check: an old settings file left as it was", files.get(SETTINGS), JSON.stringify({ restore_chat: "resume" }));
+
 reset({ [FOLDERS_FILE]: "" });
 sharedState.set("space-folders", { "": OLD_FOLDERS });
-await saveFolders(null, (data) => data);
+await firstSave((data) => data);
 expect("an empty folders file: the save writes the shared copy", stored()?.list, OLD_FOLDERS.list);
 
 reset({});
 sharedState.set("space-folders", { "": OLD_FOLDERS });
-await saveFolders(null, (data) => data);
+await firstSave((data) => data);
 expect("a shared copy 1.5.0 left, no file: stored at its own version", [stored()?.version, stored()?.restore], [1, "new"]);
 
 reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS) });
 sharedState.set("space-folders", { "": OLD_FOLDERS });
-await saveFolders(null, (data) => data);
+await firstSave((data) => data);
 expect("a shared copy 1.5.0 left: the save stores the file upgraded", [stored()?.version, "restore" in stored(), stored()?.archive[0].tabs[0].agent], [3, false, "claude"]);
 
 reset({});

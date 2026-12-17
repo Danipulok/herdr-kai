@@ -2,9 +2,9 @@
 //  and the shared keys the sidebar and its overlays hand each other.
 
 import * as herdr from "herdr";
-import { checking, exec, run } from "herdr";
+import { checking, exec, home, run, writeTextFile } from "herdr";
 import { report } from "./agents.js";
-import { migrate, versionOf } from "./migrations.js";
+import { currentVersion, migrate, versionOf } from "./migrations.js";
 
 /** @typedef {import("./types.js").Folders} Folders */
 
@@ -62,48 +62,60 @@ export const setShared = (name, value) => {
 const FILE = "~/.config/herdr-space-folders.json";
 /** @param {string | null | undefined} machine */
 export const key = (machine) => machine ?? "";
+/** @param {string | null} machine */
+const where = (machine) => (machine ? `${FILE} on ${machine}` : FILE);
 export const all = () => /** @type {Record<string, Folders>} */ (shared("space-folders") ?? {});
 /** @param {string | null | undefined} machine */
 export const folders = (machine) => all()[key(machine)] ?? { list: [], of: {}, archive: [], colors: {}, at: 0 };
 /** @param {{ id: string, machine?: string | null }} s */
 export const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
 
-// Whether `read` from the file replaces the shared copy `now`: it was saved later, or upgraded further, as when the
-//  copy is one an older release of the mods left in shared state.
-/**
- * @param {Partial<Folders>} read
- * @param {Partial<Folders> | undefined} now
- */
-export const newer = (read, now) => !now || (read.at ?? 0) > (now.at ?? 0) || versionOf(read) > versionOf(now);
+// Each machine's file text as last read, the `expected` of the next write, so a file changed in between is not
+//  written over.
+/** @type {Record<string, string | null>} */
+const seen = {};
+
+// The read exits with MISSING when there is no file, so any other failure is a file that could not be read.
+const MISSING = 3;
+const READ = `[ -e ${FILE} ] || exit ${MISSING}; cat ${FILE}`;
+
+// A file that could not be read, or a machine that did not answer.
+export class Unread extends Error {}
 
 // A machine's file, upgraded when an older version of the mods wrote it (see `migrations.js`); the next save stores it.
-//  `null` when there is none yet, or it is empty. A file that does not parse throws, with a toast, so no save replaces
-//  what its owner can still fix.
+//  `null` when there is none yet, or it is empty, unless the last read found one: then it was deleted, which starts
+//  over with no folders. A file that does not parse throws, with a toast, so no save replaces what its owner can still
+//  fix; one that cannot be read throws `Unread`.
 /**
  * @param {string | null} machine
  * @returns {Promise<Folders | null>}
  */
 export async function readFolders(machine) {
-  const r = await exec("sh", ["-c", `cat ${FILE} 2>/dev/null`], { on: machine });
-  const where = machine ? `${FILE} on ${machine}` : FILE;
-  if (r.code !== 0 || !r.stdout.trim()) {
+  const r = await exec("sh", ["-c", READ], { on: machine }).catch((error) => ({ code: -1, stdout: "", stderr: String(error) }));
+  if (r.code !== 0 && r.code !== MISSING) throw new Unread(`${where(machine)} could not be read: ${r.stderr.trim() || `sh exited with ${r.code}`}`);
+
+  const text = r.code === MISSING ? null : r.stdout;
+  if (!text?.trim()) {
+    const deleted = Boolean(seen[key(machine)]?.trim());
+    seen[key(machine)] = text;
     report(`folders ${key(machine)}`, "Folders not saved", null);
-    return null;
+    return deleted ? { version: currentVersion("folders"), list: [], of: {}, archive: [], at: 0 } : null;
   }
 
   let d = null;
   let why = null;
   try {
-    d = JSON.parse(r.stdout);
+    d = JSON.parse(text);
   } catch (error) {
     why = error instanceof Error ? error.message : String(error);
   }
 
   if (!why && (!d || typeof d !== "object" || Array.isArray(d))) why = "it holds no folders object";
-  report(`folders ${key(machine)}`, "Folders not saved", why && `${where}: ${why}. Changes show here and are saved once it is fixed.`);
-  if (why) throw new Error(`${where}: ${why}`);
+  report(`folders ${key(machine)}`, "Folders not saved", why && `${where(machine)}: ${why}. Until it is fixed, changes made here are not saved.`);
+  if (why) throw new Error(`${where(machine)}: ${why}`);
 
   const upgraded = /** @type {Partial<Folders>} */ (await migrate("folders", d, machine));
+  seen[key(machine)] = text;
   return { ...upgraded, version: versionOf(upgraded), list: upgraded.list ?? [], of: upgraded.of ?? {}, archive: upgraded.archive ?? [], at: upgraded.at ?? 0 };
 }
 
@@ -139,47 +151,136 @@ export function sidebarJob(job) {
   run("folders.job");
 }
 
-// `change` maps a machine's folders to the next ones. It is shown at once and
-//  written one save at a time per machine; a file written since the copy it was
-//  made from (another program may write it too) gets `change` instead, or the save would undo that.
+// `change` maps a machine's folders to the next ones. It is shown at once and waits in its machine's queue; one run
+//  per machine takes every change waiting, applies them in order to the file as it is read just before the write, so
+//  whatever another program or a hand edit put there stays, and writes; a file changed between that read and the
+//  write is read again once.
 // A reload of this mod leaves an `exec` in flight unsettled for good (`herdr-app check`:
 //  "a reload stranded script tasks that will never settle"), which held every later save
 //  until the next deploy. Each `exec` settles within its 30 s default timeout,
-//  so a queue that has not moved for STUCK ms is stranded and starts over.
+//  so a run that has not moved for STUCK ms is stranded: a new one takes the changes still waiting.
 const STUCK = 45000;
-/** @type {Record<string, { tail: Promise<unknown>, pending: number, moved: number }>} */
+/**
+ * @typedef {{ change: (data: Folders) => Folders, shown: Folders }} Waiting
+ * @typedef {{ waiting: Waiting[], running: Promise<void> | null, moved: number, started: number }} Queue
+ */
+/** @type {Record<string, Queue>} */
 const saving = {};
+/** @param {string | null} machine */
+const queueOf = (machine) => (saving[key(machine)] ??= { waiting: [], running: null, moved: 0, started: 0 });
+/** @param {string | null} machine */
+const busy = (machine) => {
+  const queue = saving[key(machine)];
+  return queue?.running != null && Date.now() - queue.moved <= STUCK;
+};
+// Reads started per machine, so a read that a newer one started after is not shown over it.
+/** @type {Record<string, number>} */
+const reads = {};
+
+/**
+ * @param {Folders} data
+ * @param {Waiting[]} changes
+ */
+const apply = (data, changes) => changes.reduce((done, { change }) => ({ ...change(done), version: versionOf(done), at: Date.now() }), data);
+
+// A machine's file, shown here, when no save of it ran during the read and no newer read started; `undefined` when
+//  one did, since the read may predate its write, or the file could not be read.
+/** @param {string | null} machine */
+export async function readSettled(machine) {
+  if (busy(machine)) return undefined;
+
+  const before = queueOf(machine).started;
+  const read = (reads[key(machine)] ?? 0) + 1;
+  reads[key(machine)] = read;
+  const data = await readFolders(machine).catch(() => undefined);
+  if (queueOf(machine).started !== before || reads[key(machine)] !== read) return undefined;
+
+  if (data && JSON.stringify(data) !== JSON.stringify(all()[key(machine)])) setShared("space-folders", { ...all(), [key(machine)]: data });
+  return data;
+}
+
 /**
  * @param {string | null} machine
  * @param {(data: Folders) => Folders} change
  */
 export function saveFolders(machine, change) {
-  /** @param {Folders} data */
-  const next = (data) => ({ ...change(data), version: versionOf(data), at: Date.now() });
-  const base = folders(machine), shown = next(base);
+  const shown = apply(folders(machine), [{ change, shown: folders(machine) }]);
   setShared("space-folders", { ...all(), [key(machine)]: shown });
 
-  let queue = saving[key(machine)];
-  if (!queue || (queue.pending > 0 && Date.now() - queue.moved > STUCK)) {
-    queue = saving[key(machine)] = { tail: Promise.resolve(), pending: 0, moved: Date.now() };
+  let queue = queueOf(machine);
+  if (queue.running && Date.now() - queue.moved > STUCK) {
+    report(`folders write ${key(machine)}`, "Folders not saved", `A save of ${where(machine)} did not finish, so the change before it may not be stored.`);
+    queue = saving[key(machine)] = { waiting: queue.waiting.splice(0), running: null, moved: 0, started: queue.started };
   }
 
-  if (queue.pending === 0) queue.moved = Date.now();
-  queue.pending++;
-  return queue.tail = queue.tail.then(async () => {
+  queue.waiting.push({ change, shown });
+  queue.started++;
+  queue.running ??= drain(machine, queue);
+  return queue.running;
+}
+
+/**
+ * @param {string | null} machine
+ * @param {Queue} queue
+ */
+async function drain(machine, queue) {
+  queue.moved = Date.now();
+  try {
+    while (queue.waiting.length) {
+      const failure = await store(machine, queue, queue.waiting.splice(0)).catch((error) => (error instanceof Unread ? error.message : null));
+      report(`folders write ${key(machine)}`, "Folders not saved", failure);
+    }
+  } finally {
+    queue.running = null;
+  }
+}
+
+// Writes `batch` applied to the file as read, and shows that with the changes still waiting on top; the problem, if
+//  the write failed twice.
+/**
+ * @param {string | null} machine
+ * @param {Queue} queue
+ * @param {Waiting[]} batch
+ */
+async function store(machine, queue, batch) {
+  let failure = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
     queue.moved = Date.now();
     const read = await readFolders(machine);
-    const data = read && newer(read, base) ? next(read) : shown;
-    if (data !== shown) setShared("space-folders", { ...all(), [key(machine)]: data });
+    const data = read ? apply(read, batch) : batch[batch.length - 1].shown;
+    setShared("space-folders", { ...all(), [key(machine)]: apply(data, queue.waiting) });
 
-    if (checking()) return;
+    if (checking()) return null;
 
     queue.moved = Date.now();
-    await exec("sh", ["-c", `mkdir -p ~/.config && printf '%s\\n' "$1" > ${FILE}.tmp && mv ${FILE}.tmp ${FILE}`, "sh", JSON.stringify(data)], { on: machine });
-  }).catch(() => null).finally(() => {
-    queue.pending--;
-    queue.moved = Date.now();
-  });
+    failure = await write(machine, `${JSON.stringify(data)}\n`, seen[key(machine)] ?? null).then(() => null, (error) => String(error));
+    if (failure === null) return null;
+  }
+
+  return `${where(machine)} could not be written: ${failure}`;
+}
+
+// This computer's file goes through `writeTextFile`, which takes up to 1 MiB (about 5000 archived spaces) and refuses
+//  a file changed since `before` was read. Herdr writes no file on another machine, so there a script does the same
+//  check with `cmp` and writes through a `.tmp` file; one `sh` argument carries the text, which fails past 128 KiB.
+const CHANGED = 75;
+const WRITE = `f="$HOME${FILE.slice(1)}"
+if [ "$3" = 1 ]; then printf '%s' "$2" | cmp -s - "$f" || exit ${CHANGED}; elif [ -e "$f" ]; then exit ${CHANGED}; fi
+mkdir -p "$HOME/.config" && printf '%s' "$1" > "$f.tmp" && mv "$f.tmp" "$f"`;
+/**
+ * @param {string | null} machine
+ * @param {string} text
+ * @param {string | null} before
+ */
+async function write(machine, text, before) {
+  if (!machine) {
+    await writeTextFile(`${home()}${FILE.slice(1)}`, text, before);
+    return;
+  }
+
+  const r = await exec("sh", ["-c", WRITE, "sh", text, before ?? "", before === null ? "0" : "1"], { on: machine });
+  if (r.code === CHANGED) throw new Error("it changed since it was read");
+  if (r.code !== 0) throw new Error(r.stderr.trim() || `sh exited with ${r.code}`);
 }
 
 // A space's folder set by hand, or `null` to follow its terminals until an agent runs in it (see `pinAgentSpaces` in `sidebar.js`).
