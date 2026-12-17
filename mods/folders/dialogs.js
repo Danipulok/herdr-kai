@@ -9,6 +9,7 @@ import { HEX, MARK, fillOf, hexHsl, hslHex } from "./colors.js";
 import { agentStartFolder, place } from "./rules.js";
 import { UPDATE, install, updatePrompt } from "./update.js";
 import { deleteFolder } from "./menus.js";
+import { forget } from "./archive.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {import("gpui-kit").Context} Context */
@@ -605,32 +606,44 @@ export class EditDialog {
   }
 }
 
-export class DeleteFolderDialog {
-  /** @param {{ id: string, machine: string | null, overlay: string }} state */
+export class DeleteDialog {
+  /** @param {{ folder: string | null, archived: string | null, machine: string | null, overlay: string }} state */
   constructor(state) {
     this.state = state;
   }
 
-  // Asks before Delete folder, as the `folder_delete` setting says; Enter deletes, Escape keeps.
+  // Asks before Delete folder or deleting an archived space, as the `folder_delete` setting says; Enter deletes, Escape keeps.
   /** @param {Theme} t */
   view(t) {
-    const { id, machine, overlay } = this.state, folder = folders(machine).list.find((x) => x.id === id);
-    if (!folder) return div();
+    const { folder: folderId, archived, machine, overlay } = this.state;
+    const folder = folders(machine).list.find((x) => x.id === folderId);
+    const space = (folders(machine).archive ?? []).find((x) => x.id === archived);
+    const tabs = space?.tabs.length ?? 0;
+    const ask = space ? {
+      title: `Delete the archived space "${space.label}"?`,
+      body: `It leaves the archive with its ${tabs === 1 ? "tab" : `${tabs} tabs`}, and Restore can no longer bring it back. The agents' chats stay in each agent's own history.`,
+      keep: "Keep the space", confirm: "Delete space", remove: () => forget(machine, space.id),
+    } : folder ? {
+      title: `Delete the folder "${folder.name}"?`,
+      body: "Its spaces go where the other folders' rules put them, and its archived spaces stay, in no folder.",
+      keep: "Keep the folder", confirm: "Delete folder", remove: () => deleteFolder(machine, folder.id),
+    } : null;
+    if (!ask) return div();
 
     const { button } = dialogParts(t);
-    const remove = () => { deleteFolder(machine, id); closeOverlay(overlay); };
+    const remove = () => { ask.remove(); closeOverlay(overlay); };
     return v_flex().id("folder-delete").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
       .on_key_down((e) => {
         if (e.key === "escape") closeOverlay(overlay);
         if (e.key === "enter") remove();
       })
-      .child(div().text_size(15).font_semibold().child(`Delete the folder "${folder.name}"?`))
-      .child(div().text_size(12.5).text_color(t.muted).child("Its spaces go where the other folders' rules put them, and its archived spaces stay, in no folder."))
+      .child(div().text_size(15).font_semibold().child(ask.title))
+      .child(div().text_size(12.5).text_color(t.muted).child(ask.body))
       .child(h_flex().pt(4).gap(8).justify_end()
-        .child(button("folder-delete-keep", "Keep the folder", false, () => closeOverlay(overlay)))
+        .child(button("folder-delete-keep", ask.keep, false, () => closeOverlay(overlay)))
         .child(h_flex().id("folder-delete-confirm").h(32).px(14).flex_none().items_center().rounded(8).bg(t.ansi1)
           .text_color(t.popover).text_size(12.5).font_medium().cursor_pointer().hover((el) => el.opacity(0.88))
-          .on_click(remove).child("Delete folder")));
+          .on_click(remove).child(ask.confirm)));
   }
 }
 

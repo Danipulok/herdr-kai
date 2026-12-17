@@ -5,7 +5,7 @@ import { props, theme } from "herdr";
 import { readingOnce } from "./store.js";
 import { recordFailures } from "./handoff.js";
 import { SettingsDialog } from "./settings-dialog.js";
-import { DeleteFolderDialog, EditDialog, UpdateDialog } from "./dialogs.js";
+import { DeleteDialog, EditDialog, UpdateDialog } from "./dialogs.js";
 import { archiveMenuView, archivedMenuView, folderMenuView, spaceMenuView } from "./menus.js";
 import { Sidebar } from "./sidebar.js";
 import { footerView } from "./footer.js";
@@ -27,10 +27,10 @@ const menu = (view, state) => ({ view: (t) => view(t, state) });
  * @returns {Screen}
  */
 function screenOf(cx) {
-  const { footer, update, settings, deleteFolder, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
+  const { footer, update, settings, deleteFolder = null, deleteArchived = null, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
   if (footer) return { view: footerView };
   if (settings) return new SettingsDialog(overlay, cx);
-  if (deleteFolder) return new DeleteFolderDialog({ id: deleteFolder, machine, overlay });
+  if (deleteFolder || deleteArchived) return new DeleteDialog({ folder: deleteFolder, archived: deleteArchived, machine, overlay });
   if (update) return new UpdateDialog(overlay);
   if (folderMenu) return menu(folderMenuView, { id: folderMenu, machine, overlay });
   if (archivedMenu) return menu(archivedMenuView, { id: archivedMenu, machine, overlay });

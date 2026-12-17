@@ -53,7 +53,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - A folder head shows a colored tile, the name, a `+` for a new space in it, the count of its spaces and a fold arrow. Click the head to fold it.
 - Folded, the head still shows the most urgent agent state of its spaces (a spinner or a dot).
 - Drag a head to reorder folders.
-- Right-click a head: color swatches, New space here, Edit folder…, Delete folder… in red. Delete asks first (Deleting a folder in [Mod settings](#settings) can turn that off).
+- Right-click a head: color swatches, New space here, Edit folder…, Delete folder… in red. Delete asks first (Deleting a folder, archived space or agent in [Mod settings](#settings) can turn that off).
 - Edit folder:
   - Name.
   - Start new spaces in: the directory its `+` and New space here open a space in, with Choose… and path completion. A path that is not a directory shows an error.
@@ -90,11 +90,11 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 <summary><b>Archive</b>: put a space away with its tabs, restore it later</summary>
 
 <img src="docs/features/archive.png" width="300" alt="An open Archive row listing two archived spaces with their age, the hovered one showing its restore button">
-<img src="docs/features/archive-menu.png" width="425" alt="The right-click menu of an archived space: Edit space, Restore, resume the chat; Restore with a new chat; Delete">
+<img src="docs/features/archive-menu.png" width="425" alt="The right-click menu of an archived space: Edit space, Restore, resume the chat; Restore with a new chat; Delete…">
 
 - Archive a space from its right-click menu, the hover button, or `ctrl-shift-w` / `cmd-shift-w`. Each tab's name, directory, agent and chat are recorded, then the space closes.
 - A folder ends with an `Archive N` row. Open, it lists the archived spaces newest first with their age (`5h`, `3d`). Archiving or restoring a space folds it.
-- Hover an archived row for its restore button, Shift-click it to restore the other way; right-click it for Edit space… (its name, color and how its agent chat restores), both restores and Delete. A space keeps its color, pinned folder and restore choice through the archive; its row there stays grey.
+- Hover an archived row for its restore button, Shift-click it to restore the other way; right-click it for Edit space… (its name, color and how its agent chat restores), both restores and Delete…, which asks first unless Deleting a folder, archived space or agent is set to `now`. A space keeps its color, pinned folder and restore choice through the archive; its row there stays grey.
 - Restore checks each directory still exists, opens the space and its tabs, and where an agent was recorded resumes its chat (`claude --resume <session>`, `codex resume <session>`) or starts a new one of the same agent in the folder the tab was in. Which one is set per space, per folder or for every folder, as [Configuration](#configuration) shows. The commands of each agent: [Agent commands](#agent-commands).
 
 </details>
@@ -154,7 +154,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 ### Settings
 
 <img src="docs/features/settings.png" width="400" alt="Mod settings at its Agents section: Finished agent toast, Finished agent wait, Restored agent tab and Chat recovery wait, each with its presets and a field for any number">
-<img src="docs/features/settings-spaces.png" width="400" alt="Mod settings at its Spaces section: Agent state on spaces, Git on spaces, Deleting a folder and Git refresh">
+<img src="docs/features/settings-spaces.png" width="400" alt="Mod settings at its Spaces section: Agent state on spaces, Git on spaces, Deleting a folder, archived space or agent and Git refresh">
 
 The bottom of the sidebar has two buttons: Settings opens Herdr's own settings window, and Mod settings opens the mods' settings. Its list at the left has Agents, Spaces and Updates for the options below, and Agent commands for the agents and their commands (see [Agent commands](#agent-commands)). A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved half a second after you stop typing; a number under its minimum is refused with a note under the field. Everything is saved to `~/.config/herdr-mods/settings.json`, and the mods read it again within a few seconds, so a change shows without a restart and you can also edit the file by hand.
 
@@ -166,7 +166,7 @@ The bottom of the sidebar has two buttons: Settings opens Herdr's own settings w
 | Agents | Chat recovery wait | `recovery_wait` | seconds, 1 or more | 60 | How long a recovered terminal busy with something else is waited for before its chat is dropped. |
 | Spaces | Agent state on spaces | `space_status` | `bar`, `mark`, `hide` | `bar` | How a space shows that its agent works, waits for you or is done: a thin bar at its left edge, a spinner or dot at its right end, or nothing, not even on a folded folder. |
 | Spaces | Git on spaces | `space_git` | `all`, `counts`, `hide` | `all` | What a space shows after its name: its repo, branch and commits to push or pull, only the counts, or nothing. |
-| Spaces | Deleting a folder | `folder_delete` | `ask`, `now` | `ask` | Whether Delete folder… asks first. Either way its spaces go where the other folders' rules put them. |
+| Spaces | Deleting a folder, archived space or agent | `folder_delete` | `ask`, `now` | `ask` | Whether deleting a folder, an archived space or one of your agents (Delete or Back to stock in Agent commands) asks first. A folder's spaces go where the other folders' rules put them. |
 | Spaces | Git refresh | `git_refresh` | seconds, 5 or more | 60 | How often the spaces' git info is read again when nothing in the folder changed. |
 | Updates | Update check | `update_check` | hours, 0 for off | 6 | How often the mods look for a new release ([Update checks](#update-checks)). 0 turns it off. |
 
@@ -188,7 +188,7 @@ Git on spaces (`acme-web` is on `login-page` with 2 commits to push, `blog` is 1
 | --- | --- | --- |
 | <img src="docs/features/space-status-bar.png" width="250" alt="acme-web showing its branch login-page and a green up arrow 2, blog a red down arrow 1"> | <img src="docs/features/space-git-counts.png" width="250" alt="acme-web showing only a green up arrow 2, blog a red down arrow 1"> | <img src="docs/features/space-git-hide.png" width="250" alt="Spaces showing no git info"> |
 
-Deleting a folder set to `ask`, and the Updates section:
+Deleting a folder, archived space or agent set to `ask`, and the Updates section:
 
 <img src="docs/features/folder-delete.png" width="400" alt="The question Delete the folder personal?, saying its spaces go where the other folders' rules put them and its archived spaces stay, in no folder, with Keep the folder and a red Delete folder">
 <img src="docs/features/settings-updates.png" width="400" alt="Mod settings at its Updates section: Update check with 6 hours, Daily, Off and a field for any number of hours">
@@ -226,7 +226,7 @@ Shift-click a restore button, or pick from an archived space's right-click menu,
 
 <img src="docs/features/settings-agents.png" width="400" alt="The Agent commands section of Mod settings: a search field, the installed agents, Not installed folded with its count, a link to the built-in list, and Open the folder, Add alias, Add agent">
 
-Which programs are agents, and how each starts, resumes and finds its chat, is data: `mods/folders/agents.json` in this repo is the stock table, and `~/.config/herdr-mods/agents.json` holds your own. The Agent commands section of [Mod settings](#settings) shows them in three groups: the ones you changed or added, the installed ones, and the ones not installed, folded. Search finds any of them, and hovering one shows its commands. Click an agent to change its commands (only what differs from the stock one is written), or right-click it for Edit, Back to stock (removes your entry) and Delete (an agent or alias you added); both ask first. Add agent makes a new one, Add alias another name of one, Open the folder shows the folder of your file in the file manager, and the built-in list link opens the stock table. Your file is merged over the stock one field by field, and `find` key by key; an agent you name there is added, and `null` removes an agent or one of its fields. Both are read again within 5 seconds of a change. A file that is not JSON is not used, an agent the merge leaves in the wrong shape is skipped while the others still work, and a toast says which and why.
+Which programs are agents, and how each starts, resumes and finds its chat, is data: `mods/folders/agents.json` in this repo is the stock table, and `~/.config/herdr-mods/agents.json` holds your own. The Agent commands section of [Mod settings](#settings) shows them in three groups: the ones you changed or added, the installed ones, and the ones not installed, folded. Search finds any of them, and hovering one shows its commands. Click an agent to change its commands (only what differs from the stock one is written), or right-click it for Edit, Back to stock (removes your entry) and Delete (an agent or alias you added); both ask first unless `folder_delete` is `now`. Add agent makes a new one, Add alias another name of one, Open the folder shows the folder of your file in the file manager, and the built-in list link opens the stock table. Your file is merged over the stock one field by field, and `find` key by key; an agent you name there is added, and `null` removes an agent or one of its fields. Both are read again within 5 seconds of a change. A file that is not JSON is not used, an agent the merge leaves in the wrong shape is skipped while the others still work, and a toast says which and why.
 
 ```json
 {

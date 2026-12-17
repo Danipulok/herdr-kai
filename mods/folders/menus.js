@@ -123,11 +123,15 @@ export function archivedMenuView(t, menu) {
    * @param {string} choice
    */
   const restoreItem = (key, choice) => item(key, RESTORE_LABEL[choice], "mods/folders/archive-restore.svg", () => sidebarJob({ do: "restore", machine, id, mode: choice }));
+  const ask = setting("folder_delete") === "ask";
+  const remove = () => ask
+    ? openOverlay({ mod: "folders", kind: "dialog", width: 420, props: { deleteArchived: id, machine } })
+    : forget(machine, id);
   return v_flex().id("archived-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
     .child(item("archived-edit", "Edit space…", "mods/workspace-chrome/square-pen.svg", () => openOverlay({ mod: "folders", kind: "dialog", width: 460, props: { editArchived: id, machine } })))
     .child(restoreItem("archived-restore", mode))
     .child(restoreItem("archived-restore-other", otherMode(mode)))
-    .child(item("archived-delete", "Delete", "mods/folders/trash.svg", () => forget(machine, id), t.ansi1));
+    .child(item("archived-delete", ask ? "Delete…" : "Delete", "mods/folders/trash.svg", remove, t.ansi1));
 }
 
 // An archive's right-click menu: how its folder restores an agent tab.

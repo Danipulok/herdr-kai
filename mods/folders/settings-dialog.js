@@ -422,14 +422,16 @@ export class SettingsDialog {
     }, cx));
   }
 
-  // Asks before dropping the user's entry for agent `id` (Delete or Back to stock), from its menu or its edit form.
+  // Drops the user's entry for agent `id` (Delete or Back to stock), from its menu or its edit form; asks first as the
+  //  `folder_delete` setting says.
   /**
    * @param {string} id
    * @param {Context} cx
    */
   askDelete(id, cx) {
     this.closeEdit();
-    this.deleting = id;
+    if (setting("folder_delete") === "ask") this.deleting = id;
+    else this.forget(id, cx);
     cx.notify();
   }
 
@@ -517,6 +519,7 @@ export class SettingsDialog {
   agentsTab(t) {
     /** @type {Record<string, string>} */
     const tag = { added: "Added", changed: "Changed", hidden: "Deleted" };
+    const asks = setting("folder_delete") === "ask" ? "…" : "";
     /** @param {string} key @param {string} label @param {string} icon @param {(cx: Context) => void} action @param {import("gpui-kit").Color | null} [tone] */
     const menuItem = (key, label, icon, action, tone = null) => h_flex().id(key).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
       .text_color(tone ?? t.foreground).hover((el) => el.bg(t.hover))
@@ -527,8 +530,8 @@ export class SettingsDialog {
     const menu = ({ id, state }) => v_flex().id("agent-menu").w(190).p(5).gap(1).rounded(8).border_1().border_color(t.border).bg(t.popover).text_size(12.5)
       .on_mouse_down_out((_e, cx) => { this.menuFor = null; cx.notify(); })
       .child(menuItem("agent-menu-edit", "Edit…", "mods/workspace-chrome/square-pen.svg", (cx) => this.edit(id, cx)))
-      .when(state === "changed" || state === "hidden", (el) => el.child(menuItem("agent-menu-stock", "Back to stock…", "mods/folders/archive-restore.svg", (cx) => this.askDelete(id, cx))))
-      .when(state === "added" || state === "alias", (el) => el.child(menuItem("agent-menu-delete", "Delete…", "mods/folders/trash.svg", (cx) => this.askDelete(id, cx), t.ansi1)));
+      .when(state === "changed" || state === "hidden", (el) => el.child(menuItem("agent-menu-stock", `Back to stock${asks}`, "mods/folders/archive-restore.svg", (cx) => this.askDelete(id, cx))))
+      .when(state === "added" || state === "alias", (el) => el.child(menuItem("agent-menu-delete", `Delete${asks}`, "mods/folders/trash.svg", (cx) => this.askDelete(id, cx), t.ansi1)));
     /** @param {Row} agentRow */
     const row = (agentRow) => Popup.new(`agent-popup-${agentRow.id}`, rowView(agentRow)).anchor("top_right")
       .when(this.menuFor === agentRow.id, (el) => el.content(menu(agentRow)));
@@ -617,6 +620,7 @@ export class SettingsDialog {
     const { button, field, choice } = dialogParts(t);
     const { id, alias } = editing;
     const row = id ? this.agents().find((agent) => agent.id === id) : null;
+    const asks = setting("folder_delete") === "ask" ? "…" : "";
     /** @type {[string, string][]} */
     const bases = this.bases().map((base) => [base.id, base.name]);
     return v_flex().id("agent-edit").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
@@ -632,8 +636,8 @@ export class SettingsDialog {
       .when(!alias || Boolean(id), (el) => el.children(COMMANDS.map(([key, label]) => field(label, this.inputs[key], key === "resume" ? "{session} is where the chat's id goes." : null))))
       .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])
       .child(h_flex().pt(4).gap(8)
-        .when(row?.state === "changed" || row?.state === "hidden", (el) => el.child(button("agent-stock", "Back to stock…", false, (_e, cx) => row && this.askDelete(row.id, cx))))
-        .when(row?.state === "added" || row?.state === "alias", (el) => el.child(button("agent-delete", "Delete…", false, (_e, cx) => row && this.askDelete(row.id, cx)).text_color(t.ansi1)))
+        .when(row?.state === "changed" || row?.state === "hidden", (el) => el.child(button("agent-stock", `Back to stock${asks}`, false, (_e, cx) => row && this.askDelete(row.id, cx))))
+        .when(row?.state === "added" || row?.state === "alias", (el) => el.child(button("agent-delete", `Delete${asks}`, false, (_e, cx) => row && this.askDelete(row.id, cx)).text_color(t.ansi1)))
         .child(div().flex_1())
         .child(button("agent-cancel", "Cancel", false, (_e, cx) => { this.closeEdit(); cx.notify(); }))
         .child(button("agent-save", "Save", true, (_e, cx) => this.saveEdit(cx))));
