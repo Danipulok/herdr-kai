@@ -33,7 +33,7 @@ typecheck:
 
 # What `deploy` checks: a release's `just deploy` also runs on a machine with no Node, through Update.
 _load:
-    for mod in mods/*/; do herdr-app check "$mod"; done
+    for mod in mods/*/; do herdr-app check "$mod" || exit 1; done
     cmp mods/toast-filter/handoff.js mods/agent-list/handoff.js
     cmp mods/toast-filter/handoff.js mods/folders/handoff.js
 
