@@ -20,7 +20,7 @@ export const MIGRATIONS = {
     // 2: an archived tab of a release that resumed only Claude Code kept its `session` with no `agent`.
     async (data) => ({
       ...data,
-      archive: (Array.isArray(data.archive) ? data.archive : []).map((entry) => ({
+      archive: (data.archive ?? []).map((/** @type {Record<string, any>} */ entry) => ({
         ...entry,
         tabs: (entry.tabs ?? []).map((/** @type {Record<string, any>} */ tab) => (tab.session && !tab.agent ? { ...tab, agent: "claude" } : tab)),
       })),
@@ -121,6 +121,26 @@ export async function writeJson(kind, before, change) {
   const written = await writeTextFile(path, text, before).then(() => true, () => false);
   if (written && kind === "settings") forgetStopChecking();
   return written;
+}
+
+/** @param {unknown} error */
+export const message = (error) => (error instanceof Error ? error.message : String(error));
+
+// Writes `text` to `path` unless it changed since `before` was read; why it was not written, or `null`. Herdr refuses
+//  a changed file in words meant for its editor ("Reload before saving; your draft is still here"), so a file found
+//  changed after a failed write is said in the mods' own words.
+//  https://github.com/herdrdev/herdr-app/blob/4e6c8b3b3a146925aeae9069d4c06d328c2c44a1/src/mod_files.rs#L53-L58
+/**
+ * @param {string} path
+ * @param {string} text
+ * @param {string | null} before
+ */
+export async function writeFile(path, text, before) {
+  const failure = await writeTextFile(path, text, before).then(() => null, message);
+  if (failure === null) return null;
+
+  const now = await readTextFile(path).catch(() => null);
+  return now === before ? failure : "it changed since it was read";
 }
 
 // Settings step 2 has stored what 1.5.0's `off` flag meant, so the flag goes: shared state outlives the file, and a

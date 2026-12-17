@@ -106,6 +106,42 @@ files.set(FOLDERS_FILE, "{ \"list\": [{ \"id\": \"f1\", \"name\": \"work\" }], }
 await readFolders(null).catch(() => null);
 expect("the same typo again after a fix: a second toast", notified.length, 2);
 
+reset({ [FOLDERS_FILE]: JSON.stringify({ list: [], of: {}, archive: { a1: {} }, at: 5, version: 3 }) });
+await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
+expect("a folders file of the wrong shape: left as it was, a toast names the key", [stored()?.pins, notified.map((/** @type {any} */ toast) => toast.body)], [undefined, ["~/.config/herdr-space-folders.json: its \"archive\" is not a list. Until it is fixed, changes made here are not saved."]]);
+
+/** @type {[string, unknown, string][]} */
+const WRONG = [
+  ["a version 1 file whose archive is not a list", { list: [], of: {}, archive: { a1: {} }, at: 5 }, "its \"archive\" is not a list"],
+  ["a folders file whose of is a list", { list: [], of: [], archive: [], at: 5, version: 3 }, "its \"of\" is not an object"],
+  ["a folders file with an archived entry that is not an object", { list: [], of: {}, archive: [1], at: 5, version: 3 }, "its \"archive\" holds an entry that is not an object"],
+  ["a folders file with an archived entry whose tabs are not a list", { list: [], of: {}, archive: [{ id: "a1", tabs: {} }], at: 5, version: 3 }, "an entry of its \"archive\" has \"tabs\" that is not a list"],
+];
+for (const [name, data, why] of WRONG) {
+  // A good read first clears the toast an earlier case left, which `report` does not show twice.
+  reset({ [FOLDERS_FILE]: "{}" });
+  await readFolders(null);
+  reset({ [FOLDERS_FILE]: JSON.stringify(data) });
+  await saveFolders(null, (folders) => ({ ...folders, pins: { s1: "/w" } }));
+  expect(`${name}: left as it was, a toast says why`, [files.get(FOLDERS_FILE), notified.map((/** @type {any} */ toast) => toast.body)], [JSON.stringify(data), [`~/.config/herdr-space-folders.json: ${why}. Until it is fixed, changes made here are not saved.`]]);
+}
+
+reset({ [FOLDERS_FILE]: JSON.stringify({ list: [{ id: "f1", name: "work" }], of: {}, archive: [], at: 5, version: 3 }) });
+sharedState.set("space-folders", { "": { list: [], of: {}, archive: [], at: 5, version: 3 } });
+await saveFolders(null, (folders) => {
+  if (folders.list.length) throw new Error("a change that cannot apply");
+  return folders;
+});
+expect("a change that throws on the file as read: a toast names the file", notified.map((/** @type {any} */ toast) => toast.body), ["~/.config/herdr-space-folders.json: a change that cannot apply"]);
+
+reset({});
+hooks.afterRead = () => {
+  hooks.afterRead = null;
+  remoteFiles.set("box", JSON.stringify({ list: [{ id: "f9", name: "made there" }], of: {}, archive: [], at: 5, version: 3 }));
+};
+await saveFolders("box", (folders) => ({ ...folders, pins: { s1: "/w" } }));
+expect("a remote file made after a read found none: kept under the change", [box()?.list, box()?.pins], [[{ id: "f9", name: "made there" }], { s1: "/w" }]);
+
 const SAVED = { list: [{ id: "f1", name: "work" }], of: {}, archive: [], at: 5, version: 3 };
 reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
 sharedState.set("space-folders", { "": await readFolders(null) });

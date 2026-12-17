@@ -2,9 +2,10 @@
 //  and the shared keys the sidebar and its overlays hand each other.
 
 import * as herdr from "herdr";
-import { checking, exec, home, run, writeTextFile } from "herdr";
+import { checking, exec, home, run } from "herdr";
+import { object } from "./agent-shape.js";
 import { report } from "./agents.js";
-import { currentVersion, migrate, versionOf } from "./migrations.js";
+import { currentVersion, message, migrate, versionOf, writeFile } from "./migrations.js";
 
 /** @typedef {import("./types.js").Folders} Folders */
 
@@ -79,20 +80,38 @@ const seen = {};
 const MISSING = 3;
 const READ = `[ -e ${FILE} ] || exit ${MISSING}; cat ${FILE}`;
 
-// A file that could not be read, or a machine that did not answer.
-export class Unread extends Error {}
+// A file that does not parse or holds the wrong shape; `readFolders` has raised its toast.
+class Broken extends Error {}
+// The keys of a folders file that hold a list, and those that hold an object.
+const LISTS = ["list", "archive"];
+const OBJECTS = ["of", "colors", "pins", "restores"];
+
+// What is of the wrong shape in a parsed folders file, or `null`: checked before `migrate`, whose steps read it.
+/** @param {unknown} data */
+function wrongShape(data) {
+  if (!object(data)) return "it holds no folders object";
+
+  const wrong = [...LISTS.filter((name) => name in data && !Array.isArray(data[name])), ...OBJECTS.filter((name) => name in data && !object(data[name]))][0];
+  if (wrong) return `its "${wrong}" is not ${LISTS.includes(wrong) ? "a list" : "an object"}`;
+
+  const entry = LISTS.find((name) => (data[name] ?? []).some((/** @type {unknown} */ each) => !object(each)));
+  if (entry) return `its "${entry}" holds an entry that is not an object`;
+
+  const tabs = (data.archive ?? []).some((/** @type {Record<string, unknown>} */ each) => "tabs" in each && !Array.isArray(each.tabs));
+  return tabs ? `an entry of its "archive" has "tabs" that is not a list` : null;
+}
 
 // A machine's file, upgraded when an older version of the mods wrote it (see `migrations.js`); the next save stores it.
 //  `null` when there is none yet, or it is empty, unless the last read found one: then it was deleted, which starts
 //  over with no folders. A file that does not parse throws, with a toast, so no save replaces what its owner can still
-//  fix; one that cannot be read throws `Unread`.
+//  fix; so does one of the wrong shape, or one that cannot be read.
 /**
  * @param {string | null} machine
  * @returns {Promise<Folders | null>}
  */
 export async function readFolders(machine) {
-  const r = await exec("sh", ["-c", READ], { on: machine }).catch((error) => ({ code: -1, stdout: "", stderr: String(error) }));
-  if (r.code !== 0 && r.code !== MISSING) throw new Unread(`${where(machine)} could not be read: ${r.stderr.trim() || `sh exited with ${r.code}`}`);
+  const r = await exec("sh", ["-c", READ], { on: machine }).catch((error) => ({ code: -1, stdout: "", stderr: message(error) }));
+  if (r.code !== 0 && r.code !== MISSING) throw new Error(`it could not be read: ${r.stderr.trim() || `sh exited with ${r.code}`}`);
 
   const text = r.code === MISSING ? null : r.stdout;
   if (!text?.trim()) {
@@ -107,12 +126,12 @@ export async function readFolders(machine) {
   try {
     d = JSON.parse(text);
   } catch (error) {
-    why = error instanceof Error ? error.message : String(error);
+    why = message(error);
   }
 
-  if (!why && (!d || typeof d !== "object" || Array.isArray(d))) why = "it holds no folders object";
+  why ??= wrongShape(d);
   report(`folders ${key(machine)}`, "Folders not saved", why && `${where(machine)}: ${why}. Until it is fixed, changes made here are not saved.`);
-  if (why) throw new Error(`${where(machine)}: ${why}`);
+  if (why) throw new Broken(`${where(machine)}: ${why}`);
 
   const upgraded = /** @type {Partial<Folders>} */ (await migrate("folders", d, machine));
   seen[key(machine)] = text;
@@ -227,7 +246,7 @@ async function drain(machine, queue) {
   queue.moved = Date.now();
   try {
     while (queue.waiting.length) {
-      const failure = await store(machine, queue, queue.waiting.splice(0)).catch((error) => (error instanceof Unread ? error.message : null));
+      const failure = await store(machine, queue, queue.waiting.splice(0)).catch((error) => (error instanceof Broken ? null : `${where(machine)}: ${message(error)}`));
       report(`folders write ${key(machine)}`, "Folders not saved", failure);
     }
   } finally {
@@ -253,7 +272,7 @@ async function store(machine, queue, batch) {
     if (checking()) return null;
 
     queue.moved = Date.now();
-    failure = await write(machine, `${JSON.stringify(data)}\n`, seen[key(machine)] ?? null).then(() => null, (error) => String(error));
+    failure = await write(machine, `${JSON.stringify(data)}\n`, seen[key(machine)] ?? null);
     if (failure === null) return null;
   }
 
@@ -273,14 +292,11 @@ mkdir -p "$HOME/.config" && printf '%s' "$1" > "$f.tmp" && mv "$f.tmp" "$f"`;
  * @param {string | null} before
  */
 async function write(machine, text, before) {
-  if (!machine) {
-    await writeTextFile(`${home()}${FILE.slice(1)}`, text, before);
-    return;
-  }
+  if (!machine) return writeFile(`${home()}${FILE.slice(1)}`, text, before);
 
-  const r = await exec("sh", ["-c", WRITE, "sh", text, before ?? "", before === null ? "0" : "1"], { on: machine });
-  if (r.code === CHANGED) throw new Error("it changed since it was read");
-  if (r.code !== 0) throw new Error(r.stderr.trim() || `sh exited with ${r.code}`);
+  const r = await exec("sh", ["-c", WRITE, "sh", text, before ?? "", before === null ? "0" : "1"], { on: machine }).catch((error) => ({ code: -1, stderr: message(error) }));
+  if (r.code === CHANGED) return "it changed since it was read";
+  return r.code === 0 ? null : r.stderr.trim() || `sh exited with ${r.code}`;
 }
 
 // A space's folder set by hand, or `null` to follow its terminals until an agent runs in it (see `pinAgentSpaces` in `sidebar.js`).
