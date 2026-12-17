@@ -87,7 +87,7 @@ export async function agentTable() {
   const broken = Object.keys(merged).filter((id) => !valid(merged[id]));
   for (const id of broken) delete merged[id];
 
-  const names = broken.map((id) => `"${id}" in ${id in custom ? CUSTOM : STOCK}`).join(", ");
+  const names = broken.map((id) => `"${id}" in ${Object.hasOwn(custom, id) ? CUSTOM : STOCK}`).join(", ");
   const why = "each needs a fresh command, or a type naming an agent it works like; match, resume and continue, where given, are non-empty lists of strings, resume holding {session}; a find needs run and session, and title where pick is title, as Agent commands in the README says";
   report("broken", "Agents skipped", broken.length ? `${names}: ${why}` : null);
 

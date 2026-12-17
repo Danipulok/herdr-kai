@@ -97,6 +97,9 @@ const unitName = { s: "seconds", h: "hours" };
 const AGENT_COMMANDS = "Agent commands";
 // How long typing in a number field pauses before the number is saved.
 const TYPING_PAUSE = 500;
+// An agent change the file as read just before the write does not allow; its message is shown in the form.
+class Refused extends Error {}
+
 /** @param {string} path */
 const shown = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
 
@@ -142,11 +145,18 @@ export class SettingsDialog {
     // One settings save at a time, so each reads the file the one before it wrote.
     /** @type {Promise<unknown>} */
     this.saving = Promise.resolve();
+    // One agent save at a time, each applied to the file as it is just before its write.
+    /** @type {Promise<unknown>} */
+    this.savingAgents = Promise.resolve();
+    // What each number field was last set to; only a text that differs is the person's own and saved.
+    /** @type {Record<string, string>} */
+    this.shownNumbers = {};
     this.search = InputState.new({ value: "", placeholder: "Search agents" });
     this.search.on("change", (_e, cx) => cx.notify());
     /** @type {Record<string, TextState>} */
     this.numbers = Object.fromEntries(SETTINGS.filter((spec) => spec.unit).map((spec) => {
-      const input = InputState.new({ value: String(setting(spec.key)), placeholder: String(spec.default) });
+      this.shownNumbers[spec.key] = String(setting(spec.key));
+      const input = InputState.new({ value: this.shownNumbers[spec.key], placeholder: String(spec.default) });
       input.on("submit", (_e, cx) => this.typeSetting(spec, cx));
       input.on("blur", (_e, cx) => this.typeSetting(spec, cx));
       input.on("change", (_e, cx) => {
@@ -158,9 +168,11 @@ export class SettingsDialog {
     this.load(cx);
     cx.spawn(async (cx) => {
       await readSettings();
-      for (const [key, input] of Object.entries(this.numbers)) input.set_value(String(setting(key)));
-      cx.notify();
+      this.showNumbers(cx);
     });
+    // A hand edit of either file shows within a few seconds (the sidebar reads `settings.json` every 3 s).
+    cx.timer.every(3000, (cx) => this.showNumbers(cx));
+    cx.timer.every(5000, (cx) => { if (!this.editing && !this.deleting) this.load(cx); });
     cx.spawn(async (cx) => {
       const known = await knownAgents().catch(() => []);
       this.names = Object.fromEntries(known.map((program) => [program.key, { name: program.name, installed: program.installed }]));
@@ -168,7 +180,7 @@ export class SettingsDialog {
     });
   }
 
-  // Reads both files again; `customText` is what a save must still find on disk.
+  // Reads both files again.
   /** @param {Context} cx */
   load(cx) {
     cx.spawn(async (cx) => {
@@ -182,6 +194,20 @@ export class SettingsDialog {
       this.custom = custom;
       cx.notify();
     });
+  }
+
+  // Each number field the person has not typed in since it was set shows the value the file holds now.
+  /** @param {Context} cx */
+  showNumbers(cx) {
+    for (const [key, input] of Object.entries(this.numbers)) {
+      const now = String(setting(key));
+      if (input.value().trim() !== this.shownNumbers[key] || now === this.shownNumbers[key]) continue;
+
+      this.shownNumbers[key] = now;
+      input.set_value(now);
+    }
+
+    cx.notify();
   }
 
   // Saves a picked or typed value of `spec`, unless it is one `spec` does not take.
@@ -207,7 +233,10 @@ export class SettingsDialog {
       const written = await write;
       if (!written) this.settingProblems[spec.key] = `${shown(SETTINGS_FILE)} could not be written: if it was edited by hand, check it is valid JSON, then try again.`;
       await readSettings();
-      if (!typing) this.numbers[spec.key]?.set_value(String(setting(spec.key)));
+      if (this.numbers[spec.key]) {
+        this.shownNumbers[spec.key] = String(setting(spec.key));
+        if (!typing) this.numbers[spec.key].set_value(this.shownNumbers[spec.key]);
+      }
       cx.notify();
     });
   }
@@ -218,7 +247,7 @@ export class SettingsDialog {
    */
   typeSetting(spec, cx, typing = false) {
     const text = this.numbers[spec.key].value().trim();
-    if (text === String(setting(spec.key)) || (typing && text === "")) return;
+    if (text === this.shownNumbers[spec.key] || (typing && text === "")) return;
 
     this.saveSetting(spec, text === "" ? NaN : Number(text), cx, typing);
   }
@@ -250,7 +279,7 @@ export class SettingsDialog {
       let agent = this.plain(id);
       const base = typeof agent?.type === "string" ? this.plain(agent.type) : null;
       if (base && !base.type) agent = { ...aliasOf(base, id), ...agent };
-      const state = own === undefined ? "stock" : typeof agent?.type === "string" ? "alias" : !(id in (this.stock ?? {})) ? "added" : own === null ? "hidden" : "changed";
+      const state = own === undefined ? "stock" : typeof agent?.type === "string" ? "alias" : !Object.hasOwn(this.stock ?? {}, id) ? "added" : own === null ? "hidden" : "changed";
       return { id, agent, state, name: this.names[id]?.name ?? id, installed: this.names[id]?.installed === true };
     });
     /** @param {Row} row */
@@ -287,9 +316,17 @@ export class SettingsDialog {
    * @param {Context} cx
    */
   async save(change, cx) {
-    // Not read yet: as a new file, which a file already on disk refuses.
-    if (!await writeJson("agents", this.customText ?? null, change)) {
-      this.problem = `${shown(CUSTOM)} could not be written: it is not valid JSON, or it changed since this dialog opened; fix it or open the dialog again.`;
+    const write = this.savingAgents.then(async () => writeJson("agents", await readTextFile(CUSTOM).catch(() => null), change));
+    this.savingAgents = write.catch(() => null);
+    const written = await write.catch((error) => error);
+    if (written instanceof Refused) {
+      this.problem = written.message;
+      cx.notify();
+      return;
+    }
+
+    if (written !== true) {
+      this.problem = `${shown(CUSTOM)} could not be written: if it was edited by hand, check it is valid JSON, then try again.`;
       cx.notify();
       return;
     }
@@ -310,7 +347,8 @@ export class SettingsDialog {
     const fail = (problem) => { this.problem = problem; cx.notify(); };
     const id = editing.id ?? this.name.value().trim();
     if (!id || !/^[\w.-]+$/.test(id)) return fail("Give the agent a name: letters, digits, dot, dash or underscore.");
-    if (!editing.id && (id in (this.stock ?? {}) || id in (this.custom ?? {}))) return fail(`${id} is already in the list; pick it there.`);
+    if (id === "version") return fail("version is the file's own key; pick another name.");
+    if (!editing.id && (Object.hasOwn(this.stock ?? {}, id) || Object.hasOwn(this.custom ?? {}, id))) return fail(`${id} is already in the list; pick it there.`);
 
     const base = editing.alias && this.worksLike ? this.plain(this.worksLike) : null;
     if (editing.alias && !base) return fail("Pick the agent it works like.");
@@ -326,21 +364,46 @@ export class SettingsDialog {
     }
 
     const stock = base ? aliasOf(base, id) : this.stock?.[id];
-    const kept = object(this.custom?.[id]) ? this.custom?.[id] : {};
-    /** @type {Entries} */
-    const own = base ? { ...kept, type: this.worksLike } : { ...kept };
-    for (const [key] of COMMANDS) {
-      if (!(key in typed)) continue;
+    const worksLike = this.worksLike;
+    // The entry as the user's file `custom` would keep it, built on what that file holds for the agent.
+    /** @param {Entries} custom */
+    const entry = (custom) => {
+      const kept = object(custom[id]) ? custom[id] : {};
+      /** @type {Entries} */
+      const own = base ? { ...kept, type: worksLike } : { ...kept };
+      for (const [key] of COMMANDS) {
+        if (!(key in typed)) continue;
 
-      delete own[key];
-      if (stock && same(typed[key], stock[key])) continue;
-      if (typed[key] || stock?.[key]) own[key] = typed[key];
-    }
+        delete own[key];
+        if (stock && same(typed[key], stock[key])) continue;
+        if (typed[key] || stock?.[key]) own[key] = typed[key];
+      }
 
-    const merged = stock ? mergeAgent(stock, own) : JSON.parse(JSON.stringify(own, (_key, value) => (value === null ? undefined : value)));
-    if (!valid(merged)) return fail("A new chat command is needed, and Resume a chat needs {session} where the chat's id goes.");
+      const merged = stock ? mergeAgent(stock, own) : JSON.parse(JSON.stringify(own, (_key, value) => (value === null ? undefined : value)));
+      return { own, merged };
+    };
+    // What is wrong with the agent as it would be stored: the typed commands, or a `find` kept in the file.
+    /** @param {Entries} merged */
+    const problem = (merged) => {
+      if (valid(merged)) return null;
+      if (valid({ ...merged, find: undefined })) return `The lookup (find) stored for ${id} in agents.json is not valid; fix it in the file, which Open the folder shows.`;
+      return "A new chat command is needed, and Resume a chat needs {session} where the chat's id goes.";
+    };
+
+    const wrong = problem(entry(this.custom ?? {}).merged);
+    if (wrong) return fail(wrong);
 
     cx.spawn((cx) => this.save((custom) => {
+      const { own, merged } = entry(editing.id ? custom : {});
+      // A second Save of the same new agent finds it written by the first.
+      if (!editing.id && Object.hasOwn(custom, id)) {
+        if (JSON.stringify(custom[id]) === JSON.stringify(stock ? own : merged)) return custom;
+        throw new Refused(`${id} is already in the list; pick it there.`);
+      }
+
+      const refused = problem(merged);
+      if (refused) throw new Refused(refused);
+
       if (!base && stock && Object.keys(own).length === 0) delete custom[id];
       else custom[id] = stock ? own : merged;
       return custom;
@@ -371,7 +434,7 @@ export class SettingsDialog {
   }
 
   // The folder holding the user's `agents.json` and `settings.json`, in the system's file manager; `agents.json` is
-  //  made with only its `version` first when missing, so the folder is there, and read again, so a save finds it.
+  //  made with only its `version` first when missing, so the folder is there.
   /** @param {Context} cx */
   async openFolder(cx) {
     if (this.customText === null) {
