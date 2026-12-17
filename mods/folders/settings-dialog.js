@@ -95,6 +95,8 @@ const same = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(ri
 const unitName = { s: "seconds", h: "hours" };
 
 const AGENT_COMMANDS = "Agent commands";
+// How long typing in a number field pauses before the number is saved.
+const TYPING_PAUSE = 500;
 /** @param {string} path */
 const shown = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
 
@@ -114,11 +116,20 @@ export class SettingsDialog {
     this.names = {};
     /** @type {Record<string, string>} */
     this.settingProblems = {};
+    /** @type {Record<string, import("gpui-kit").Task>} */
+    this.typing = {};
+    // One settings save at a time, so each reads the file the one before it wrote.
+    /** @type {Promise<unknown>} */
+    this.saving = Promise.resolve();
     /** @type {Record<string, TextState>} */
     this.numbers = Object.fromEntries(SETTINGS.filter((spec) => spec.unit).map((spec) => {
       const input = InputState.new({ value: String(setting(spec.key)), placeholder: String(spec.default) });
       input.on("submit", (_e, cx) => this.typeSetting(spec, cx));
       input.on("blur", (_e, cx) => this.typeSetting(spec, cx));
+      input.on("change", (_e, cx) => {
+        this.typing[spec.key]?.cancel();
+        this.typing[spec.key] = cx.timer.after(TYPING_PAUSE, (cx) => this.typeSetting(spec, cx, true));
+      });
       return [spec.key, input];
     }));
     this.load(cx);
@@ -156,7 +167,7 @@ export class SettingsDialog {
    * @param {unknown} value
    * @param {Context} cx
    */
-  saveSetting(spec, value, cx) {
+  saveSetting(spec, value, cx, typing = false) {
     if (!settingTakes(spec, value)) {
       this.settingProblems[spec.key] = `A whole or decimal number of ${unitName[spec.unit ?? ""]}, ${spec.min} or more.`;
       cx.notify();
@@ -164,12 +175,16 @@ export class SettingsDialog {
     }
 
     delete this.settingProblems[spec.key];
-    cx.spawn(async (cx) => {
+    const write = this.saving.then(async () => {
       const before = await readTextFile(SETTINGS_FILE).catch(() => null);
-      const written = await writeJson("settings", before, (values) => ({ ...values, [spec.key]: value }));
+      return writeJson("settings", before, (values) => ({ ...values, [spec.key]: value }));
+    });
+    this.saving = write.catch(() => null);
+    cx.spawn(async (cx) => {
+      const written = await write;
       if (!written) this.settingProblems[spec.key] = `${shown(SETTINGS_FILE)} could not be written: if it was edited by hand, check it is valid JSON, then try again.`;
       await readSettings();
-      this.numbers[spec.key]?.set_value(String(setting(spec.key)));
+      if (!typing) this.numbers[spec.key]?.set_value(String(setting(spec.key)));
       cx.notify();
     });
   }
@@ -178,11 +193,11 @@ export class SettingsDialog {
    * @param {Setting} spec
    * @param {Context} cx
    */
-  typeSetting(spec, cx) {
+  typeSetting(spec, cx, typing = false) {
     const text = this.numbers[spec.key].value().trim();
-    if (text === String(setting(spec.key))) return;
+    if (text === String(setting(spec.key)) || (typing && text === "")) return;
 
-    this.saveSetting(spec, text === "" ? NaN : Number(text), cx);
+    this.saveSetting(spec, text === "" ? NaN : Number(text), cx, typing);
   }
 
   // The agent `id` as the user's file and the stock one make it, an alias not yet filled in from its base.
@@ -343,7 +358,16 @@ export class SettingsDialog {
     /** @param {string} label */
     const pick = (label) => /** @type {(event: unknown, cx: Context) => void} */ ((_e, cx) => { this.section = label; this.problem = null; cx.notify(); });
     return h_flex().id("settings").size_full().bg(t.popover).text_color(t.foreground)
-      .on_key_down((e) => { if (e.key === "escape") closeOverlay(this.overlay); })
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+
+        // Only a number still waiting out its typing pause is saved; the other fields may show a value changed since.
+        for (const spec of SETTINGS.filter((each) => this.typing[each.key]?.is_done() === false)) {
+          this.typing[spec.key].cancel();
+          this.typeSetting(spec, cx, true);
+        }
+        closeOverlay(this.overlay);
+      })
       .child(v_flex().id("settings-sections").w(180).flex_none().h_full().p(10).gap(1).border_r_1().border_color(t.border).bg(t.chrome)
         .children([...new Set(SETTINGS.map((spec) => spec.section)), AGENT_COMMANDS].map((label) => item(label, label, pick(label)))))
       .child(v_flex().flex_1().min_w(0).h_full().p(20).gap(12)
@@ -373,7 +397,7 @@ export class SettingsDialog {
     };
     return [
       v_flex().id("settings-list").flex_1().min_h(0).overflow_y_scroll().gap(18).children(SETTINGS.filter((spec) => spec.section === this.section).map(row)),
-      div().text_size(11.5).text_color(t.dim).child(`Saved to ${shown(SETTINGS_FILE)}. A number setting takes any value typed in; Enter saves it.`),
+      div().text_size(11.5).text_color(t.dim).child(`Changes are saved to ${shown(SETTINGS_FILE)} as you make them.`),
     ];
   }
 
