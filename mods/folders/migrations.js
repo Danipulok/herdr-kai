@@ -34,7 +34,8 @@ export const MIGRATIONS = {
 
       const before = await readTextFile(SETTINGS_FILE).catch(() => null);
       if ("restore_chat" in parsed(before)) return rest;
-      if (!await writeJson("settings", before, (values) => ({ restore_chat: restore, ...values }))) throw new Error(`${SETTINGS_FILE} could not be written`);
+      const failure = await writeJson("settings", before, (values) => ({ restore_chat: restore, ...values }));
+      if (failure !== null) throw new Error(`${SETTINGS_FILE} could not be written: ${failure}`);
       return rest;
     },
   ],
@@ -102,25 +103,39 @@ const parsedOrNull = (text) => {
   }
 };
 
+// Why the stored file `text` cannot be used, or `null` when it is missing, empty or an object.
+/** @param {string | null} text */
+export function unusable(text) {
+  if (text === null) return null;
+
+  try {
+    return object(JSON.parse(text.trim() || "{}")) ? null : "it holds no object";
+  } catch (error) {
+    return `it is not valid JSON: ${message(error)}`;
+  }
+}
+
 /**
  * Writes `change(values)` of the file of `kind`, upgraded first, back to it at the version reached, unless the file
- *  changed since `before` was read. Returns whether it was written, never under `herdr-app check`.
+ *  changed since `before` was read. Returns why it was not written, or `null` once it was; never writes under
+ *  `herdr-app check`.
  * @param {Exclude<Kind, "folders">} kind
  * @param {string | null} before
  * @param {(values: Record<string, any>) => Record<string, any>} change
  */
 export async function writeJson(kind, before, change) {
-  if (checking()) return false;
+  if (checking()) return "nothing is written under herdr-app check";
 
   // A hand-edited file that no longer parses is left for its owner to fix, never replaced by the one setting saved.
-  if (before !== null && !object(parsedOrNull(before))) return false;
+  const broken = unusable(before);
+  if (broken) return broken;
 
   const path = FILES[kind];
   const values = await migrate(kind, parsed(before));
   const text = `${JSON.stringify({ ...change(values), version: versionOf(values) }, null, 2)}\n`;
-  const written = await writeTextFile(path, text, before).then(() => true, () => false);
-  if (written && kind === "settings") forgetStopChecking();
-  return written;
+  const failure = await writeFile(path, text, before);
+  if (failure === null && kind === "settings") forgetStopChecking();
+  return failure;
 }
 
 /** @param {unknown} error */

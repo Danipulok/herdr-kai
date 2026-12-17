@@ -44,18 +44,27 @@ const SETTINGS_READ_MS = 3000;
 let settingValues = {};
 let settingsReadAt = 0;
 
-// Reads the user's values again; a missing or broken file leaves every setting at its default.
+/** @type {string | null} */
+let settingsBroken = null;
+
+// Reads the user's values again; a missing, empty or broken file leaves every setting at its default.
 export async function readSettings() {
   settingsReadAt = Date.now();
   const text = await readTextFile(SETTINGS_FILE).catch(() => null);
   try {
-    const parsed = JSON.parse(text ?? "{}");
-    settingValues = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
+    const parsed = JSON.parse(text?.trim() || "{}");
+    const usable = parsed && typeof parsed === "object" && !Array.isArray(parsed);
+    settingValues = usable ? parsed : {};
+    settingsBroken = usable ? null : "it holds no object";
+  } catch (error) {
     settingValues = {};
+    settingsBroken = `it is not valid JSON: ${error instanceof Error ? error.message : String(error)}`;
   }
   return settingValues;
 }
+
+// Why the settings file was not used at the last read, so every setting is at its default; `null` when it was.
+export const settingsProblem = () => settingsBroken;
 
 // Whether `value` is one `spec` takes.
 /**

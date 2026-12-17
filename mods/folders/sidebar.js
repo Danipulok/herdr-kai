@@ -21,7 +21,8 @@ import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor, fillOf } from "./colors.js";
 import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
-import { SETTINGS, readSettings, setting } from "./handoff.js";
+import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingsProblem } from "./handoff.js";
+import { report } from "./agents.js";
 import { upgradeFiles } from "./migrations.js";
 import { UPDATE, announceInstalled, checkUpdate } from "./update.js";
 
@@ -183,6 +184,8 @@ export class Sidebar {
     // A setting changed in the file or the dialog redraws the list within a few seconds, not at its next change.
     this.settingsShown = "";
     cx.timer.every(3000, (cx) => {
+      const broken = settingsProblem();
+      report("settings", "Settings not used", broken && `${SETTINGS_FILE.replace(home(), "~")}: ${broken}. Until it is fixed, every setting is at its default.`);
       const values = JSON.stringify(SETTINGS.map((spec) => setting(spec.key)));
       if (values === this.settingsShown) return;
       this.settingsShown = values;

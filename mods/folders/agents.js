@@ -37,22 +37,23 @@ export function report(key, title, body) {
  * @returns {Promise<Record<string, any>>}
  */
 async function read(path, { required = false } = {}) {
+  const shown = path.replace(home(), "~");
   const text = await readTextFile(path).catch(() => null);
   if (text === null) {
-    report(path, "Agents file not used", required ? `${path} is missing, so no agent is known; installing the mods again brings it back` : null);
+    report(path, "Agents file not used", required ? `${shown} is missing, so no agent is known; installing the mods again brings it back` : null);
     return {};
   }
 
   let parsed = null;
   let why = null;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(text.trim() || "{}");
   } catch (er) {
-    why = String(er instanceof Error ? er.message : er);
+    why = `it is not valid JSON: ${er instanceof Error ? er.message : String(er)}`;
   }
 
   if (!why && (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) why = "it is not an object of agents";
-  report(path, "Agents file not used", why && `${path}: ${why}`);
+  report(path, "Agents file not used", why && `${shown}: ${why}. Until it is fixed, ${required ? "no agent is known" : "only the built-in agents are used"}.`);
   return why ? {} : parsed;
 }
 

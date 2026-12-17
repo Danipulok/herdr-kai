@@ -10,8 +10,8 @@ import { closeOverlay, exec, home, knownAgents, notify, readTextFile, window } f
 import { CUSTOM, STOCK, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
 import { object, valid } from "./agent-shape.js";
 import { dialogParts } from "./dialogs.js";
-import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes } from "./handoff.js";
-import { parsed, writeJson } from "./migrations.js";
+import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes, settingsProblem } from "./handoff.js";
+import { parsed, unusable, writeJson } from "./migrations.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {import("gpui-kit").Context} Context */
@@ -102,6 +102,11 @@ class Refused extends Error {}
 
 /** @param {string} path */
 const shown = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
+/**
+ * @param {string} path
+ * @param {string} failure
+ */
+const notWritten = (path, failure) => `${shown(path)} could not be written: ${failure.replace(/\.$/, "")}. Fix it if needed, then try again.`;
 
 // Opens a file or a folder in the system's default app, and says in a toast when that fails.
 /** @param {string} path */
@@ -230,8 +235,8 @@ export class SettingsDialog {
     });
     this.saving = write.catch(() => null);
     cx.spawn(async (cx) => {
-      const written = await write;
-      if (!written) this.settingProblems[spec.key] = `${shown(SETTINGS_FILE)} could not be written: if it was edited by hand, check it is valid JSON, then try again.`;
+      const failure = await write;
+      if (failure !== null) this.settingProblems[spec.key] = notWritten(SETTINGS_FILE, failure);
       await readSettings();
       if (this.numbers[spec.key]) {
         this.shownNumbers[spec.key] = String(setting(spec.key));
@@ -318,15 +323,15 @@ export class SettingsDialog {
   async save(change, cx) {
     const write = this.savingAgents.then(async () => writeJson("agents", await readTextFile(CUSTOM).catch(() => null), change));
     this.savingAgents = write.catch(() => null);
-    const written = await write.catch((error) => error);
-    if (written instanceof Refused) {
-      this.problem = written.message;
+    const failure = await write.catch((error) => error);
+    if (failure instanceof Refused) {
+      this.problem = failure.message;
       cx.notify();
       return;
     }
 
-    if (written !== true) {
-      this.problem = `${shown(CUSTOM)} could not be written: if it was edited by hand, check it is valid JSON, then try again.`;
+    if (failure !== null) {
+      this.problem = notWritten(CUSTOM, failure instanceof Error ? failure.message : String(failure));
       cx.notify();
       return;
     }
@@ -509,7 +514,9 @@ export class SettingsDialog {
           .children(input ? [input] : []))
         .child(div().text_size(11.5).text_color(this.settingProblems[spec.key] ? t.ansi1 : t.dim).child(this.settingProblems[spec.key] ?? spec.description));
     };
+    const broken = settingsProblem();
     return [
+      ...broken ? [div().text_size(12).text_color(t.ansi1).child(`${shown(SETTINGS_FILE)}: ${broken}. Every setting shows its default, and nothing is saved until it is fixed.`)] : [],
       v_flex().id("settings-list").flex_1().min_h(0).overflow_y_scroll().gap(18).children(SETTINGS.filter((spec) => spec.section === this.section).map(row)),
       div().text_size(11.5).text_color(t.dim).child(`Changes are saved to ${shown(SETTINGS_FILE)} as you make them.`),
     ];
@@ -567,7 +574,9 @@ export class SettingsDialog {
       ...installed.length ? [heading("agents-installed", "Installed", installed.length), ...installed.map(row)] : [],
       ...missing.length ? [heading("agents-missing", "Not installed", missing.length, query ? null : this.showNotInstalled), ...showMissing ? missing.map(row) : []] : [],
     ];
+    const broken = unusable(this.customText ?? null);
     return [
+      ...broken ? [div().text_size(12).text_color(t.ansi1).child(`${shown(CUSTOM)}: ${broken}. Only the built-in agents show, and nothing is saved until it is fixed.`)] : [],
       div().text_size(11.5).text_color(t.dim).child("What Restore runs to start, resume or continue each agent's chat."),
       h_flex().h(32).px(10).gap(8).items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
         .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(t.dim))

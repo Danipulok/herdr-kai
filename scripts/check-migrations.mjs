@@ -15,9 +15,9 @@ export async function resolve(specifier, context, next) {
 }`));
 
 const { FOLDERS_FILE, HOME, asked, files, hooks, logged, notified, remoteFiles, setChecking, sharedState } = await import("herdr");
-const { MIGRATIONS, migrate, upgradeFiles } = await import("../mods/folders/migrations.js");
+const { MIGRATIONS, migrate, unusable, upgradeFiles, writeJson } = await import("../mods/folders/migrations.js");
 const { readFolders, readSettled, saveFolders } = await import("../mods/folders/store.js");
-const { readSettings } = await import("../mods/folders/handoff.js");
+const { readSettings, settingsProblem } = await import("../mods/folders/handoff.js");
 const { STATE, checkUpdate } = await import("../mods/folders/update.js");
 const { agentSession } = await import("../mods/folders/sessions.js");
 
@@ -84,6 +84,12 @@ expect("a broken settings file: the save stores the version reached", [stored()?
 reset({ [SETTINGS]: "" });
 await upgradeFiles();
 expect("an empty settings file: read as no settings", settings(), { version: 2 });
+files.set(SETTINGS, " ");
+expect("an empty settings file: not said to be broken", [await readSettings().then(settingsProblem), unusable(" ")], [null, null]);
+
+reset({ [SETTINGS]: "{ \"finish_wait\": 7," });
+await readSettings();
+expect("a settings file that does not parse: said why", [settingsProblem()?.startsWith("it is not valid JSON: "), unusable("[]")], [true, "it holds no object"]);
 
 reset({});
 const remote = await migrate("folders", OLD_FOLDERS, "box");
@@ -141,6 +147,10 @@ hooks.afterRead = () => {
 };
 await saveFolders("box", (folders) => ({ ...folders, pins: { s1: "/w" } }));
 expect("a remote file made after a read found none: kept under the change", [box()?.list, box()?.pins], [[{ id: "f9", name: "made there" }], { s1: "/w" }]);
+
+reset({ [SETTINGS]: JSON.stringify({ finish_wait: 7, version: 2 }) });
+expect("a settings file changed since it was read: refused in the mods' words", await writeJson("settings", JSON.stringify({ version: 2 }), (values) => ({ ...values, finish_wait: 3 })), "it changed since it was read");
+expect("a settings file changed since it was read: left as it was", settings()?.finish_wait, 7);
 
 const SAVED = { list: [{ id: "f1", name: "work" }], of: {}, archive: [], at: 5, version: 3 };
 reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });

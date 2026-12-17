@@ -288,8 +288,8 @@ How often, or 0 for never, is Update check in [Mod settings](#settings). See Upd
 | `~/.local/state/herdr-mods/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-mods`) | The notification log, one JSON line each, the newest 2000 to 2400 kept. See Agents. |
 | `~/.cache/herdr-mods/<version>` (or `$XDG_CACHE_HOME/herdr-mods`) | Releases Update downloaded |
 | `~/.claude/sessions/<pid>.json` (or `$CLAUDE_CONFIG_DIR/sessions`) | Claude Code's own file per running process: its session and the folder it started in, read when a space is archived, when its first agent runs and when an agent's turn or title moves |
-| `~/.config/herdr-mods/settings.json` | Your settings. See [Settings](#settings). |
-| `~/.config/herdr-mods/agents.json` | Your own agents and aliases, merged over the stock ones. See [Agent commands](#agent-commands). |
+| `~/.config/herdr-mods/settings.json` | Your settings. See [Settings](#settings). One that does not parse is left as it is: every setting stays at its default, a toast and a red line in Mod settings say why, and nothing is saved until it is fixed. |
+| `~/.config/herdr-mods/agents.json` | Your own agents and aliases, merged over the stock ones. See [Agent commands](#agent-commands). One that does not parse is left as it is: only the stock agents are used, a toast and a red line in Agent commands say why, and nothing is saved until it is fixed. |
 | `~/.codex/sessions/` and `~/.codex/thread-writer-locks/` (or `$CODEX_HOME`) | Codex's own chat files and the locks of its open chats, read at the same moments |
 
 The folders file, `settings.json` and your `agents.json` carry a `version`. When an update changes what one of them holds, the mods upgrade the file once and raise its `version`, so leave that number as it is. A file without one is taken as the oldest shape. Upgrading from 1.5.0 moves the restore choice for every folder out of the folders file into Restored agent tab in [Mod settings](#settings), and Stop checking into Update check set to Off. A remote machine's folders file keeps its choice until that machine's own mods move it into its own settings.
