@@ -2,11 +2,11 @@
 //  settings, a number one typed freely and a choice one picked, written to `SETTINGS_FILE`. Agent commands: every
 //  agent the mod knows with the commands that start, resume and continue its chats, and the user's changes and
 //  aliases, written to the user's `agents.json` over the stock one; a `find` lookup is a shell script, so it is
-//  edited in the file itself, which Edit the file opens.
+//  edited in the file itself, whose folder Open the folder shows.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { closeOverlay, home, knownAgents, readTextFile, run } from "herdr";
+import { closeOverlay, exec, home, knownAgents, notify, readTextFile, window } from "herdr";
 import { CUSTOM, STOCK, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
 import { object, valid } from "./agent-shape.js";
 import { dialogParts } from "./dialogs.js";
@@ -100,6 +100,22 @@ const TYPING_PAUSE = 500;
 /** @param {string} path */
 const shown = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
 
+// Opens a file or a folder in the system's default app, and says in a toast when that fails.
+/** @param {string} path */
+async function openPath(path) {
+  const platform = window()?.platform;
+  // `explorer` exits 1 even when it opened the path, so on Windows only a failed start is an error.
+  //  https://github.com/microsoft/WSL/issues/6565
+  const [command, argument] = platform === "macos" ? ["open", path] : platform === "windows" ? ["explorer", path.replaceAll("/", "\\")] : ["xdg-open", path];
+  /** @param {string} why */
+  const failed = (why) => notify({ title: "Can't open it", body: `${shown(path)}: ${why}`, level: "error" });
+  const result = await exec(command, [argument]).catch((error) => {
+    failed(`${command} could not start: ${error}`);
+    return null;
+  });
+  if (result && result.code !== 0 && platform !== "windows") failed(result.stderr.trim() || `${command} exited with ${result.code}`);
+}
+
 export class SettingsDialog {
   /**
    * @param {string} overlay
@@ -112,6 +128,7 @@ export class SettingsDialog {
     this.editing = null;
     /** @type {string | null} */
     this.problem = null;
+    this.showNotInstalled = false;
     /** @type {Record<string, { name: string, installed: boolean }>} */
     this.names = {};
     /** @type {Record<string, string>} */
@@ -121,6 +138,8 @@ export class SettingsDialog {
     // One settings save at a time, so each reads the file the one before it wrote.
     /** @type {Promise<unknown>} */
     this.saving = Promise.resolve();
+    this.search = InputState.new({ value: "", placeholder: "Search agents" });
+    this.search.on("change", (_e, cx) => cx.notify());
     /** @type {Record<string, TextState>} */
     this.numbers = Object.fromEntries(SETTINGS.filter((spec) => spec.unit).map((spec) => {
       const input = InputState.new({ value: String(setting(spec.key)), placeholder: String(spec.default) });
@@ -227,7 +246,7 @@ export class SettingsDialog {
       let agent = this.plain(id);
       const base = typeof agent?.type === "string" ? this.plain(agent.type) : null;
       if (base && !base.type) agent = { ...aliasOf(base, id), ...agent };
-      const state = own === undefined ? "stock" : typeof agent?.type === "string" ? "alias" : !(id in (this.stock ?? {})) ? "yours" : own === null ? "hidden" : "changed";
+      const state = own === undefined ? "stock" : typeof agent?.type === "string" ? "alias" : !(id in (this.stock ?? {})) ? "added" : own === null ? "hidden" : "changed";
       return { id, agent, state, name: this.names[id]?.name ?? id, installed: this.names[id]?.installed === true };
     });
     /** @param {Row} row */
@@ -330,14 +349,16 @@ export class SettingsDialog {
     }, cx));
   }
 
-  // Opens the user's file in a new tab with `$VISUAL` or `$EDITOR`, made with only its `version` first when missing.
+  // The folder holding the user's `agents.json` and `settings.json`, in the system's file manager; `agents.json` is
+  //  made with only its `version` first when missing, so the folder is there, and read again, so a save finds it.
   /** @param {Context} cx */
-  openFile(cx) {
-    cx.spawn(async () => {
-      if (this.customText === null) await writeJson("agents", null, (values) => values).catch(() => null);
-      run("tab.new", { name: "agents.json", argv: ["sh", "-c", 'exec "${VISUAL:-${EDITOR:-vi}}" "$1"', "sh", CUSTOM], focus: true });
-      closeOverlay(this.overlay);
-    });
+  async openFolder(cx) {
+    if (this.customText === null) {
+      await writeJson("agents", null, (values) => values).catch(() => null);
+      this.load(cx);
+    }
+
+    await openPath(CUSTOM.slice(0, CUSTOM.lastIndexOf("/")));
   }
 
   /** @param {Theme} t */
@@ -374,7 +395,7 @@ export class SettingsDialog {
         .child(div().text_size(15).font_semibold().child(this.section))
         .children(agents ? this.agentsTab(t) : this.settingsTab(t))
         .when(agents, (el) => el.child(h_flex().gap(8).justify_end()
-          .child(button("agents-file", "Edit the file", false, (_e, cx) => this.openFile(cx)))
+          .child(button("agents-folder", "Open the folder", false, (_e, cx) => this.openFolder(cx)))
           .child(button("agents-alias", "Add alias", false, (_e, cx) => this.edit(null, cx, true)))
           .child(button("agents-add", "Add agent", false, (_e, cx) => this.edit(null, cx))))));
   }
@@ -404,25 +425,51 @@ export class SettingsDialog {
   /** @param {Theme} t */
   agentsTab(t) {
     /** @type {Record<string, string>} */
-    const tag = { yours: "Yours", changed: "Changed", hidden: "Removed" };
+    const tag = { added: "Added", changed: "Changed", hidden: "Removed" };
+    // One line per agent; its commands show in a tooltip and in the edit form.
     /** @param {Row} row */
-    const row = ({ id, agent, state, name, installed }) => v_flex().id(`agent-${id}`).px(10).py(8).gap(2).rounded(8).cursor_pointer()
+    const row = ({ id, agent, state, name, installed }) => h_flex().id(`agent-${id}`).h(34).px(10).gap(8).items_center().rounded(8).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.edit(id, cx))
-      .child(h_flex().gap(8).items_center()
-        .child(div().text_size(13).font_medium().child(name))
-        .when(name !== id, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(id)))
-        .when(installed, (el) => el.child(div().text_size(11.5).text_color(t.ansi2).child("installed")))
-        .child(div().flex_1())
-        .when(state !== "stock", (el) => el.child(div().text_size(11.5).text_color(t.accent).child(state === "alias" ? `Alias of ${agent?.type}` : tag[state]))))
-      .children(agent ? COMMANDS.filter(([key]) => agent[key]).map(([key, label]) => h_flex().gap(6).text_size(11.5)
-        .child(div().w(220).flex_none().text_color(t.dim).child(label))
-        .child(div().min_w(0).truncate().text_color(t.muted).child(commandLine(agent[key]))))
-        : []);
+      .tooltip(agent ? COMMANDS.filter(([key]) => agent[key]).map(([key, label]) => `${label}: ${commandLine(agent[key])}`).join("\n") : "Not used by Restore")
+      .child(div().text_size(13).font_medium().child(name))
+      .when(name !== id, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(id)))
+      .when(installed && state !== "stock", (el) => el.child(div().text_size(11.5).text_color(t.ansi2).child("installed")))
+      .child(div().flex_1())
+      .when(state !== "stock", (el) => el.child(div().text_size(11.5).text_color(t.accent).child(state === "alias" ? `Alias of ${agent?.type}` : tag[state])))
+      .child(svg("mods/workspace-chrome/square-pen.svg").size(13).flex_none().text_color(t.dim));
+    /** @param {string} key @param {string} label @param {number} count @param {boolean | null} [open] */
+    const heading = (key, label, count, open = null) => h_flex().id(key).h(28).px(10).pt(6).gap(6).items_center().text_size(12).text_color(t.muted)
+      .child(div().font_medium().child(label))
+      .child(div().text_color(t.dim).child(String(count)))
+      .when(open !== null, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => { this.showNotInstalled = !open; cx.notify(); })
+        .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none()));
+    const query = this.search.value().trim().toLowerCase();
+    const found = this.agents().filter((agent) => !query || agent.name.toLowerCase().includes(query) || agent.id.toLowerCase().includes(query));
+    const yours = found.filter((agent) => agent.state !== "stock");
+    const installed = found.filter((agent) => agent.state === "stock" && agent.installed);
+    const missing = found.filter((agent) => agent.state === "stock" && !agent.installed);
+    // A search shows every match, folded or not.
+    const showMissing = this.showNotInstalled || Boolean(query);
+    /** @type {import("gpui-kit").NativeElement[]} */
+    const groups = [
+      ...yours.length ? [heading("agents-yours", "Changed by you", yours.length), ...yours.map(row)] : [],
+      ...installed.length ? [heading("agents-installed", "Installed", installed.length), ...installed.map(row)] : [],
+      ...missing.length ? [heading("agents-missing", "Not installed", missing.length, query ? null : this.showNotInstalled), ...showMissing ? missing.map(row) : []] : [],
+    ];
     return [
-      div().text_size(12).text_color(t.muted).child("How Restore and chat recovery start, resume and continue each agent's chat. Click an agent to change its commands."),
-      v_flex().id("agents-list").flex_1().min_h(0).overflow_y_scroll().gap(2).children(this.agents().map(row)),
+      div().text_size(11.5).text_color(t.dim).child("What Restore runs to start, resume or continue each agent's chat."),
+      h_flex().h(32).px(10).gap(8).items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
+        .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(t.dim))
+        .child(Input.new(this.search).w_full().text_size(13).text_color(t.foreground)),
+      v_flex().id("agents-list").flex_1().min_h(0).overflow_y_scroll().gap(1).children(groups)
+        .when(found.length === 0, (el) => el.child(div().px(10).py(8).text_size(12.5).text_color(t.muted).child(`No agent matches "${this.search.value().trim()}".`))),
       ...this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [],
-      div().text_size(11.5).text_color(t.dim).child(`Your changes: ${shown(CUSTOM)}, merged over the stock list.`),
+      h_flex().text_size(11.5).text_color(t.dim)
+        .child(`Your changes: ${shown(CUSTOM)}, merged over the\u00a0`)
+        .child(div().id("agents-built-in").text_color(t.accent).cursor_pointer().hover((el) => el.text_color(t.foreground))
+          .tooltip(shown(STOCK)).on_click(() => openPath(STOCK)).child("built-in list"))
+        .child("."),
     ];
   }
 
@@ -450,7 +497,7 @@ export class SettingsDialog {
       .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])
       .child(h_flex().pt(4).gap(8)
         .when(row?.state === "changed" || row?.state === "hidden", (el) => el.child(button("agent-stock", "Back to stock", false, (_e, cx) => row && this.forget(row.id, cx))))
-        .when(row?.state === "yours" || row?.state === "alias", (el) => el.child(button("agent-remove", "Remove", false, (_e, cx) => row && this.forget(row.id, cx))))
+        .when(row?.state === "added" || row?.state === "alias", (el) => el.child(button("agent-remove", "Remove", false, (_e, cx) => row && this.forget(row.id, cx))))
         .child(div().flex_1())
         .child(button("agent-cancel", "Cancel", false, (_e, cx) => { this.editing = null; this.problem = null; cx.notify(); }))
         .child(button("agent-save", "Save", true, (_e, cx) => this.saveEdit(cx))));
