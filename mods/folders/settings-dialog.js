@@ -5,7 +5,7 @@
 //  edited in the file itself, whose folder Open the folder shows.
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Popup } from "gpui-base";
 import { closeOverlay, exec, home, knownAgents, notify, readTextFile, window } from "herdr";
 import { CUSTOM, STOCK, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
 import { object, valid } from "./agent-shape.js";
@@ -128,6 +128,10 @@ export class SettingsDialog {
     this.editing = null;
     /** @type {string | null} */
     this.problem = null;
+    /** @type {string | null} */
+    this.menuFor = null;
+    /** @type {string | null} */
+    this.deleting = null;
     this.showNotInstalled = false;
     /** @type {Record<string, { name: string, installed: boolean }>} */
     this.names = {};
@@ -271,6 +275,12 @@ export class SettingsDialog {
     cx.notify();
   }
 
+  // Leaves the edit form, and the note it showed with it.
+  closeEdit() {
+    this.editing = null;
+    this.problem = null;
+  }
+
   // Writes `change(custom)` to the user's file, unless it changed on disk since the dialog read it.
   /**
    * @param {(custom: Entries) => Entries} change
@@ -285,7 +295,7 @@ export class SettingsDialog {
     }
 
     rereadAgents();
-    this.editing = null;
+    this.closeEdit();
     this.load(cx);
   }
 
@@ -349,6 +359,17 @@ export class SettingsDialog {
     }, cx));
   }
 
+  // Asks before dropping the user's entry for agent `id` (Delete or Back to stock), from its menu or its edit form.
+  /**
+   * @param {string} id
+   * @param {Context} cx
+   */
+  askDelete(id, cx) {
+    this.closeEdit();
+    this.deleting = id;
+    cx.notify();
+  }
+
   // The folder holding the user's `agents.json` and `settings.json`, in the system's file manager; `agents.json` is
   //  made with only its `version` first when missing, so the folder is there, and read again, so a save finds it.
   /** @param {Context} cx */
@@ -363,6 +384,7 @@ export class SettingsDialog {
 
   /** @param {Theme} t */
   view(t) {
+    if (this.deleting) return this.deleteView(t, this.deleting);
     if (this.editing) return this.editView(t, this.editing);
 
     const { button } = dialogParts(t);
@@ -381,6 +403,12 @@ export class SettingsDialog {
     return h_flex().id("settings").size_full().bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
+
+        if (this.menuFor) {
+          this.menuFor = null;
+          cx.notify();
+          return;
+        }
 
         // Only a number still waiting out its typing pause is saved; the other fields may show a value changed since.
         for (const spec of SETTINGS.filter((each) => this.typing[each.key]?.is_done() === false)) {
@@ -425,11 +453,27 @@ export class SettingsDialog {
   /** @param {Theme} t */
   agentsTab(t) {
     /** @type {Record<string, string>} */
-    const tag = { added: "Added", changed: "Changed", hidden: "Removed" };
+    const tag = { added: "Added", changed: "Changed", hidden: "Deleted" };
+    /** @param {string} key @param {string} label @param {string} icon @param {(cx: Context) => void} action @param {import("gpui-kit").Color | null} [tone] */
+    const menuItem = (key, label, icon, action, tone = null) => h_flex().id(key).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+      .text_color(tone ?? t.foreground).hover((el) => el.bg(t.hover))
+      .on_click((_e, cx) => { this.menuFor = null; action(cx); })
+      .child(svg(icon).size(13).flex_none().text_color(tone ?? t.muted))
+      .child(label);
+    /** @param {Row} row */
+    const menu = ({ id, state }) => v_flex().id("agent-menu").w(190).p(5).gap(1).rounded(8).border_1().border_color(t.border).bg(t.popover).text_size(12.5)
+      .on_mouse_down_out((_e, cx) => { this.menuFor = null; cx.notify(); })
+      .child(menuItem("agent-menu-edit", "Edit…", "mods/workspace-chrome/square-pen.svg", (cx) => this.edit(id, cx)))
+      .when(state === "changed" || state === "hidden", (el) => el.child(menuItem("agent-menu-stock", "Back to stock…", "mods/folders/archive-restore.svg", (cx) => this.askDelete(id, cx))))
+      .when(state === "added" || state === "alias", (el) => el.child(menuItem("agent-menu-delete", "Delete…", "mods/folders/trash.svg", (cx) => this.askDelete(id, cx), t.ansi1)));
+    /** @param {Row} agentRow */
+    const row = (agentRow) => Popup.new(`agent-popup-${agentRow.id}`, rowView(agentRow)).anchor("top_right")
+      .when(this.menuFor === agentRow.id, (el) => el.content(menu(agentRow)));
     // One line per agent; its commands show in a tooltip and in the edit form.
     /** @param {Row} row */
-    const row = ({ id, agent, state, name, installed }) => h_flex().id(`agent-${id}`).h(34).px(10).gap(8).items_center().rounded(8).cursor_pointer()
+    const rowView = ({ id, agent, state, name, installed }) => h_flex().id(`agent-${id}`).h(34).px(10).gap(8).items_center().rounded(8).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.edit(id, cx))
+      .on_mouse_down("right", (_e, cx) => { this.menuFor = id; cx.notify(); })
       .tooltip(agent ? COMMANDS.filter(([key]) => agent[key]).map(([key, label]) => `${label}: ${commandLine(agent[key])}`).join("\n") : "Not used by Restore")
       .child(div().text_size(13).font_medium().child(name))
       .when(name !== id, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(id)))
@@ -473,6 +517,35 @@ export class SettingsDialog {
     ];
   }
 
+  // The question before deleting an agent the person added or an alias, or putting a stock one back, worded as the folder's.
+  /**
+   * @param {Theme} t
+   * @param {string} id
+   */
+  deleteView(t, id) {
+    const { button } = dialogParts(t);
+    const row = this.agents().find((agent) => agent.id === id);
+    const name = row?.name ?? id;
+    const stock = row?.state === "changed" || row?.state === "hidden";
+    const keep = (/** @type {unknown} */ _e, /** @type {Context} */ cx) => { this.deleting = null; cx.notify(); };
+    const remove = (/** @type {unknown} */ _e, /** @type {Context} */ cx) => { this.deleting = null; this.forget(id, cx); };
+    const body = !stock ? `Its commands go from ${shown(CUSTOM)}, and Restore no longer starts or resumes it.`
+      : row?.state === "hidden" ? "It goes back among the built-in agents, and Restore runs its built-in commands again."
+      : `Your own commands for it go from ${shown(CUSTOM)}, and Restore runs the built-in ones again.`;
+    return v_flex().id("agent-delete-ask").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
+      .on_key_down((e, cx) => {
+        if (e.key === "enter") remove(e, cx);
+        if (e.key === "escape") keep(e, cx);
+      })
+      .child(div().text_size(15).font_semibold().child(stock ? `Put "${name}" back to stock?` : `Delete the agent "${name}"?`))
+      .child(div().text_size(12.5).text_color(t.muted).child(body))
+      .child(h_flex().pt(4).gap(8).justify_end()
+        .child(button("agent-delete-keep", stock ? "Keep my changes" : "Keep the agent", false, keep))
+        .child(h_flex().id("agent-delete-confirm").h(32).px(14).flex_none().items_center().rounded(8).bg(t.ansi1)
+          .text_color(t.popover).text_size(12.5).font_medium().cursor_pointer().hover((el) => el.opacity(0.88))
+          .on_click(remove).child(stock ? "Back to stock" : "Delete agent")));
+  }
+
   /**
    * @param {Theme} t
    * @param {{ id: string | null, alias: boolean }} editing
@@ -485,7 +558,7 @@ export class SettingsDialog {
     const bases = this.bases().map((base) => [base.id, base.name]);
     return v_flex().id("agent-edit").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => {
-        if (e.key === "escape") { this.editing = null; cx.notify(); }
+        if (e.key === "escape") { this.closeEdit(); cx.notify(); }
         if (e.key === "enter") this.saveEdit(cx);
       })
       .child(div().text_size(15).font_semibold().child(id ? row?.name ?? id : alias ? "Add alias" : "Add agent"))
@@ -496,10 +569,10 @@ export class SettingsDialog {
       .when(!alias || Boolean(id), (el) => el.children(COMMANDS.map(([key, label]) => field(label, this.inputs[key], key === "resume" ? "{session} is where the chat's id goes." : null))))
       .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])
       .child(h_flex().pt(4).gap(8)
-        .when(row?.state === "changed" || row?.state === "hidden", (el) => el.child(button("agent-stock", "Back to stock", false, (_e, cx) => row && this.forget(row.id, cx))))
-        .when(row?.state === "added" || row?.state === "alias", (el) => el.child(button("agent-remove", "Remove", false, (_e, cx) => row && this.forget(row.id, cx))))
+        .when(row?.state === "changed" || row?.state === "hidden", (el) => el.child(button("agent-stock", "Back to stock…", false, (_e, cx) => row && this.askDelete(row.id, cx))))
+        .when(row?.state === "added" || row?.state === "alias", (el) => el.child(button("agent-delete", "Delete…", false, (_e, cx) => row && this.askDelete(row.id, cx)).text_color(t.ansi1)))
         .child(div().flex_1())
-        .child(button("agent-cancel", "Cancel", false, (_e, cx) => { this.editing = null; this.problem = null; cx.notify(); }))
+        .child(button("agent-cancel", "Cancel", false, (_e, cx) => { this.closeEdit(); cx.notify(); }))
         .child(button("agent-save", "Save", true, (_e, cx) => this.saveEdit(cx))));
   }
 }
