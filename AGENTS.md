@@ -11,6 +11,7 @@ Rules for changing the code in this repository. How the mods look and behave is 
 ## Stored data
 
 - **Stored data changes only through a migration.** Every file the mods write (the folders file, `~/.config/herdr-mods/settings.json`, the user's `agents.json`) carries a `version`, 1 when missing. A change to what is stored (a renamed key, a changed value, a moved setting) adds a step to `MIGRATIONS` in `mods/folders/migrations.js`: the folders file is upgraded as it is read and stored by the next save, the other two on the sidebar's start, and a write stamps the version its data was upgraded to, so a step that failed runs again on the next read. A step runs again until its file is stored, so it must give the same result twice. Code never reads an old shape as a fallback.
+- **A stored file that does not parse is never written over.** Its save stops, the change is not stored, and the person is told which file and why (a toast for the folders file, a note under the field in Settings), so a hand edit with a typo loses nothing; `scripts/check-migrations.mjs` checks that a broken file stays as it was.
 - **A space's folder is permanent from its first agent run.** No later `cd`, compact, `/clear` or resume moves it; `pinAgentSpaces` in `mods/folders/sidebar.js` pins it.
 
 ## Releases
