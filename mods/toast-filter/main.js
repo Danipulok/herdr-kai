@@ -5,6 +5,7 @@ import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, shared, setShared } from "herdr";
 import { FINISHES, record, recordFailures } from "./handoff.js";
+import { animatePrivacy, mask } from "./privacy.js";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
 const KEPT_MS = 60000;
@@ -28,6 +29,7 @@ export default class Toast extends View {
   }
 
   render(cx) {
+    animatePrivacy(this, cx);
     return recordFailures("toast-filter", () => this.draw(cx));
   }
 
@@ -56,8 +58,8 @@ export default class Toast extends View {
         v_flex()
           .flex_1()
           .overflow_hidden()
-          .child(div().truncate().font_semibold().text_size(13).text_color(t.foreground).child(login ? `${login[1]} needs a login: run` : p.title ?? ""))
-          .when(!login && Boolean(p.body), (el) => el.child(div().max_h(BODY_MAX_H).overflow_hidden().tooltip(p.body).text_size(12).line_height(`${BODY_LINE_H}px`).text_color(t.muted).child(p.body ?? "")))
+          .child(div().truncate().font_semibold().text_size(13).text_color(t.foreground).child(login ? `${mask(login[1])} needs a login: run` : mask(p.title) ?? ""))
+          .when(!login && Boolean(p.body), (el) => el.child(div().max_h(BODY_MAX_H).overflow_hidden().tooltip(mask(p.body)).text_size(12).line_height(`${BODY_LINE_H}px`).text_color(t.muted).child(mask(p.body) ?? "")))
           .when(Boolean(login), (el) => el.child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().tooltip(command).text_size(12).text_color(t.muted).child(command))
             .child(div().id("toast-login-copy").flex_none().px(6).py(3).rounded(4).bg(t.raised)

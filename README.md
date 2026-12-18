@@ -3,7 +3,7 @@
 <!-- --8<-- [start:overview] -->
 <img src="docs/banner.png" alt="herdr-mods: spaces in colored folders, agents sorted by what needs you">
 
-Three mods and a layout for the [Herdr](https://herdr.dev) desktop app (`herdr-app`): a spaces list with folders, and an agents list that shows what a Claude Code agent still runs in the background and holds its finish alert until it really finished.
+Four mods and a layout for the [Herdr](https://herdr.dev) desktop app (`herdr-app`): a spaces list with folders, and an agents list that shows what a Claude Code agent still runs in the background and holds its finish alert until it really finished.
 
 Listed in the [Herdr gallery](https://herdr.dev/gallery/) under Community.
 
@@ -20,7 +20,8 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - `mods/folders` replaces the spaces list with folders.
 - `mods/agent-list` replaces the agents list with one sorted by what needs you, and rings a finished agent only once it stayed done.
 - `mods/toast-filter` is Herdr's toast mod, holding back Herdr's own finish toast for `agent-list` and writing every notification to a log file.
-- `layouts/my-t3.json` is the `herdr-t3` layout with its spaces block pointed at `folders` and its agents block at `agent-list`, and its notifications drawn by `toast-filter`.
+- `mods/privacy` is an eye beside the tab bar that hides every name in the window, for a screen others can see.
+- `layouts/my-t3.json` is the `herdr-t3` layout with its spaces block pointed at `folders` and its agents block at `agent-list`, its notifications drawn by `toast-filter`, and stand-ins of `privacy` for the tab bar and the terminal.
 - `keys.json` holds the keys of the `layout:my-t3` section.
 - `settings.json` points Herdr's done sound at a silent file, since `agent-list` plays it.
 
@@ -38,6 +39,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 - **Agents on other machines**: their spaces get a header of their own, or join the local folder whose rules match them. See Spaces.
 - **Chat bridges that group by project**: each agent terminal carries its folder's name as a Herdr label, for a bridge naming its topics. See Spaces.
 - **Staying up to date**: a toast says when a release is out, and one button installs it. See Updates.
+- **Working where others can see the screen**: in a coworking space, on a call or on stage, one click on the eye turns every space, folder, agent and tab name into dots and hides the terminal, while statuses and counts stay. See Privacy.
 <!-- --8<-- [end:use-cases] -->
 
 ## Features
@@ -120,6 +122,20 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 </details>
 
 <details>
+<summary><b>Privacy</b>: one click hides the names and the terminal, statuses stay</summary>
+
+- An eye sits beside the tab bar's `+`. Click it, or press `cmd-shift-h`: every name the window shows turns into a short run of dots. That covers spaces, folders, branches, agents, workflows, remote machines, tabs and toasts. The number of dots comes from the name, not its length, so a name can't be guessed from it.
+- Statuses, colors, counts and times stay, so you still see which agent needs you.
+- The terminal gives way to a Privacy mode screen with the agents' counts by status, and the tab bar to a copy of it with the same tabs, their names masked. Clicking a tab there still switches to it. Nothing stops: terminals and agents run on.
+- Turning it on, a sweep covers each name with cipher glyphs, then they are retyped as dots. Turning it off plays it backwards.
+- The terminal and the cover crossfade: a shot of the window fades out over the swap, and is deleted right after.
+- Hold the eye to peek: names and the terminal show while it is held.
+- It stays on across restarts.
+- Keys still reach the focused terminal under the cover.
+
+</details>
+
+<details>
 <summary><b>Updates</b>: a toast when a new release is out, installed by one button</summary>
 
 <img src="docs/features/update.png" width="500" alt="The update dialog: Stop checking, Use an agent, Update">
@@ -146,6 +162,7 @@ Read https://github.com/Danipulok/herdr-mods and install it into my Herdr app, w
 | `cmd-shift-s` | Settle an agent in the inbox (herdr-t3) |
 | `ctrl-v` | Paste into the terminal |
 | `ctrl-shift-t` | New tab |
+| `cmd-shift-h` | Hide or show the names and the terminal (Privacy) |
 
 </details>
 <!-- --8<-- [end:features] -->
@@ -184,7 +201,7 @@ Shift-click a restore button, or pick from an archived space's right-click menu,
 
 ### Keys
 
-The layout's keys sit in the `layout:my-t3` section of the app's `keys.json` (path under [Files](#files)); the table under Keys lists them. The mods' commands are `folders.next`, `folders.prev`, `folders.archive` and `folders.new`. To add a key of your own:
+The layout's keys sit in the `layout:my-t3` section of the app's `keys.json` (path under [Files](#files)); the table under Keys lists them. The mods' commands are `folders.next`, `folders.prev`, `folders.archive`, `folders.new` and `privacy.toggle`. To add a key of your own:
 
 ```json
 {
@@ -244,7 +261,7 @@ herdr-app do layout.switch --name my-t3
    ```
 2. Delete what `just deploy` copied:
    ```sh
-   rm -r ~/.config/herdr-app/mods/folders ~/.config/herdr-app/mods/agent-list ~/.config/herdr-app/mods/toast-filter ~/.config/herdr-app/layouts/my-t3.json
+   rm -r ~/.config/herdr-app/mods/folders ~/.config/herdr-app/mods/agent-list ~/.config/herdr-app/mods/toast-filter ~/.config/herdr-app/mods/privacy ~/.config/herdr-app/layouts/my-t3.json
    ```
 3. Drop the layout's keys:
    ```sh

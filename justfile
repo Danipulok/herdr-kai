@@ -15,6 +15,10 @@ lint:
     for mod in mods/*/; do herdr-app check "$mod"; done
     cmp mods/toast-filter/handoff.js mods/agent-list/handoff.js
     cmp mods/toast-filter/handoff.js mods/folders/handoff.js
+    cmp mods/toast-filter/handoff.js mods/privacy/handoff.js
+    cmp mods/folders/privacy.js mods/agent-list/privacy.js
+    cmp mods/folders/privacy.js mods/toast-filter/privacy.js
+    cmp mods/folders/privacy.js mods/privacy/privacy.js
 
 [group("docs")]
 [doc("Build the docs site into site/, failing on any warning")]

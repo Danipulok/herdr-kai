@@ -83,54 +83,95 @@
       "type": "column",
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
+          "id": "tabs-row",
+          "type": "row",
           "size": { "px": 40 },
-          "window_drag": true,
-          "content": { "mod": "t3-tabs" }
+          "children": [
+            {
+              "id": "tabs-view",
+              "type": "stack",
+              "active": "tabs",
+              "size": { "weight": 1 },
+              "children": [
+                {
+                  "id": "tabs",
+                  "type": "block",
+                  "window_drag": true,
+                  "content": { "mod": "t3-tabs" }
+                },
+                {
+                  "id": "privacy-tabs",
+                  "type": "block",
+                  "window_drag": true,
+                  "content": { "mod": "privacy", "props": { "tabs": true } }
+                }
+              ]
+            },
+            {
+              "id": "privacy",
+              "type": "block",
+              "size": { "px": 36 },
+              "window_drag": true,
+              "content": { "mod": "privacy" }
+            }
+          ]
         },
         {
           "id": "work-body",
           "type": "row",
           "children": [
             {
-              "id": "view",
+              "id": "privacy-view",
               "type": "stack",
-              "active": "main",
+              "active": "view",
               "children": [
                 {
-                  "id": "main",
-                  "type": "block",
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "header": {
-                        "content": {
-                          "mod": "t3-pane"
-                        },
-                        "reveal": "always",
-                        "height": 28,
-                        "position": "top"
-                      },
+                  "id": "view",
+                  "type": "stack",
+                  "active": "main",
+                  "children": [
+                    {
+                      "id": "main",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "header": {
+                            "content": {
+                              "mod": "t3-pane"
+                            },
+                            "reveal": "always",
+                            "height": 28,
+                            "position": "top"
+                          },
+                          "background": "background",
+                          "border": {
+                            "width": 2,
+                            "color": "background"
+                          },
+                          "focus": {
+                            "width": 2,
+                            "color": "background"
+                          },
+                          "radius": 8,
+                          "gap": 8,
+                          "lone": true
+                        }
+                      }
+                    },
+                    {
+                      "id": "agent",
+                      "type": "block",
+                      "content": { "agent": "focused" },
                       "background": "background",
-                      "border": {
-                        "width": 2,
-                        "color": "background"
-                      },
-                      "focus": {
-                        "width": 2,
-                        "color": "background"
-                      },
-                      "radius": 8,
-                      "gap": 8,
-                      "lone": true
+                      "radius": 8
                     }
-                  }
+                  ]
                 },
                 {
-                  "id": "agent",
+                  "id": "privacy-cover",
                   "type": "block",
-                  "content": { "agent": "focused" },
+                  "content": { "mod": "privacy", "props": { "cover": true } },
                   "background": "background",
                   "radius": 8
                 }

@@ -13,6 +13,7 @@
     "ctrl-shift-w": "folders.archive",
     "alt-shift-s": "folders.new",
     "ctrl-v": "terminal.paste",
-    "ctrl-shift-t": "tab.new"
+    "ctrl-shift-t": "tab.new",
+    "cmd-shift-h": "privacy.toggle"
   }
 }
