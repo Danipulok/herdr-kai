@@ -93,16 +93,6 @@ export function parsed(text) {
   }
 }
 
-// An empty file, made with `touch` or emptied by hand, counts as `{}`, as an empty folders file counts as none.
-/** @param {string} text */
-const parsedOrNull = (text) => {
-  try {
-    return JSON.parse(text.trim() || "{}");
-  } catch {
-    return null;
-  }
-};
-
 // Why the stored file `text` cannot be used, or `null` when it is missing, empty or an object.
 /** @param {string | null} text */
 export function unusable(text) {
@@ -175,8 +165,7 @@ function forgetStopChecking() {
  */
 async function upgrade(kind) {
   const before = await readTextFile(FILES[kind]).catch(() => null);
-  const data = before === null ? {} : parsedOrNull(before);
-  if (object(data) && versionOf(data) < currentVersion(kind)) await writeJson(kind, before, (values) => values);
+  if (versionOf(parsed(before)) < currentVersion(kind)) await writeJson(kind, before, (values) => values);
 }
 
 export const upgradeFiles = () => Promise.all([upgrade("settings"), upgrade("agents")]);

@@ -17,16 +17,15 @@ import { MODE_NAME, RESTORE_LABEL, everyMode, otherMode, restoreMode, setRestore
 // A right-click menu's row, led by an icon, a check mark column or nothing; a click closes the menu first.
 /**
  * @param {Theme} t
- * @param {string} overlay
+ * @param {() => void} close
  * @param {string} key
  * @param {string} label
- * @param {() => void} action
+ * @param {(cx: import("gpui-kit").Context) => void} action
  * @param {{ icon?: string | null, checked?: boolean | null, tone?: Color | null }} [lead]
  */
-function menuItem(t, overlay, key, label, action, { icon = null, checked = null, tone = null } = {}) {
+export function menuItem(t, close, key, label, action, { icon = null, checked = null, tone = null } = {}) {
   return h_flex().id(key).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-    .when(tone !== null, (el) => el.text_color(tone ?? t.foreground))
-    .hover((el) => el.bg(t.hover)).on_click(() => { closeOverlay(overlay); action(); })
+    .text_color(tone ?? t.foreground).hover((el) => el.bg(t.hover)).on_click((_e, cx) => { close(); action(cx); })
     .children(icon ? [svg(icon).size(13).flex_none().text_color(tone ?? t.muted)] : [])
     .when(checked !== null, (el) => el.child(div().w(13).flex_none().text_color(t.muted).child(checked ? "✓" : "")))
     .child(label);
@@ -53,7 +52,7 @@ export function deleteFolder(machine, id) {
 export function folderMenuView(t, menu) {
   const { id, machine, overlay } = menu;
   /** @type {(key: string, label: string, icon: string, action: () => void, tone?: Color | null) => import("gpui-kit").NativeElement} */
-  const item = (key, label, icon, action, tone = null) => menuItem(t, overlay, key, label, action, { icon, tone });
+  const item = (key, label, icon, action, tone = null) => menuItem(t, () => closeOverlay(overlay), key, label, action, { icon, tone });
   const current = folders(machine).list.find((x) => x.id === id)?.color ?? null;
   /** @param {string | null} color */
   const swatch = (color) => div().id(`folder-color-${color ?? "grey"}`).size(20).flex_none().rounded(10).cursor_pointer()
@@ -90,7 +89,7 @@ export function spaceMenuView(t, menu) {
     .hover((el) => el.border_color(t.muted)).on_click(() => paint(color))
     .when(!color, (el) => el.flex().items_center().justify_center().child(svg("mods/folders/auto.svg").size(12).text_color(t.muted)));
   /** @type {(key: string, label: string, icon: string, action: () => void, tone?: Color | null) => import("gpui-kit").NativeElement} */
-  const item = (key, label, icon, action, tone = null) => menuItem(t, overlay, key, label, action, { icon: `mods/workspace-chrome/${icon}.svg`, tone });
+  const item = (key, label, icon, action, tone = null) => menuItem(t, () => closeOverlay(overlay), key, label, action, { icon: `mods/workspace-chrome/${icon}.svg`, tone });
   /**
    * @param {string} action
    * @param {{ width: number, height: number }} size
@@ -116,7 +115,7 @@ export function archivedMenuView(t, menu) {
   const { id, machine, overlay } = menu;
   const entry = (folders(machine).archive ?? []).find((x) => x.id === id);
   /** @type {(key: string, label: string, icon: string, action: () => void, tone?: Color | null) => import("gpui-kit").NativeElement} */
-  const item = (key, label, icon, action, tone = null) => menuItem(t, overlay, key, label, () => { if (entry) action(); }, { icon, tone });
+  const item = (key, label, icon, action, tone = null) => menuItem(t, () => closeOverlay(overlay), key, label, () => { if (entry) action(); }, { icon, tone });
   const mode = entry ? restoreMode(machine, entry) : "resume";
   /**
    * @param {string} key
@@ -145,7 +144,7 @@ export function archiveMenuView(t, menu) {
   /** @param {string} label */
   const heading = (label) => div().px(10).pt(6).pb(2).text_size(11.5).text_color(t.dim).child(label);
   /** @type {(key: string, label: string, chosen: boolean, action: () => void) => import("gpui-kit").NativeElement} */
-  const item = (key, label, chosen, action) => menuItem(t, overlay, key, label, action, { checked: chosen });
+  const item = (key, label, chosen, action) => menuItem(t, () => closeOverlay(overlay), key, label, action, { checked: chosen });
   return v_flex().id("archive-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
     .child(heading("Restoring in this folder"))
     .child(item("archive-folder-every", `As in Mod settings: ${MODE_NAME[every].toLowerCase()}`, own === null, () => setRestore(machine, folder, null)))

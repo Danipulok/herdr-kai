@@ -87,7 +87,25 @@ export function dialogParts(t) {
       .items_center().rounded(8).border_1().border_color(option === value ? t.accent : t.input).bg(option === value ? t.selected : t.raised)
       .text_size(12.5).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { pick(option, cx); cx.notify(); }).child(text))));
-  return { button, field, choice };
+  // The question before a delete: Enter deletes, Escape keeps, and the delete button is red.
+  /**
+   * @param {string} id
+   * @param {string} prefix
+   * @param {{ title: string, body: string, keep: string, confirm: string }} ask
+   * @param {(cx: Context) => void} keep
+   * @param {(cx: Context) => void} remove
+   */
+  const question = (id, prefix, ask, keep, remove) => v_flex().id(id).w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
+    .on_key_down((e, cx) => {
+      if (e.key === "enter") remove(cx);
+      if (e.key === "escape") keep(cx);
+    })
+    .child(div().text_size(15).font_semibold().child(ask.title))
+    .child(div().text_size(12.5).text_color(t.muted).child(ask.body))
+    .child(h_flex().pt(4).gap(8).justify_end()
+      .child(button(`${prefix}-keep`, ask.keep, false, (_e, cx) => keep(cx)))
+      .child(button(`${prefix}-confirm`, ask.confirm, false, (_e, cx) => remove(cx)).border_color(t.ansi1).bg(t.ansi1).text_color(t.popover)));
+  return { button, field, choice, question };
 }
 
 export class EditDialog {
@@ -630,20 +648,7 @@ export class DeleteDialog {
     } : null;
     if (!ask) return div();
 
-    const { button } = dialogParts(t);
-    const remove = () => { ask.remove(); closeOverlay(overlay); };
-    return v_flex().id("folder-delete").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
-      .on_key_down((e) => {
-        if (e.key === "escape") closeOverlay(overlay);
-        if (e.key === "enter") remove();
-      })
-      .child(div().text_size(15).font_semibold().child(ask.title))
-      .child(div().text_size(12.5).text_color(t.muted).child(ask.body))
-      .child(h_flex().pt(4).gap(8).justify_end()
-        .child(button("folder-delete-keep", ask.keep, false, () => closeOverlay(overlay)))
-        .child(h_flex().id("folder-delete-confirm").h(32).px(14).flex_none().items_center().rounded(8).bg(t.ansi1)
-          .text_color(t.popover).text_size(12.5).font_medium().cursor_pointer().hover((el) => el.opacity(0.88))
-          .on_click(remove).child(ask.confirm)));
+    return dialogParts(t).question("folder-delete", "folder-delete", ask, () => closeOverlay(overlay), () => { ask.remove(); closeOverlay(overlay); });
   }
 }
 

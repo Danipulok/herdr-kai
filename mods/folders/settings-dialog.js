@@ -10,6 +10,7 @@ import { closeOverlay, exec, home, knownAgents, notify, readTextFile, window } f
 import { CUSTOM, STOCK, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
 import { object, valid } from "./agent-shape.js";
 import { dialogParts } from "./dialogs.js";
+import { menuItem as menuRow } from "./menus.js";
 import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes, settingsProblem } from "./handoff.js";
 import { parsed, unusable, writeJson } from "./migrations.js";
 
@@ -459,17 +460,11 @@ export class SettingsDialog {
 
     const { button } = dialogParts(t);
     const agents = this.section === AGENT_COMMANDS;
-    /**
-     * @param {string} key
-     * @param {string} label
-     * @param {(event: import("gpui-kit").ClickEvent, cx: Context) => void} action
-     */
-    const item = (key, label, action) => h_flex().id(`section-${key}`).h(30).px(10).gap(6).items_center().rounded(8).cursor_pointer()
-      .text_size(13).text_color(this.section === label ? t.foreground : t.muted).when(this.section === label, (el) => el.bg(t.selected).font_medium())
-      .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(action)
-      .child(div().flex_1().min_w(0).truncate().child(label));
     /** @param {string} label */
-    const pick = (label) => /** @type {(event: unknown, cx: Context) => void} */ ((_e, cx) => { this.section = label; this.problem = null; cx.notify(); });
+    const item = (label) => h_flex().id(`section-${label}`).h(30).px(10).gap(6).items_center().rounded(8).cursor_pointer()
+      .text_size(13).text_color(this.section === label ? t.foreground : t.muted).when(this.section === label, (el) => el.bg(t.selected).font_medium())
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.section = label; this.problem = null; cx.notify(); })
+      .child(div().flex_1().min_w(0).truncate().child(label));
     return h_flex().id("settings").size_full().bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
@@ -488,7 +483,7 @@ export class SettingsDialog {
         closeOverlay(this.overlay);
       })
       .child(v_flex().id("settings-sections").w(180).flex_none().h_full().p(10).gap(1).border_r_1().border_color(t.border).bg(t.chrome)
-        .children([...new Set(SETTINGS.map((spec) => spec.section)), AGENT_COMMANDS].map((label) => item(label, label, pick(label)))))
+        .children([...new Set(SETTINGS.map((spec) => spec.section)), AGENT_COMMANDS].map(item)))
       .child(v_flex().flex_1().min_w(0).h_full().p(20).gap(12)
         .child(div().text_size(15).font_semibold().child(this.section))
         .children(agents ? this.agentsTab(t) : this.settingsTab(t))
@@ -528,11 +523,7 @@ export class SettingsDialog {
     const tag = { added: "Added", changed: "Changed", hidden: "Deleted" };
     const asks = setting("folder_delete") === "ask" ? "…" : "";
     /** @param {string} key @param {string} label @param {string} icon @param {(cx: Context) => void} action @param {import("gpui-kit").Color | null} [tone] */
-    const menuItem = (key, label, icon, action, tone = null) => h_flex().id(key).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-      .text_color(tone ?? t.foreground).hover((el) => el.bg(t.hover))
-      .on_click((_e, cx) => { this.menuFor = null; action(cx); })
-      .child(svg(icon).size(13).flex_none().text_color(tone ?? t.muted))
-      .child(label);
+    const menuItem = (key, label, icon, action, tone = null) => menuRow(t, () => { this.menuFor = null; }, key, label, action, { icon, tone });
     /** @param {Row} row */
     const menu = ({ id, state }) => v_flex().id("agent-menu").w(190).p(5).gap(1).rounded(8).border_1().border_color(t.border).bg(t.popover).text_size(12.5)
       .on_mouse_down_out((_e, cx) => { this.menuFor = null; cx.notify(); })
@@ -598,27 +589,16 @@ export class SettingsDialog {
    * @param {string} id
    */
   deleteView(t, id) {
-    const { button } = dialogParts(t);
     const row = this.agents().find((agent) => agent.id === id);
     const name = row?.name ?? id;
     const stock = row?.state === "changed" || row?.state === "hidden";
-    const keep = (/** @type {unknown} */ _e, /** @type {Context} */ cx) => { this.deleting = null; cx.notify(); };
-    const remove = (/** @type {unknown} */ _e, /** @type {Context} */ cx) => { this.deleting = null; this.forget(id, cx); };
     const body = !stock ? `Its commands go from ${shown(CUSTOM)}, and Restore no longer starts or resumes it.`
       : row?.state === "hidden" ? "It goes back among the built-in agents, and Restore runs its built-in commands again."
       : `Your own commands for it go from ${shown(CUSTOM)}, and Restore runs the built-in ones again.`;
-    return v_flex().id("agent-delete-ask").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
-      .on_key_down((e, cx) => {
-        if (e.key === "enter") remove(e, cx);
-        if (e.key === "escape") keep(e, cx);
-      })
-      .child(div().text_size(15).font_semibold().child(stock ? `Put "${name}" back to stock?` : `Delete the agent "${name}"?`))
-      .child(div().text_size(12.5).text_color(t.muted).child(body))
-      .child(h_flex().pt(4).gap(8).justify_end()
-        .child(button("agent-delete-keep", stock ? "Keep my changes" : "Keep the agent", false, keep))
-        .child(h_flex().id("agent-delete-confirm").h(32).px(14).flex_none().items_center().rounded(8).bg(t.ansi1)
-          .text_color(t.popover).text_size(12.5).font_medium().cursor_pointer().hover((el) => el.opacity(0.88))
-          .on_click(remove).child(stock ? "Back to stock" : "Delete agent")));
+    return dialogParts(t).question("agent-delete-ask", "agent-delete", {
+      title: stock ? `Put "${name}" back to stock?` : `Delete the agent "${name}"?`, body,
+      keep: stock ? "Keep my changes" : "Keep the agent", confirm: stock ? "Back to stock" : "Delete agent",
+    }, (cx) => { this.deleting = null; cx.notify(); }, (cx) => { this.deleting = null; this.forget(id, cx); });
   }
 
   /**

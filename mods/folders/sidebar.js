@@ -72,6 +72,16 @@ function savedSet(key) {
   }
 }
 
+/**
+ * @param {Set<string | null>} set
+ * @param {string} key
+ * @param {string | null} item
+ */
+function toggleSaved(set, key, item) {
+  if (!set.delete(item)) set.add(item);
+  localStorage.setItem(key, JSON.stringify([...set]));
+}
+
 /** @param {number} at */
 const ago = (at) => {
   const m = Math.floor((Date.now() - at) / 60000);
@@ -278,7 +288,7 @@ export class Sidebar {
     const shown = folders(machine).list.some((x) => x.id === folder) ? folder : null;
     if (!this.openArchives.delete(`${machine ?? ""}/${shown ?? ""}`)) return;
 
-    this.saveOpenArchives();
+    localStorage.setItem("archive.open", JSON.stringify([...this.openArchives]));
     cx.notify();
   }
 
@@ -657,16 +667,6 @@ export class Sidebar {
     return out;
   }
 
-  /**
-   * @param {string} repo
-   * @param {Context} cx
-   */
-  toggleRepo(repo, cx) {
-    this.foldedRepos.has(repo) ? this.foldedRepos.delete(repo) : this.foldedRepos.add(repo);
-    localStorage.setItem("repos.folded", JSON.stringify([...this.foldedRepos]));
-    cx.notify();
-  }
-
   // Whether a machine's spaces are still coming in.
   /** @param {string | null} m */
   machineLoading(m) {
@@ -701,28 +701,15 @@ export class Sidebar {
     const folded = this.folded.has(m);
     // Drawn as the agents list's group headers: the first under the heading, later ones 8px apart.
     const first = !m && !nested;
-    /**
-     * @param {string} id
-     * @param {string} label
-     * @param {string} icon
-     * @param {() => void} action
-     */
-    const tool = (id, label, icon, action) => div().id(id).size(20).flex_none().flex().items_center().justify_center().rounded(4)
-      .role("button").accessibility_label(label).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => { cx.stop_propagation(); action(); }).child(svg(`mods/workspace-chrome/${icon}.svg`).size(12));
     const head = h_flex().id(`machine-${m ?? "local"}`).when(!first, el => el.pt(8)).h(first ? 22 : 30).flex_none().pl(collapsed ? 2 : nested ? 26 : 8).pr(collapsed ? 2 : 8).gap(4).items_center()
       .text_size(11).font_medium().text_color(t.dim)
-      .on_click((_e, cx) => {
-        folded ? this.folded.delete(m) : this.folded.add(m);
-        localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
-        cx.notify();
-      })
+      .on_click((_e, cx) => { toggleSaved(this.folded, "machines.folded", m); cx.notify(); })
       .child(svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(14).flex_none())
       .when(!collapsed, el => el.child(div().flex_1().min_w(0).truncate().child(m ?? "This computer"))
         .when(!connected, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
         // This computer's are the Spaces heading's.
-        .when(connected && Boolean(m), el => el.child(tool(`machine-folder-${m}`, "New folder here", "folder-plus", () => this.newFolder(m))))
-        .when(connected && Boolean(m), el => el.child(tool(`machine-add-${m}`, "New space here", "plus", () => newSpaceIn(m, null))))
+        .when(connected && Boolean(m), el => el.child(this.tool(`machine-folder-${m}`, "New folder here", "mods/workspace-chrome/folder-plus.svg", t, () => this.newFolder(m))))
+        .when(connected && Boolean(m), el => el.child(this.tool(`machine-add-${m}`, "New space here", "mods/workspace-chrome/plus.svg", t, () => newSpaceIn(m, null))))
         .child(div().size(6).rounded_full().flex_none().bg(connected ? t.ansi2 : t.dim))
         .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).flex_none()));
     const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(30).flex_none().pl(nested ? 26 : 8).pr(8).gap(8).items_center().rounded(8)
@@ -821,7 +808,7 @@ export class Sidebar {
      * @param {unknown} _e
      * @param {Context} cx
      */
-    const toggle = (_e, cx) => { cx.stop_propagation(); if (repo) this.toggleRepo(repo, cx); };
+    const toggle = (_e, cx) => { cx.stop_propagation(); if (repo) { toggleSaved(this.foldedRepos, "repos.folded", repo); cx.notify(); } };
     const indent = folder || nested ? 26 : 8;
     // The tree lines run from the center of the checkout's 18px avatar.
     const line = indent + 8.25;
@@ -942,7 +929,7 @@ export class Sidebar {
     const head = h_flex().id(`archive-${at}`).h(30).flex_none().pl(indent).pr(8).gap(8).items_center().rounded(8)
       .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
       .role("button").accessibility_label(open ? "Hide archived spaces" : "Show archived spaces")
-      .on_click((_e, cx) => this.toggleArchive(at, cx))
+      .on_click((_e, cx) => { toggleSaved(this.openArchives, "archive.open", at); cx.notify(); })
       .when(Boolean(folder), (el) => el.on_mouse_down("right", () => openOverlay({ mod: "folders", kind: "popup", width: 250, height: 130, props: { archiveMenu: true, folder, machine } })))
       .child(h_flex().size(18).flex_none().items_center().justify_center().child(svg("mods/workspace-chrome/archive.svg").size(13)))
       .child(div().flex_1().min_w(0).truncate().child("Archive"))
@@ -983,22 +970,8 @@ export class Sidebar {
       (cx, click) => this.restore(machine, e, click.modifiers.shift ? other : mode, cx)).tooltip(label);
   }
 
-  saveOpenArchives() {
-    localStorage.setItem("archive.open", JSON.stringify([...this.openArchives]));
-  }
-
   endDrag() {
     this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null;
-  }
-
-  /**
-   * @param {string} at
-   * @param {Context} cx
-   */
-  toggleArchive(at, cx) {
-    this.openArchives.has(at) ? this.openArchives.delete(at) : this.openArchives.add(at);
-    this.saveOpenArchives();
-    cx.notify();
   }
 
   /**

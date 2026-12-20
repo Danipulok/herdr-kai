@@ -5,8 +5,6 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { openOverlay, run, updates } from "herdr";
 
-export const openSettings = () => openOverlay({ mod: "folders", kind: "dialog", width: 700, height: 0.7, props: { settings: true } });
-
 /** @param {import("./types.js").Theme} t */
 export function footerView(t) {
   /**
@@ -25,5 +23,5 @@ export function footerView(t) {
   return h_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(8).pt(4).pb(6).gap(4).text_size(13)
     .child(button("settings-open", "settings", "Settings", () => run("app.settings"))
       .when(Boolean(updates().app.ready), (el) => el.child(div().size(6).rounded_full().bg(t.accent))))
-    .child(button("settings-mods", "layers", "Mod settings", openSettings));
+    .child(button("settings-mods", "layers", "Mod settings", () => openOverlay({ mod: "folders", kind: "dialog", width: 700, height: 0.7, props: { settings: true } })));
 }
