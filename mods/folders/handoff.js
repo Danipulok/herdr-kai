@@ -8,6 +8,11 @@ import { checking, exec, home, readTextFile, shared } from "herdr";
 export const FINISHES = "agents.finishes";
 export const finishes = () => /** @type {{ id: string, at: number, wait: number, note: any }[]} */ (shared(FINISHES) ?? []);
 
+// Agents that ended their turn with a shell, monitor or workflow still running, by address, as agent-list reads them
+//  from each Claude Code footer. Herdr counts them idle or done; the agent list and their spaces show them working.
+export const BUSY = "agents.busy";
+export const busyAgents = () => /** @type {string[]} */ (shared(BUSY) ?? []);
+
 // Every setting of the mods, as the folders mod's Settings dialog shows it under its `section` and `SETTINGS_FILE` keeps the user's values.
 //  A setting with a `unit` takes any number from `min` up, its `choices` being presets; without, only one of its choices.
 /**

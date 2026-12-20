@@ -21,7 +21,7 @@ import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor, fillOf } from "./colors.js";
 import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
-import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingsProblem } from "./handoff.js";
+import { SETTINGS, SETTINGS_FILE, busyAgents, readSettings, setting, settingsProblem } from "./handoff.js";
 import { report } from "./agents.js";
 import { upgradeFiles } from "./migrations.js";
 import { UPDATE, announceInstalled, checkUpdate } from "./update.js";
@@ -107,6 +107,11 @@ function select(s) {
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(/** @type {LayoutNode} */ (layout()), "sidebar")?.size?.px ?? Infinity) < 160;
+
+// A space's agent state: Herdr's, but working while one of its agents runs a shell, monitor or workflow after its turn,
+//  as the agent list shows it, unless one waits for you.
+/** @param {Space} w */
+const stateOf = (w) => (w.status !== "blocked" && agents().some((a) => a.space === w.id && busyAgents().includes(a.address)) ? "working" : w.status);
 
 // A space speaks up only when something in it needs you.
 /** @param {string | null} status */
@@ -580,7 +585,7 @@ export class Sidebar {
    * @param {boolean} collapsed
    */
   folderHead(f, n, machine, inside, t, collapsed) {
-    const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
+    const status = URGENT.find((s) => inside.some((r) => stateOf(r.w) === s));
     const target = this.pressed !== null && this.overFolder === f.id;
     // A folder dragged over this one: a line where it would go, as for spaces.
     const moving = this.moving, aimed = moving && moving.id !== f.id && this.overMove === f.id;
@@ -865,7 +870,7 @@ export class Sidebar {
       })
       .on_mouse_down("right", (_e, cx) => { this.hovered = null; cx.notify(); this.menu(w, folder); })
       // Its agent's state, in the state's color: working, waiting for you, or done.
-      .when(setting("space_status") === "bar" && URGENT.includes(w.status ?? ""), el => el.child(div().absolute().left(2).top(8).bottom(8).w(3).rounded(2).bg(tone(t, w.status))))
+      .when(setting("space_status") === "bar" && URGENT.includes(stateOf(w) ?? ""), el => el.child(div().absolute().left(2).top(8).bottom(8).w(3).rounded(2).bg(tone(t, stateOf(w)))))
       // The same tree lines as sub-agents: from the checkout's avatar center, turning into the branch icon.
       .when(tree === "├─", el => el.child(div().absolute().left(line).top(0).bottom(0).w(1.5).bg(t.input)))
       .when(Boolean(tree), el => el.child(div().absolute().left(line).top(-4).h(19).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input)))
@@ -887,7 +892,7 @@ export class Sidebar {
             .text_size(11).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
             .role("button").accessibility_label("Expand worktrees")
             .on_mouse_down("left", stop).on_click(toggle).child(String(kids))))
-          .children(this.hovered !== w.id && setting("space_status") === "mark" ? [statusMark(t, w.status)].filter((mark) => mark !== null) : [])
+          .children(this.hovered !== w.id && setting("space_status") === "mark" ? [statusMark(t, stateOf(w))].filter((mark) => mark !== null) : [])
           .when(this.hovered === w.id, el => el.child(this.tool(`space-archive-${w.id}`, "Archive space", "mods/workspace-chrome/archive.svg", t, (cx) => this.archive(w, folder ?? null, cx)))),
       );
   }
@@ -1011,7 +1016,7 @@ export class Sidebar {
       .hover((s) => s.bg(t.hover))
       .on_click(() => select(w))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .children(setting("space_status") === "hide" ? [] : [div().text_color(tone(t, w.status)).child(glyph(w.status))]);
+      .children(setting("space_status") === "hide" ? [] : [div().text_color(tone(t, stateOf(w))).child(glyph(stateOf(w)))]);
   }
 
   /** @param {Theme} t */

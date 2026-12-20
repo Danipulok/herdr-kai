@@ -7,7 +7,7 @@ import { FinishAlerts } from "./finish.js";
 import { background, bottom, workflows } from "./footer.js";
 import { namer } from "./name.js";
 import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
-import { recordFailures } from "./handoff.js";
+import { BUSY, busyAgents, recordFailures } from "./handoff.js";
 import { alpha } from "./color.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -114,6 +114,8 @@ export default class Agents extends View {
         running[agent.address] = workflows(lines);
       }
 
+      const busy = Object.keys(found).filter((address) => found[address] || running[address].length > 0);
+      if (JSON.stringify(busy) !== JSON.stringify(busyAgents())) setShared(BUSY, busy);
       if (JSON.stringify([found, running]) === JSON.stringify([this.background, this.workflows])) return;
 
       this.background = found;
@@ -314,7 +316,7 @@ export default class Agents extends View {
     /** @param {Agent} a */
     const shownStatus = (a) => treeStatus(own(a), kidsOf.get(a.address) ?? []);
     /** @param {Agent} a */
-    const busy = (a) => Boolean(this.background[a.address]) || (this.workflows[a.address] ?? []).length > 0;
+    const busy = (a) => busyAgents().includes(a.address);
     /**
      * @param {Agent} a
      * @param {number} rank
