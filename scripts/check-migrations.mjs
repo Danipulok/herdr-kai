@@ -3,16 +3,8 @@
 //  replaces a file that does not parse, drops a hand edit or fails to write without a toast, so `just lint` checks
 //  what `AGENTS.md` asks of stored data. It also fails when a remote agent is looked up by an address other than the
 //  one Herdr gave it.
-//  The mods import `herdr`, which only Herdr provides, so it is mapped to the stand-in `herdr-stub.mjs`.
 
-import { register } from "node:module";
-import { isDeepStrictEqual } from "node:util";
-
-register("data:text/javascript," + encodeURIComponent(`
-export async function resolve(specifier, context, next) {
-  if (specifier === "herdr") return { url: ${JSON.stringify(new URL("./herdr-stub.mjs", import.meta.url).href)}, shortCircuit: true };
-  return next(specifier, context);
-}`));
+import { expect, failures } from "./gate.mjs";
 
 const { FOLDERS_FILE, HOME, asked, files, hooks, logged, notified, remoteFiles, setChecking, sharedState } = await import("herdr");
 const { MIGRATIONS, migrate, unusable, upgradeFiles, writeJson } = await import("../mods/folders/migrations.js");
@@ -29,18 +21,6 @@ const OLD_FOLDERS = {
   archive: [{ id: "a1", folder: "f1", tabs: [{ name: "claude", cwd: "/w", live: "/w", session: "s1" }, { name: "opencode", cwd: "/w", session: "s2", agent: "opencode" }] }],
   at: 1,
 };
-
-/** @type {string[]} */
-const failures = [];
-
-/**
- * @param {string} name
- * @param {unknown} actual
- * @param {unknown} expected
- */
-function expect(name, actual, expected) {
-  if (!isDeepStrictEqual(actual, expected)) failures.push(`${name}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
-}
 
 /** @param {Record<string, string>} start */
 function reset(start) {

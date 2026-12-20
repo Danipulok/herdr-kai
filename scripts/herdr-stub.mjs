@@ -1,5 +1,6 @@
-// A stand-in for Herdr's `herdr` module, for `check-migrations.mjs`: files and shared state are maps in memory, and
-//  `exec` answers only what reading and saving a folders file and appending to the notification log run. Another
+// A stand-in for Herdr's `herdr` module, for `check-migrations.mjs` and `check-mods.mjs`: files and shared state are maps
+//  in memory, and `exec` answers only what reading and saving a folders file and appending to the notification log run,
+//  and what `hooks.exec` answers when a case sets it. Another
 //  machine's scripts run through the real `sh`, with that machine's home under `node_modules/.cache/` holding its
 //  `remoteFiles` entry, so the gate tests the scripts the mods send.
 
@@ -15,9 +16,17 @@ export const files = new Map();
 // Another machine's folders file, by machine name.
 /** @type {Map<string, string>} */
 export const remoteFiles = new Map();
-// Runs after a folders file read has taken its text and before it returns, so a case can write in between.
-/** @type {{ afterRead: (() => Promise<void> | void) | null }} */
-export const hooks = { afterRead: null };
+// `afterRead` runs after a folders file read has taken its text and before it returns, so a case can write in
+//  between; `exec` and `hc` answer first when a case sets them, and a null answer leaves the command to the stand-in.
+/** @typedef {{ code: number, stdout: string, stderr: string }} Reply */
+/**
+ * @type {{
+ *   afterRead: (() => Promise<void> | void) | null,
+ *   exec: ((command: string, args: string[]) => Reply | null) | null,
+ *   hc: ((args: string[]) => Reply | null) | null,
+ * }}
+ */
+export const hooks = { afterRead: null, exec: null, hc: null };
 /** @type {Map<string, unknown>} */
 export const sharedState = new Map();
 /** @type {string[]} */
@@ -36,11 +45,17 @@ export const appHome = () => `${HOME}/.config/herdr-app`;
 export const notified = [];
 /** @param {unknown} toast */
 export const notify = (toast) => { notified.push(toast); return null; };
-export const run = () => null;
+/** @type {[string, unknown][]} */
+export const actions = [];
+/**
+ * @param {string} name
+ * @param {unknown} args
+ */
+export const run = (name, args) => { actions.push([name, args]); return null; };
 /** @type {string[][]} */
 export const asked = [];
 /** @param {string[]} args */
-export const hc = async (args) => { asked.push(args); return { code: 1, stdout: "", stderr: "" }; };
+export const hc = async (args) => { asked.push(args); return hooks.hc?.(args) ?? { code: 1, stdout: "", stderr: "" }; };
 export const spaces = () => [];
 /** @param {string} key */
 export const shared = (key) => sharedState.get(key);
@@ -69,6 +84,8 @@ export async function writeTextFile(path, text, expected) {
  */
 export async function exec(command, args, options = {}) {
   const done = { code: 0, stdout: "", stderr: "" };
+  const answer = hooks.exec?.(command, args);
+  if (answer) return answer;
   if (command !== "sh") throw new Error(`the stand-in herdr cannot run ${command} ${args.join(" ")}`);
 
   const script = args[1], machine = options.on ?? null;
@@ -91,6 +108,43 @@ export async function exec(command, args, options = {}) {
   logged.push(args[3]);
   return done;
 }
+
+// What the dialogs, menus and finish alerts read of Herdr and the window, set by a case.
+/**
+ * @type {{
+ *   platform: string, active: boolean, props: Record<string, any>, agents: Record<string, any>[], terminals: Record<string, any>[],
+ *   known: { key: string, name: string, installed: boolean }[], updates: { app: { ready: boolean } },
+ * }}
+ */
+export const host = { platform: "linux", active: true, props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } } };
+/** @type {unknown[]} */
+export const opened = [];
+/** @type {string[]} */
+export const closed = [];
+
+export const window = () => ({ platform: host.platform, active: host.active, visible: true });
+export const props = () => host.props;
+export const agents = () => host.agents;
+/** @param {unknown} spec */
+export const openOverlay = (spec) => { opened.push(spec); return null; };
+/** @param {string} id */
+export const closeOverlay = (id) => { closed.push(id); return null; };
+export const knownAgents = async () => host.known;
+export const panes = () => [];
+export const machines = () => [];
+export const terminals = () => host.terminals;
+export const layout = () => ({});
+export const focused = () => null;
+export const settings = () => ({});
+export const updates = () => host.updates;
+export const pickFolder = async () => null;
+export const playSound = () => null;
+export const setAgentOrder = () => null;
+// Herdr's watchers never fire in a case.
+export const watchFolder = () => new Promise(() => {});
+export const nextCommand = () => new Promise(() => {});
+// Each colour is its own name, so a case reads `theme.ansi1` where the view used `t.ansi1`.
+export const theme = () => new Proxy({}, { get: (_target, name) => `theme.${String(name)}` });
 
 const HOMES = fileURLToPath(new URL("../node_modules/.cache/herdr-stub/", import.meta.url));
 
