@@ -1,7 +1,7 @@
 // Bringing an archived space back: which command resumes each agent, which restore mode applies, and the restore itself.
 
 import { exec, notify, run } from "herdr";
-import { CUSTOM, agentTable, chatArgv } from "./agents.js";
+import { CUSTOM, agentTable, chatArgv, startArgv } from "./agents.js";
 import { folders, saveFolders, setShared, spaces } from "./store.js";
 import { setting } from "./handoff.js";
 
@@ -9,7 +9,7 @@ import { setting } from "./handoff.js";
 /** @typedef {import("./types.js").ArchivedTab} ArchivedTab */
 
 // Archived spaces stay in their folder's file: { id, name, label, folder, at, restore, color, pin, tabs:
-//  [{ name, cwd, live, agent, session }] }. A chat is resumed in the folder it started in (`cwd`): Claude looks a
+//  [{ name, cwd, live, agent, session, env }] }. A chat is resumed in the folder it started in (`cwd`): Claude looks a
 //  session up by that folder only. A new chat starts where the tab was (`live`). How each agent starts or resumes is
 //  its entry in `agents.json`; the first tab of an agent with no session in a folder comes back as the folder's latest
 //  chat of that agent, unless another tab of that agent resumes a chat there, and any other such tab as a new chat, so
@@ -40,6 +40,8 @@ export const RESTORE_LABEL = { resume: "Restore, resume the chat", new: "Restore
  */
 export async function restore(machine, entry, mode) {
   const agents = await agentTable();
+  // The shell Herdr starts each argv through.
+  const shell = (await exec("sh", ["-c", 'printf %s "${SHELL##*/}"'], { on: machine }).catch(() => null))?.stdout ?? "";
   /** @param {ArchivedTab} c */
   const agentOf = (c) => c.agent ?? "";
 
@@ -60,7 +62,7 @@ export async function restore(machine, entry, mode) {
   /** @param {ArchivedTab} c */
   const argv = (c) => {
     const agent = agents[agentOf(c)];
-    return fresh(c) ? agent.fresh : agent && (chatArgv(agent, c.session) ?? agent.fresh);
+    return agent && startArgv(shell, fresh(c) ? agent.fresh : chatArgv(agent, c.session) ?? agent.fresh, c.env, agent.env ?? []);
   };
   /** @param {ArchivedTab} c */
   const startIn = (c) => (fresh(c) ? c.live ?? c.cwd : c.cwd);

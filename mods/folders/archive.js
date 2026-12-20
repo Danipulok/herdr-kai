@@ -23,10 +23,10 @@ export async function archive(s, folder) {
     const labelled = kept && held && (running ? kept.agent === running.agent : !(await quitIn(kept, held))) ? kept : null;
     // A sure chat first, then the label's, then a guessed agent with no chat, so no other terminal's chat is taken.
     const found = running && !running.guessed ? running
-      : labelled ? { agent: labelled.agent, session: labelled.session, cwd: labelled.folder }
-        : running && { agent: running.agent, session: null, cwd: null };
+      : labelled ? { agent: labelled.agent, session: labelled.session, cwd: labelled.folder, env: labelled.env }
+        : running && { agent: running.agent, session: null, cwd: null, env: running.env };
     const live = ps.find((p) => p.tab === c.id && p.cwd)?.cwd ?? s.folder;
-    tabs.push({ name: c.named ? c.name : null, cwd: found?.cwd || live, live, agent: found?.agent ?? null, session: found?.session ?? null });
+    tabs.push({ name: c.named ? c.name : null, cwd: found?.cwd || live, live, agent: found?.agent ?? null, session: found?.session ?? null, ...(found?.env ? { env: found.env } : {}) });
   }
 
   const spaceId = localId(s), kept = folders(machine);

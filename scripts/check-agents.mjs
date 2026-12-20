@@ -7,7 +7,7 @@ import { valid } from "../mods/folders/agent-shape.js";
 
 const path = new URL("../mods/folders/agents.json", import.meta.url);
 const table = JSON.parse(readFileSync(path, "utf8"));
-const KEYS = ["type", "match", "fresh", "resume", "continue", "find", "source"];
+const KEYS = ["type", "match", "fresh", "resume", "continue", "env", "find", "source"];
 const FIND_KEYS = ["run", "session", "folder", "title", "titlePrefix", "pick", "where"];
 
 /** @param {Record<string, any>} agent */

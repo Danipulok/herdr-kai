@@ -8,7 +8,7 @@
  * @typedef {{ id: string, name: string, folded: boolean, color?: string | null, path?: string | null,
  *   match?: string | null, restore?: string | null }} Folder
  * @typedef {{ name: string | null, cwd: string | null, live: string | null, agent: string | null,
- *   session: string | null }} ArchivedTab
+ *   session: string | null, env?: Record<string, string | null> }} ArchivedTab
  * @typedef {{ id: string, name: string | null, label: string, folder: string | null, at: number,
  *   restore: string | null, color: string | null, pin: string | null, tabs: ArchivedTab[] }} Archived
  * @typedef {{ list: Folder[], of: Record<string, string>, archive: Archived[], colors?: Record<string, string>,
@@ -20,7 +20,7 @@
  * @typedef {{ run: string | string[], session: string, folder?: string, title?: string, titlePrefix?: string,
  *   pick?: "title", where?: Record<string, unknown> }} AgentFind
  * @typedef {{ type?: string, match?: string[], fresh: string[], resume?: string[], continue?: string[],
- *   find?: AgentFind }} Agent
+ *   env?: string[], find?: AgentFind }} Agent
  */
 
 // A terminal as `terminals()` lists it and `hc get` prints it.
@@ -28,7 +28,8 @@
 
 // The agent running in front in a terminal and its chat, as `agentSession` in `sessions.js` finds it.
 /**
- * @typedef {{ agent: string, session: string | null, cwd: string | null, shell: number, guessed: boolean }} Session
+ * @typedef {{ agent: string, session: string | null, cwd: string | null, shell: number, guessed: boolean,
+ *   env?: Record<string, string | null> }} Session
  */
 
 export {};

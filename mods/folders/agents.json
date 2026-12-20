@@ -4,6 +4,7 @@
     "fresh": ["claude"],
     "resume": ["claude", "--resume", "{session}"],
     "continue": ["claude", "--continue"],
+    "env": ["CLAUDE_CONFIG_DIR"],
     "find": {
       "run": "cat -- \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/$PID.json\"",
       "session": "sessionId",
@@ -15,6 +16,7 @@
     "fresh": ["codex"],
     "resume": ["codex", "resume", "{session}"],
     "continue": ["codex", "resume", "--last"],
+    "env": ["CODEX_HOME"],
     "find": {
       "run": [
         "d=\"${CODEX_HOME:-$HOME/.codex}\"",
@@ -42,6 +44,7 @@
     "fresh": ["opencode"],
     "resume": ["opencode", "--session", "{session}"],
     "continue": ["opencode", "--continue"],
+    "env": ["XDG_DATA_HOME", "OPENCODE_CONFIG_DIR"],
     "find": {
       "run": "cd -- \"$FOLDER\" && exec opencode session list --format json",
       "session": "id",
@@ -56,6 +59,7 @@
     "fresh": ["gemini"],
     "resume": ["gemini", "--resume", "{session}"],
     "continue": ["gemini", "--resume", "latest"],
+    "env": ["GEMINI_CLI_HOME"],
     "source": "https://github.com/google-gemini/gemini-cli/blob/1ae374fd57f77d95d0860c506b7e0c235cc0e085/packages/cli/src/config/config.ts#L415-L430"
   },
   "antigravity": {
@@ -76,6 +80,7 @@
     "fresh": ["copilot"],
     "resume": ["copilot", "--resume={session}"],
     "continue": ["copilot", "--continue"],
+    "env": ["COPILOT_HOME"],
     "source": "https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli"
   },
   "amp": {
@@ -121,6 +126,7 @@
     "fresh": ["pi"],
     "resume": ["pi", "--session", "{session}"],
     "continue": ["pi", "--continue"],
+    "env": ["PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR"],
     "source": "https://github.com/badlogic/pi-mono/blob/77bd9026b6c4e48a8fd57c2167b78c8424746d12/packages/coding-agent/src/cli/args.ts#L155-L178"
   },
   "hermes": {
@@ -131,6 +137,7 @@
   "qwen": {
     "fresh": ["qwen"],
     "resume": ["qwen", "--resume", "{session}"],
+    "env": ["QWEN_HOME"],
     "source": "https://github.com/herdrdev/herdr/blob/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/src/agent_resume.rs#L263-L265"
   },
   "droid": {

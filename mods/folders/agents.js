@@ -89,7 +89,7 @@ export async function agentTable() {
   for (const id of broken) delete merged[id];
 
   const names = broken.map((id) => `"${id}" in ${Object.hasOwn(custom, id) ? CUSTOM : STOCK}`).join(", ");
-  const why = "each needs a fresh command, or a type naming an agent it works like; match, resume and continue, where given, are non-empty lists of strings, resume holding {session}; a find needs run and session, and title where pick is title, as Agent commands in the README says";
+  const why = "each needs a fresh command, or a type naming an agent it works like; match, resume, continue and env, where given, are non-empty lists of strings, resume holding {session} and env variable names; a find needs run and session, and title where pick is title, as Agent commands in the README says";
   report("broken", "Agents skipped", broken.length ? `${names}: ${why}` : null);
 
   table = merged;
@@ -130,4 +130,76 @@ export function chatArgv(agent, session) {
   if (session) return agent?.resume?.map((part) => part.replaceAll("{session}", () => session)) ?? null;
 
   return agent?.continue ?? null;
+}
+
+// A chat's stored `env` holds each of its agent's `env` names with the value the agent had, null for one it lacked;
+//  none when the values are unknown, as off Linux. Only the agent's own names are read from it, so a key a hand edit
+//  added is never run. Gives the names to unset and the `[name, value]` pairs.
+/**
+ * @param {Record<string, string | null> | null | undefined} env
+ * @param {string[]} names
+ * @returns {[string[], [string, string][]]}
+ */
+function split(env, names) {
+  const known = env && typeof env === "object" ? names.filter((name) => Object.hasOwn(env, name)) : [];
+  return [known.filter((name) => env?.[name] === null), known.filter((name) => env?.[name] !== null).map((name) => [name, String(env?.[name])])];
+}
+
+// The arguments of `env` that give a command the values an agent had of its `env` names and unset the names it lacked.
+/**
+ * @param {Record<string, string | null> | null | undefined} env
+ * @param {string[]} names
+ */
+export function envArgs(env, names) {
+  const [unset, pairs] = split(env, names);
+  return [...unset.flatMap((name) => ["-u", name]), ...pairs.map(([name, value]) => `${name}=${value}`)];
+}
+
+// `fish` reads `\\` and `\'` as escapes even inside single quotes: https://fishshell.com/docs/current/language.html#quotes
+export const UNSAFE = /['\\\u0000-\u001f\u007f]/;
+// A word every listed shell reads as itself, left unquoted so a shell alias of the agent's name still runs.
+const PLAIN = /^[\w.\/:+-][\w.\/:+=-]*$/;
+/** @param {string} part */
+export const word = (part) => (PLAIN.test(part) ? part : `'${part}'`);
+
+// The shells an agent is typed into or started through. Herdr runs an argv through `$SHELL -ic '"$@"; exec "$0" -i'`
+//  for all but `fish`, so `eval` there keeps an alias or function of the agent's name; it runs one through `command`
+//  in `fish` and through `/bin/sh` in any other shell, which see no function anyway:
+//  https://github.com/herdrdev/herdr-app/blob/4e6c8b3b3a146925aeae9069d4c06d328c2c44a1/src/window.rs#L117-L142
+export const SHELLS = new Set(["bash", "zsh", "sh", "dash", "ksh", "fish"]);
+/** @param {string} shell */
+const posix = (shell) => shell !== "fish" && SHELLS.has(shell);
+
+// `argv` with an agent's values as shell text: in a POSIX shell as assignments in front, so an alias or function of the
+//  agent's name still runs, and the names it lacked unset inside `( ... )`, so the shell keeps its own value once the
+//  agent quits; elsewhere through `env`.
+/**
+ * @param {string} shell
+ * @param {string[]} argv
+ * @param {Record<string, string | null> | undefined} env
+ * @param {string[]} names
+ */
+export function shellLine(shell, argv, env, names) {
+  const args = envArgs(env, names);
+  if (!posix(shell)) return [...(args.length ? ["env", ...args] : []), ...argv].map(word).join(" ");
+
+  const [unset, pairs] = split(env, names);
+
+  const line = [...pairs.map(([name, value]) => `${name}=${word(value)}`), ...argv.map(word)].join(" ");
+  return unset.length ? `(unset ${unset.join(" ")}; ${line})` : line;
+}
+
+// `argv` run with the values a chat's agent had of its `env` names, under Herdr's `shell`, so a second account's chat
+//  comes back on that account.
+/**
+ * @param {string} shell
+ * @param {string[]} argv
+ * @param {Record<string, string | null> | undefined} env
+ * @param {string[]} names
+ */
+export function startArgv(shell, argv, env, names) {
+  const args = envArgs(env, names);
+  if (!args.length) return argv;
+
+  return posix(shell) && ![...args, ...argv].some((part) => UNSAFE.test(part)) ? ["eval", shellLine(shell, argv, env, names)] : ["env", ...args, ...argv];
 }

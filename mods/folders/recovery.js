@@ -3,30 +3,36 @@
 //  comes back as a bare shell with a new pid, an empty title and every label kept.
 //  https://github.com/herdrdev/herdr-core/blob/d21484342a1431b018f41e753b328ad049983649/crates/herdr-core/src/kept.rs#L103-L126
 //  Each agent terminal of this computer carries its chat in the label `folders.chat`:
-//  { agent, session, folder, shell, started }, `started` being when its shell started, so a pid reused after a reboot
-//  is not taken for that shell. `session` is null for an agent `agents.json` gives no lookup, which is not brought
-//  back: its folder's latest chat could be another terminal's.
+//  { agent, session, folder, shell, started, env }, `started` being when its shell started, so a pid reused after a
+//  reboot is not taken for that shell, and `env` the agent's values of its `env` names. `session` is null for an agent
+//  `agents.json` gives no lookup, which is not brought back: its folder's latest chat could be another terminal's.
 
 import { exec, hc, notify } from "herdr";
-import { agentTable, chatArgv } from "./agents.js";
+import { SHELLS, UNSAFE, agentTable, chatArgv, envArgs, shellLine } from "./agents.js";
 import { agentIn, agentSession } from "./sessions.js";
 import { setting } from "./handoff.js";
 
 /** @typedef {import("./types.js").Terminal} Terminal */
-/** @typedef {{ agent: string, session: string | null, folder: string | null, shell: number, started: string | null }} Chat */
+/**
+ * @typedef {{ agent: string, session: string | null, folder: string | null, shell: number, started: string | null,
+ *   env?: Record<string, string | null> }} Chat
+ */
 
 export const LABEL = "folders.chat";
-// The shells the typed line (`cd --`, `&&`, single quotes) works in.
-const SHELLS = new Set(["bash", "zsh", "sh", "dash", "ksh", "fish"]);
 // A recovered shell may still be reading its rc files, which can start the chat themselves.
 const SETTLE = 3000;
 // A new shell busy this long after the mod first saw it is the user's now, and its chat is dropped instead of typed:
 //  the `recovery_wait` setting.
 const wait = () => Number(setting("recovery_wait")) * 1000;
-// `fish` reads `\\` and `\'` as escapes even inside single quotes: https://fishshell.com/docs/current/language.html#quotes
-const UNSAFE = /['\\\u0000-\u001f\u007f]/;
-// A word every listed shell reads as itself, left unquoted so a shell alias of the agent's name still runs.
-const PLAIN = /^[\w.\/:+-][\w.\/:+=-]*$/;
+// The line typed into a recovered `shell` to resume its chat.
+/**
+ * @param {string} shell
+ * @param {string} folder
+ * @param {Record<string, string | null> | undefined} env
+ * @param {string[]} names
+ * @param {string[]} argv
+ */
+export const typedLine = (shell, folder, env, names, argv) => `cd -- '${folder}' && ${shellLine(shell, argv, env, names)}`;
 
 // Module state, so two sidebars of one Herdr never work on one terminal at once.
 /** @type {Set<string>} */
@@ -145,7 +151,7 @@ function record(terminal, agent, shared) {
     sureShell.set(terminal.address, found.shell);
 
     const started = await startOf(found.shell);
-    const chat = { agent: found.agent, session: found.session, folder: found.cwd, shell: found.shell, started };
+    const chat = { agent: found.agent, session: found.session, folder: found.cwd, shell: found.shell, started, ...(found.env ? { env: found.env } : {}) };
     if (terminal.labels?.[LABEL] !== JSON.stringify(chat)) await label(terminal.address, chat);
   });
 }
@@ -248,7 +254,8 @@ function recover(terminal) {
       return;
     }
 
-    const argv = chatArgv((await agentTable())[chat.agent], chat.session);
+    const agent = (await agentTable())[chat.agent];
+    const argv = chatArgv(agent, chat.session);
     // The label stays on the old shell, so the chat is typed once `agents.json` has its agent again, for `wait()` ms; later
     //  the shell is the user's.
     if (!argv) {
@@ -261,14 +268,13 @@ function recover(terminal) {
     warned.delete(terminal.address);
     await label(terminal.address, { ...chat, shell: info.pid, started: await startOf(info.pid) });
 
-    const unsafe = [chat.folder, ...argv].find((part) => UNSAFE.test(part));
+    const unsafe = [chat.folder, ...argv, ...envArgs(chat.env, agent.env ?? [])].find((part) => UNSAFE.test(part));
     if (unsafe) {
       notify({ title: "Chat not brought back", body: `${JSON.stringify(unsafe)} holds a quote, a backslash or a control character.`, level: "warning" });
       return;
     }
 
-    const line = [`cd -- '${chat.folder}' &&`, ...argv.map((part) => (PLAIN.test(part) ? part : `'${part}'`))].join(" ");
-    const sent = await hc(["send", terminal.address, line]).catch(() => null);
+    const sent = await hc(["send", terminal.address, typedLine(shell, chat.folder, chat.env, agent.env ?? [], argv)]).catch(() => null);
     if (sent?.code !== 0) {
       notify({ title: "Chat not brought back", body: `${chat.agent} chat ${chat.session} in ${chat.folder}: ${argv.join(" ")}`, level: "warning" });
       await drop(terminal.address);

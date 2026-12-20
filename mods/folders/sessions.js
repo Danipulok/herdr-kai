@@ -2,14 +2,53 @@
 //  the mod needs nothing else installed.
 
 import { exec, hc } from "herdr";
-import { agentNamed, agentTable } from "./agents.js";
+import { SHELLS, agentNamed, agentTable, envArgs } from "./agents.js";
 
 /** @typedef {import("./types.js").AgentFind} AgentFind */
 /** @typedef {import("./types.js").Terminal} Terminal */
-/** @typedef {{ pid?: number, shell?: number, folder?: string | null, title?: string | null }} Where */
+/** @typedef {{ shell?: number, folder?: string | null, title?: string | null }} Where */
+/** @typedef {{ pid: number | null, names: string[], env: Record<string, string | null> | null }} Process */
 
 // A program these run, as `node .../gemini`, is named by its script.
 const INTERPRETERS = new Set(["node", "bun", "deno", "python", "python3"]);
+
+// The agent's own process and its values of the names after the first two arguments. A shell function such as
+//  `claudec() ( CLAUDE_CONFIG_DIR=~/.claude-c claude "$@" )` puts a subshell in front, whose only child is the agent, so
+//  the walk goes down while a shell other than the terminal's own has one child. With no foreground named, as Herdr
+//  does for Codex, it starts at the terminal shell's only child. Prints the pid, then `-` and each `name=value` the
+//  agent has, read from `/proc`, which only Linux has; elsewhere the values are unknown.
+const PROCESS = [
+  'pid=$1 shell=$2; shift 2',
+  'only() { ps -A -o pid=,ppid= | awk -v p="$1" \'$2 == p { n++; c = $1 } END { if (n == 1) print c }\'; }',
+  '[ -n "$pid" ] || pid=$(only "$shell")',
+  'while [ -n "$pid" ] && [ "$pid" != "$shell" ]; do',
+  `  case $(ps -o args= -p "$pid" | awk '{ sub(/.*\\//, "", $1); sub(/^-/, "", $1); print $1 }') in ${[...SHELLS].join("|")}) ;; *) break ;; esac`,
+  '  child=$(only "$pid")',
+  '  [ -n "$child" ] || break',
+  '  pid=$child',
+  'done',
+  'echo "$pid"',
+  '[ -n "$pid" ] && [ -r "/proc/$pid/environ" ] || exit 0',
+  'echo -',
+  'for name; do grep -z -m 1 "^$name=" "/proc/$pid/environ" | tr "\\0" "\\n"; done',
+  'true',
+].join("\n");
+
+// The process of the agent Herdr names in front, and its values of `names`.
+/**
+ * @param {string | null} machine
+ * @param {number | undefined} front
+ * @param {number} shell
+ * @param {string[]} names
+ * @returns {Promise<Process>}
+ */
+async function agentProcess(machine, front, shell, names) {
+  const reply = await exec("sh", ["-c", PROCESS, "sh", String(front ?? ""), String(shell), ...names], { on: machine }).catch(() => null);
+  const [pid, known, ...lines] = reply?.code === 0 ? reply.stdout.split("\n") : [];
+  const found = Object.fromEntries(lines.filter(Boolean).map((line) => line.split(/=(.*)/s, 2)));
+  const env = known === "-" ? Object.fromEntries(names.map((name) => [name, found[name] ?? null])) : null;
+  return { pid: Number(pid) || front || null, names, env };
+}
 
 /**
  * @param {unknown} item
@@ -40,16 +79,18 @@ function items(text) {
   }
 }
 
-// The chats `find.run` prints that match its `where`, in the order printed; none when the script failed.
+// The chats `find.run` prints that match its `where`, in the order printed; none when the script failed. It runs with
+//  the agent's own values of its `env` names where those were read, the rest of them unset.
 /**
  * @param {string | null} machine
  * @param {AgentFind} find
  * @param {Where} where
+ * @param {Process} agent
  */
-async function chats(machine, find, { pid, shell, folder, title }) {
+async function chats(machine, find, { shell, folder, title }, { pid, names, env }) {
   const text = `export PID=$1 SHELL_PID=$2 FOLDER=$3 TITLE=$4\n${[find.run].flat().join("\n")}`;
   const args = [String(pid ?? ""), String(shell ?? ""), folder ?? "", title ?? ""];
-  const reply = await exec("sh", ["-c", text, "sh", ...args], { on: machine }).catch(() => null);
+  const reply = await exec("env", [...envArgs(env, names), "sh", "-c", text, "sh", ...args], { on: machine }).catch(() => null);
   if (reply?.code !== 0) return [];
 
   const wanted = Object.entries(find.where ?? {});
@@ -62,9 +103,10 @@ async function chats(machine, find, { pid, shell, folder, title }) {
  * @param {string | null} machine
  * @param {AgentFind} find
  * @param {Where} where
+ * @param {Process} agent
  */
-async function lookup(machine, find, where) {
-  const found = await chats(machine, find, where);
+async function lookup(machine, find, where, agent) {
+  const found = await chats(machine, find, where, agent);
 
   const prefix = find.titlePrefix ?? "";
   const shown = where.title?.startsWith(prefix) ? where.title.slice(prefix.length) : where.title;
@@ -127,9 +169,11 @@ export async function agentSession(machine, terminal) {
 
   // A hidden program runs where its shell last was.
   const folder = info.foreground?.cwd ?? info.cwd;
-  const find = agents[agent].find;
-  const where = { pid: info.foreground?.pid, shell: info.pid, folder, title: info.title };
+  const { find, env: names = [] } = agents[agent];
+  const own = find || names.length ? await agentProcess(machine, info.foreground?.pid, info.pid, names) : null;
+  const env = own?.env && names.length ? { env: own.env } : {};
+  const where = { shell: info.pid, folder, title: info.title };
 
-  const found = find ? await lookup(machine, find, where) : { session: null, cwd: folder, guessed: false };
-  return { agent, ...(found ?? { session: null, cwd: folder, guessed: true }), shell: info.pid };
+  const found = find && own ? await lookup(machine, find, where, own) : { session: null, cwd: folder, guessed: false };
+  return { agent, ...(found ?? { session: null, cwd: folder, guessed: true }), shell: info.pid, ...env };
 }

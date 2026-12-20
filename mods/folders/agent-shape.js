@@ -22,6 +22,7 @@ export function valid(agent) {
   if (!object(agent) || (agent.type !== undefined && typeof agent.type !== "string")) return false;
   if (!list(agent.fresh) || !ARGV.every((field) => strings(agent[field]))) return false;
   if (agent.resume && !agent.resume.some((/** @type {string} */ part) => part.includes("{session}"))) return false;
+  if (agent.env !== undefined && !(list(agent.env) && agent.env.every((/** @type {string} */ name) => /^[A-Za-z_]\w*$/.test(name)))) return false;
 
   const find = agent.find;
   if (find === undefined) return true;
