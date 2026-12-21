@@ -38,8 +38,10 @@ export class FinishAlerts {
     const later = finishes().some((other) => other.note.action.args.terminal === address && other.at > finish.at);
     if (later) return "a later finish";
 
-    const status = agents().find((agent) => agent.address === address)?.status ?? "gone";
+    const agent = agents().find((each) => each.address === address);
+    const status = agent?.status ?? "gone";
     if (status !== "done") return `agent ${status}`;
+    if (agent?.app !== "claude-code") return null;
 
     const reply = await hc(["read", address]).catch(() => null);
     if (reply?.code !== 0) return null;

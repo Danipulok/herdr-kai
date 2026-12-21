@@ -1094,6 +1094,36 @@ const CASES = {
     expect("An OpenCode screen is never read as background work", [sharedState.get("agents.busy") ?? [], list.background], [[], {}]);
   },
 
+  async "finish-opencode"() {
+    const alerts = await finishAlerts({ finish_wait: 3 });
+    host.agents = [{ address: "t1", status: "done", app: "opencode" }];
+    hooks.hc = () => ({ code: 0, stdout: "I committed the fix.\n 3 files changed, 12 insertions(+), 2 deletions(-)\n", stderr: "" });
+    alerts.finish("t1");
+    await alerts.advance(1_000_000 + 4000);
+    await tick();
+    expect("An OpenCode finish rings: only Claude Code's footer holds one", [notified.map((toast) => toast.title), alerts.verdicts()], [["t1 finished"], [["o1", "rung", null]]]);
+  },
+
+  async "finish-claude-footer"() {
+    const alerts = await finishAlerts({ finish_wait: 3 });
+    const rule = "─".repeat(20);
+    /** @type {Record<string, string>} */
+    const screens = {
+      t1: `> done\n${rule}\n⏵⏵ auto mode on · 1 shell · ↓ to manage\n`,
+      t2: `> done\n${rule}\n⏵⏵ auto mode on\n◯ general-purpose  Trimming axis headings in s1.md\n`,
+      t3: `> done\n${rule}\n⏵⏵ auto mode on\n◯ review-round  ░░▓▓  2/5 · 8m29s\n`,
+      t4: `> done\n${rule}\n⏵⏵ auto mode on\n`,
+    };
+    host.agents = Object.keys(screens).map((address) => ({ address, status: "done", app: "claude-code" }));
+    hooks.hc = (args) => ({ code: 0, stdout: screens[args[1]], stderr: "" });
+    for (const terminal of Object.keys(screens)) alerts.finish(terminal);
+    await alerts.advance(1_000_000 + 4000);
+    await tick();
+    expect("A Claude Code finish waits while its footer counts a shell, a sub-agent or a workflow", [notified.map((toast) => toast.title), alerts.verdicts()], [
+      ["t4 finished"], [["o1", "dropped", "background"], ["o2", "dropped", "background"], ["o3", "dropped", "workflow"], ["o4", "rung", null]],
+    ]);
+  },
+
   async "settings-redraw"() {
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
     files.set(SETTINGS, JSON.stringify({ version: 2 }));
