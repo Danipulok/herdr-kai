@@ -17,6 +17,7 @@ import * as herdr from "herdr";
 import { run, openOverlay, closeOverlay, props, exec, hc, theme, watchFolder, window, pickFolder, home, nextCommand, notify } from "herdr";
 import { recordFailures } from "./handoff.js";
 import { UPDATE, announceInstalled, checkUpdate, install, startChecking, stopChecking, updatePrompt } from "./update.js";
+import { CONTINUE, EVERY, KEEP, counts, listSnapshots, needsContinuing, notRunning, resumeArgv, resumeLine, runningSessions, setSnapshotSettings, snapshotSettings, startSnapshots } from "./snapshots.js";
 
 // Each host read copies its value out of Herdr, and a render read the folders 61 times, spaces and
 //  panes once per section and the colors once per row: on a loaded machine that took a render past
@@ -417,8 +418,9 @@ function paintSpace(space, machine, color) {
 export default class Spaces extends View {
   init(_props, cx) {
     // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
-    const { update, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
+    const { update, snapshots, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, git = null, folder = null, edit, machine = null, fresh = false, lost = null, missing = 0, overlay } = props() ?? {};
     if (update) { this.update = { overlay }; return; }
+    if (snapshots) { this.openSnapshots(overlay, cx, lost, missing); return; }
     if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay }; return; }
     if (archivedMenu) { this.archivedMenu = { id: archivedMenu, machine, overlay }; return; }
     if (archiveMenu) { this.archiveMenu = { folder, machine, overlay }; return; }
@@ -484,6 +486,7 @@ export default class Spaces extends View {
     announceInstalled();
     cx.spawn(async () => checkUpdate());
     cx.timer.every(60 * 60 * 1000, (cx) => cx.spawn(async () => checkUpdate()));
+    this.snapshotNow = startSnapshots(cx, { panes, place, folderOf: (s) => folderOf(s, folders(s.machine ?? null), panes()) });
     cx.timer.every(15000, cx => this.loadFolders(cx));
     this.watchFolders(cx);
     // `git status` walks the whole tree, on another machine a process there:
@@ -503,6 +506,9 @@ export default class Spaces extends View {
         if (c === "job") this.job(cx);
         if (c === "update" && shared(UPDATE)) openOverlay({ mod: "folders", kind: "dialog", width: 540, props: { update: true } });
         if (c === "check-updates") { startChecking(); cx.spawn(async () => checkUpdate()); }
+        // "folders.snapshots" opens the snapshots dialog (the lost-agents toast does too); "folders.snapshot" takes one now.
+        if (c === "snapshots") openOverlay({ mod: "folders", kind: "dialog", width: 520, props: { snapshots: true } });
+        if (c === "snapshot") cx.spawn(async () => this.snapshotNow?.());
         cx.notify();
       }
     });
@@ -524,6 +530,153 @@ export default class Spaces extends View {
     }
 
     if (job?.do === "new") newSpaceIn(job.machine, job.id);
+    if (job?.do === "snapshot-restore") this.restoreSnapshot(job.at, cx);
+  }
+
+  // A snapshot's agents that run nowhere now come back: in their own tab while it is there with a bare shell
+  //  (the reboot case: Herdr brings tabs back as shells in their last folder), else in a new tab of their space,
+  //  else in their space made again, with its other tabs, one space at a time as Herdr adopts each (see adopt).
+  //  Agents that were in the middle of something get marked to be continued (see markContinue).
+  restoreSnapshot(at, cx) {
+    cx.spawn(async (cx) => {
+      const snapshot = (await listSnapshots()).find((x) => x.at === at);
+      if (!snapshot) return notify({ title: "Can't restore", body: "That snapshot is gone.", level: "error" });
+      const missing = notRunning(snapshot, await runningSessions());
+      if (!missing.length) return notify({ title: "Nothing to restore", body: "Every agent of that snapshot is running.", level: "info" });
+
+      const ps = panes(), live = agents(), gone = new Map();
+      for (const { space, tab } of missing) {
+        const s = spaces().find((x) => x.id === space.id);
+        if (!s) { gone.set(space.id, space); continue; }
+        const terminal = (s.tabs ?? []).some((c) => c.id === tab.id) ? ps.find((p) => p.tab === tab.id && p.terminal)?.terminal : null;
+        if (terminal && !live.some((a) => a.address === terminal)) {
+          const r = await hc(["send", terminal, resumeLine(tab)]).catch(() => null);
+          if (r?.code === 0) continue;
+        }
+        const folder = await isFolder(s.machine ?? null, tab.cwd) ? tab.cwd : null;
+        run("tab.new", { space: s.id, ...(tab.name ? { name: tab.name } : {}), ...(folder ? { folder } : {}), argv: resumeArgv(tab), focus: false });
+      }
+
+      // A space made again brings its other tabs as shells, and only the agents that were missing.
+      const wanted = new Set(missing.map((m) => m.tab.session));
+      const queue = [...gone.values()].map((space) => ({ ...space, tabs: space.tabs.map((c) => (c.session && !wanted.has(c.session) ? { ...c, session: null } : c)) }));
+      const next = (cx) => {
+        if (shared("space-folders.new")) return cx.timer.after(500, next);
+        const space = queue.shift();
+        if (space) cx.spawn(async (cx) => { await this.remake(space); cx.timer.after(500, next); });
+      };
+      next(cx);
+      this.markContinue(missing.filter((m) => needsContinuing(m.tab)).map((m) => m.tab), cx);
+      const made = gone.size ? `, ${gone.size} ${gone.size === 1 ? "space" : "spaces"} made again` : "";
+      notify({ title: `Restoring ${missing.length} ${missing.length === 1 ? "agent" : "agents"}`, body: `Snapshot: ${counts(snapshot).text}${made}.`, level: "success" });
+    });
+  }
+
+  // The resumed agents that were working, waiting on the person or running something in the background when the
+  //  snapshot was taken: their turn was cut off, so they get the agents list's "needs you" mark until they work
+  //  again (the shared state `agents.continue`, { address: { why, at } }). Their terminals are known only once each
+  //  resumed Claude Code shows its session, so it is looked for every 2s for up to 2 minutes.
+  markContinue(tabs, cx) {
+    if (!tabs.length) return;
+    const left = new Map(tabs.map((c) => [c.session, c]));
+    const until = Date.now() + 120000;
+    const look = (cx) => cx.spawn(async (cx) => {
+      const running = await runningSessions(), marks = { ...(shared(CONTINUE) ?? {}) };
+      for (const [address, r] of Object.entries(running)) {
+        const c = left.get(r.session);
+        if (!c) continue;
+        marks[address] = { why: c.background ? `ran ${c.background}` : c.status === "working" ? "was working" : "needed you", at: Date.now() };
+        left.delete(r.session);
+      }
+      setShared(CONTINUE, marks);
+      if (left.size && Date.now() < until) cx.timer.after(2000, look);
+    });
+    cx.timer.after(2000, look);
+  }
+
+  // A space of a snapshot made again: its tabs in their folders (home where one is gone), its agents resumed.
+  async remake(space) {
+    const machine = space.machine ?? null;
+    const tabs = [];
+    for (const c of space.tabs) {
+      const folder = await isFolder(machine, c.cwd) ? c.cwd : null;
+      tabs.push({ ...(c.name ? { name: c.name } : {}), ...(folder ? { folder } : {}), ...(c.session ? { argv: resumeArgv(c) } : {}) });
+    }
+    const [first, ...rest] = tabs;
+    if (!first) return;
+    const { name: tab, ...start } = first;
+    setShared("space-folders.new", { machine, id: space.folder, before: spaces().map((s) => s.id), until: Date.now() + 60000, tabs: rest });
+    run("space.new", { machine: machine ?? "", ...(space.name ? { name: space.name } : {}), ...(tab ? { tab } : {}), ...start });
+  }
+
+  // The snapshots dialog: when they are taken, how many are kept, and each one with Restore.
+  //  `lost` is the snapshot a start found agents missing from: the dialog leads with its offer to restore them.
+  openSnapshots(overlay, cx, lost = null, missing = 0) {
+    this.snapshots = { overlay, list: null, running: {}, lost, missing };
+    cx.spawn(async (cx) => {
+      const list = await listSnapshots(), running = await runningSessions();
+      this.snapshots = { overlay, list, running, lost, missing };
+      cx.notify();
+    });
+  }
+
+  snapshotsView(t) {
+    const { overlay, list, running, lost = null, missing = 0 } = this.snapshots;
+    const { button, choice } = dialogParts(t);
+    const set = snapshotSettings();
+    const minutes = (m) => (m < 60 ? `${m} min` : m % 1440 === 0 ? `${m / 1440} day` : `${m / 60} h`);
+    const when = (at) => {
+      const d = new Date(at), today = new Date().toDateString() === d.toDateString();
+      return `${today ? "Today" : d.toLocaleDateString([], { day: "numeric", month: "short" })} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    };
+    const row = (x) => {
+      const c = counts(x), off = notRunning(x, running).length;
+      return h_flex().id(`snapshot-${x.at}${x.lost ? "-lost" : ""}`).h(34).px(10).gap(10).items_center().rounded(8).border_1().border_color(t.input).bg(t.raised)
+        .child(div().w(110).flex_none().text_size(12.5).child(when(x.at)))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(c.text))
+        .when(x.lost, (el) => el.child(div().text_size(11.5).text_color(t.ansi3).child("kept after a loss")))
+        .child(div().text_size(11.5).text_color(off ? t.ansi1 : t.dim).child(off ? `${off} not running` : "all running"))
+        .when(off > 0, (el) => el.child(button(`snapshot-restore-${x.at}`, "Restore", true, () => {
+          sidebarJob({ do: "snapshot-restore", at: x.at });
+          closeOverlay(overlay);
+        })));
+    };
+    // The snapshot a start found agents missing from, led with so the offer cannot be missed: a count while the
+    //  list is still being read, then the snapshot's own count of agents that run nowhere.
+    const lostOne = lost === null ? null : (list ?? []).find((x) => x.at === lost) ?? null;
+    const lostOff = lostOne ? notRunning(lostOne, running).length : missing;
+    const showLost = lost !== null && lostOff > 0 && (list === null || Boolean(lostOne));
+    const agentWord = (n) => `${n} ${n === 1 ? "agent" : "agents"}`;
+    const lostBanner = () => v_flex().id("snapshots-lost").gap(8).p(12).rounded(8).border_1().border_color(t.ansi3).bg(t.raised)
+      .child(div().text_size(13).font_semibold().child(`${agentWord(lostOff)} ${lostOff === 1 ? "is" : "are"} not running`))
+      .child(div().text_size(12.5).text_color(t.muted)
+        .child(`Snapshot of ${when(lost)}${lostOne ? `: ${counts(lostOne).text}` : ""}. Restore brings each of them back in its own tab, on the chat it was on.`))
+      .child(h_flex().gap(8).justify_end()
+        .child(button("snapshots-lost-later", "Not now", false, () => {
+          // Answered: this snapshot is not offered again at a start. Escape and the close box leave it unanswered,
+          //  so one closed in passing comes back at the next one, its agents still running nowhere.
+          setSnapshotSettings({ declined: lost });
+          closeOverlay(overlay);
+        }))
+        .child(button("snapshots-lost-restore", `Restore ${agentWord(lostOff)}`, true, () => {
+          sidebarJob({ do: "snapshot-restore", at: lost });
+          closeOverlay(overlay);
+        })));
+    const escape = (ev) => { if (ev.key === "escape") closeOverlay(overlay); };
+    return v_flex().id("snapshots").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
+      .on_key_down(escape)
+      .child(div().text_size(15).font_semibold().child("Snapshots"))
+      .when(showLost, (el) => el.child(lostBanner()))
+      .child(div().text_size(12.5).text_color(t.muted).child("What is open, and the Claude Code chat of each agent, kept on this computer. Restore resumes the agents of one that are not running: after a reboot, in their own tabs."))
+      .child(choice("snapshots-every", "Take one every", EVERY.map((m) => [m, minutes(m)]), set.every, (every) => setSnapshotSettings({ every })))
+      .child(choice("snapshots-keep", "Keep the last", KEEP.map((m) => [m, minutes(m)]), set.keep, (keep) => setSnapshotSettings({ keep })))
+      .child(v_flex().id("snapshot-list").gap(6).max_h(300).overflow_y_scroll()
+        .when(list === null, (el) => el.child(div().text_size(12.5).text_color(t.dim).child("Reading…")))
+        .when(list !== null && list.length === 0, (el) => el.child(div().text_size(12.5).text_color(t.dim).child("None yet: the first is taken 20 seconds after Herdr starts.")))
+        .children((list ?? []).map(row)))
+      .child(h_flex().pt(4).gap(8).justify_end()
+        .child(button("snapshots-now", "Take one now", false, () => run("folders.snapshot")))
+        .child(button("snapshots-close", "Close", true, () => closeOverlay(overlay))));
   }
 
   // A space archived or taken back folds the archive it goes to or came from.
@@ -1684,6 +1837,7 @@ export default class Spaces extends View {
     if (this.archiveMenu) return this.archiveMenuView(t);
     if (this.spaceMenu) return this.spaceMenuView(t);
     if (this.update) return this.updateView(t);
+    if (this.snapshots) return this.snapshotsView(t);
     if (this.editing?.space) return this.spaceEditView(t);
     if (this.editing) return this.editView(t);
     const collapsed = narrow();
@@ -1712,6 +1866,7 @@ export default class Spaces extends View {
       .child(h_flex().id("spaces-heading").h(32).flex_none().pl(16).pr(10).items_center().justify_between().text_size(12).font_medium().text_color(t.dim)
         .when(!collapsed, el => el.child(div().text_color(t.muted).child("Spaces")))
         .child(h_flex().gap(2)
+          .when(!collapsed, el => el.child(button("snapshots-open", "Snapshots", "clock", () => openOverlay({ mod: "folders", kind: "dialog", width: 520, props: { snapshots: true } }))))
           .when(!collapsed, el => el.child(button("folder-new", "New folder", "folder-plus", () => this.newFolder(null))))
           .child(button("space-new", "New space", "plus", () => newSpaceIn(null, null)))))
       .child(v_flex().id("space-list").flex_1().min_h(0).overflow_y_scroll()
