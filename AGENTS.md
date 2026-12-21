@@ -4,7 +4,7 @@ Rules for changing the code in this repository. How the mods look and behave is 
 
 ## Code
 
-- **Every module is fully typed.** `just typecheck` runs `tsc` with `strict`, `noImplicitAny` and `strictNullChecks` over every mod; a parameter, a field or a returned object whose type is not inferred carries a JSDoc type. A `@ts-ignore` or an `any` needs a comment saying which upstream declaration forces it, except an `any` on a value parsed from JSON or read from Herdr's shared state, which no declaration types.
+- **Every module is fully typed.** `just typecheck` runs `tsc` with `strict`, `noImplicitAny`, `strictNullChecks` and `noUnusedLocals` over every mod; a parameter, a field or a returned object whose type is not inferred carries a JSDoc type. A `@ts-ignore` or an `any` needs a comment saying which upstream declaration forces it, except an `any` on a value parsed from JSON or read from Herdr's shared state, which no declaration types.
 - **The mods stand alone.** They read only Herdr (`hc`, its API) and each agent's own files and CLI (`~/.claude/sessions/<pid>.json`, `opencode session list`), never anything of one machine's setup: no shell config, no other tool's records. Anyone installing the mods has none of those.
 - **`handoff.js` is one file in three places.** `mods/folders`, `mods/agent-list` and `mods/toast-filter` each carry an identical copy, since a mod loads only its own directory; `just lint` compares them.
 
