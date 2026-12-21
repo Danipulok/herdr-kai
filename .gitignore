@@ -11,3 +11,6 @@ jsconfig.json
 # The type checker `just lint` installs, and the Herdr declarations it copies in to check against.
 /node_modules/
 /.herdr/
+
+# The copies of `providers/` that `just` puts in each mod that knows the agents.
+/mods/*/providers/

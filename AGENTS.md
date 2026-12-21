@@ -6,6 +6,7 @@ Rules for changing the code in this repository. How the mods look and behave is 
 
 - **Every module is fully typed.** `just typecheck` runs `tsc` with `strict`, `noImplicitAny`, `strictNullChecks` and `noUnusedLocals` over every mod; a parameter, a field or a returned object whose type is not inferred carries a JSDoc type. A `@ts-ignore` or an `any` needs a comment saying which upstream declaration forces it, except an `any` on a value parsed from JSON or read from Herdr's shared state, which no declaration types.
 - **The mods stand alone.** They read only Herdr (`hc`, its API) and each agent's own files and CLI (`~/.claude/sessions/<pid>.json`, `opencode session list`), never anything of one machine's setup: no shell config, no other tool's records. Anyone installing the mods has none of those.
+- **Each agent is one file in `providers/`.** `providers/<id>.js` holds what the mods know of one agent: its commands, its chat lookup and, where it has them, its title rule and its background count; `providers/index.js` lists them. A mod loads only its own directory, so `just lint` and `just deploy` copy `providers/` into `mods/folders` and `mods/agent-list`, and git ignores the copies.
 - **`handoff.js` is one file in three places.** `mods/folders`, `mods/agent-list` and `mods/toast-filter` each carry an identical copy, since a mod loads only its own directory; `just lint` compares them.
 
 ## Stored data
@@ -21,5 +22,5 @@ Rules for changing the code in this repository. How the mods look and behave is 
 
 ## Checks
 
-- `just lint` before every commit (the `pre-commit` hook runs it): every mod loads in a hidden Herdr window, the `handoff.js` copies match, the type check passes, the stock agent table is valid, `scripts/check-migrations.mjs` carries the stored files of 1.5.0 over and runs every step twice, and `scripts/check-mods.mjs` drives the dialogs, menus, finish alerts and chat lookup through stand-ins of `herdr` and `gpui-kit`. A new migration step adds its case to the first, a fixed behaviour of a dialog or menu to the second.
+- `just lint` before every commit (the `pre-commit` hook runs it): every mod loads in a hidden Herdr window, the `handoff.js` copies match, the type check passes, every provider is valid, `scripts/check-migrations.mjs` carries the stored files of 1.5.0 over and runs every step twice, and `scripts/check-mods.mjs` drives the dialogs, menus, finish alerts and chat lookup through stand-ins of `herdr` and `gpui-kit`. A new migration step adds its case to the first, a fixed behaviour of a dialog or menu to the second.
 - `just demo-up` starts a sandboxed Herdr with demo data for click-throughs and screenshots; `just demo-down` stops it. The sandbox runs on Linux only: it drives an Xvfb display through XTEST.

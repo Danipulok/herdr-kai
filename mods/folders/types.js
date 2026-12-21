@@ -15,7 +15,7 @@
  *   pins?: Record<string, string>, restores?: Record<string, string>, at: number, version?: number }} Folders
  */
 
-// An agent of `agents.json`, as Agent commands in the README describes it.
+// An agent entry, from `providers/` or the user's `agents.json`, as Agent commands in the README describes it.
 /**
  * @typedef {{ run: string | string[], session: string, folder?: string, title?: string, titlePrefix?: string,
  *   pick?: "title", where?: Record<string, unknown> }} AgentFind

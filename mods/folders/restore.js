@@ -11,7 +11,7 @@ import { setting } from "./handoff.js";
 // Archived spaces stay in their folder's file: { id, name, label, folder, at, restore, color, pin, tabs:
 //  [{ name, cwd, live, agent, session, env }] }. A chat is resumed in the folder it started in (`cwd`): Claude looks a
 //  session up by that folder only. A new chat starts where the tab was (`live`). How each agent starts or resumes is
-//  its entry in `agents.json`; the first tab of an agent with no session in a folder comes back as the folder's latest
+//  its agent entry; the first tab of an agent with no session in a folder comes back as the folder's latest
 //  chat of that agent, unless another tab of that agent resumes a chat there, and any other such tab as a new chat, so
 //  two tabs of one restore never open one chat. A live terminal of that agent in the folder is not looked at.
 

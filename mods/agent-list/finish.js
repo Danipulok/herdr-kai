@@ -5,7 +5,7 @@
 //  silent.mp3 (the repo's settings.json), so this plays done.mp3 itself.
 
 import { agents, hc, notify, playSound, settings, window } from "herdr";
-import { background, bottom, workflows } from "./footer.js";
+import { providerOf } from "./providers/index.js";
 import { finishes, record, setting } from "./handoff.js";
 
 /** @typedef {ReturnType<typeof finishes>[number]} Finish */
@@ -41,15 +41,16 @@ export class FinishAlerts {
     const agent = agents().find((each) => each.address === address);
     const status = agent?.status ?? "gone";
     if (status !== "done") return `agent ${status}`;
-    if (agent?.app !== "claude-code") return null;
+    const read = providerOf(agent?.app)?.background;
+    if (!read) return null;
 
     const reply = await hc(["read", address]).catch(() => null);
     if (reply?.code !== 0) return null;
 
-    const lines = bottom(reply.stdout);
-    if (background(lines)) return "background";
+    const { background, workflows } = read(reply.stdout);
+    if (background) return "background";
 
-    return workflows(lines).length > 0 ? "workflow" : null;
+    return workflows.length > 0 ? "workflow" : null;
   }
 
   /** @param {Finish["note"]} note */

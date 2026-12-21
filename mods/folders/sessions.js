@@ -1,4 +1,4 @@
-// Which chat a terminal's agent runs, read from Herdr and the agent's own state as its entry in `agents.json` says, so
+// Which chat a terminal's agent runs, read from Herdr and the agent's own state as its agent entry says, so
 //  the mod needs nothing else installed.
 
 import { exec, hc } from "herdr";
