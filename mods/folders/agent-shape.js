@@ -1,5 +1,5 @@
-// The shape an agent entry of `agents.json` must have, as Agent commands in the README says. It imports nothing, so
-//  `just lint` checks the stock table with it outside Herdr.
+// The shape an agent entry must have, in `providers/` or the user's `agents.json`, as Agent commands in the README
+//  says. It imports nothing, so `just lint` checks the providers with it outside Herdr.
 
 const ARGV = ["match", "fresh", "resume", "continue"];
 const PATHS = ["folder", "title", "titlePrefix"];

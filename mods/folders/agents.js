@@ -1,15 +1,16 @@
 // The agents the mod knows: their names, the commands that start, resume or continue a chat, and how to find the chat a
-//  terminal runs. `agents.json` beside this file is the stock table; the user's file adds agents or changes them field by
-//  field (and `find` key by key), and `null` removes an agent or a field. Both are read again at most every few seconds,
-//  so an edit needs no restart.
+//  terminal runs. The files of `providers/` beside this one are the stock agents; the user's file adds agents or changes
+//  them field by field (and `find` key by key), and `null` removes an agent or a field. The user's file is read again at
+//  most every few seconds, so an edit needs no restart.
 
 import { appHome, home, notify, readTextFile } from "herdr";
 import { object, valid } from "./agent-shape.js";
+import { STOCK } from "./providers/index.js";
 
 /** @typedef {import("./types.js").Agent} Agent */
 /** @typedef {Record<string, Agent>} Agents */
 
-export const STOCK = `${appHome()}/mods/folders/agents.json`;
+export const PROVIDERS_DIR = `${appHome()}/mods/folders/providers`;
 export const CUSTOM = `${home()}/.config/herdr-mods/agents.json`;
 const KEPT_FOR = 5000;
 
@@ -31,16 +32,16 @@ export function report(key, title, body) {
   else reported.delete(key);
 }
 
-// The agents of the file at `path`, or none, with a toast when it is unreadable, or missing while `required`.
+// The agents of the user's file at `path`, or none, with a toast when it is unreadable.
 /**
  * @param {string} path
  * @returns {Promise<Record<string, any>>}
  */
-async function read(path, { required = false } = {}) {
+async function read(path) {
   const shown = path.replace(home(), "~");
   const text = await readTextFile(path).catch(() => null);
   if (text === null) {
-    report(path, "Agents file not used", required ? `${shown} is missing, so no agent is known; installing the mods again brings it back` : null);
+    report(path, "Agents file not used", null);
     return {};
   }
 
@@ -53,7 +54,7 @@ async function read(path, { required = false } = {}) {
   }
 
   if (!why && (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) why = "it is not an object of agents";
-  report(path, "Agents file not used", why && `${shown}: ${why}. Until it is fixed, ${required ? "no agent is known" : "only the built-in agents are used"}.`);
+  report(path, "Agents file not used", why && `${shown}: ${why}. Until it is fixed, only the built-in agents are used.`);
   return why ? {} : parsed;
 }
 
@@ -73,8 +74,9 @@ export function mergeAgent(agent, over) {
 export async function agentTable() {
   if (table && Date.now() - readAt < KEPT_FOR) return table;
 
-  const [stock, { version: _, ...custom }] = await Promise.all([read(STOCK, { required: true }), read(CUSTOM)]);
-  const merged = { ...stock };
+  const { version: _, ...custom } = await read(CUSTOM);
+  /** @type {Record<string, any>} */
+  const merged = JSON.parse(JSON.stringify(STOCK));
   for (const [id, agent] of Object.entries(custom)) {
     if (agent === null) delete merged[id];
     else merged[id] = object(agent) ? mergeAgent(merged[id], agent) : agent;
@@ -88,7 +90,7 @@ export async function agentTable() {
   const broken = Object.keys(merged).filter((id) => !valid(merged[id]));
   for (const id of broken) delete merged[id];
 
-  const names = broken.map((id) => `"${id}" in ${Object.hasOwn(custom, id) ? CUSTOM : STOCK}`).join(", ");
+  const names = broken.map((id) => `"${id}" in ${Object.hasOwn(custom, id) ? CUSTOM : `${PROVIDERS_DIR}/${id}.js`}`).join(", ");
   const why = "each needs a fresh command, or a type naming an agent it works like; match, resume, continue and env, where given, are non-empty lists of strings, resume holding {session} and env variable names; a find needs run and session, and title where pick is title, as Agent commands in the README says";
   report("broken", "Agents skipped", broken.length ? `${names}: ${why}` : null);
 

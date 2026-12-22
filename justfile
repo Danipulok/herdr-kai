@@ -18,7 +18,7 @@ install:
     pre-commit install --install-hooks
 
 [group("check")]
-[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the stock agent table, the stored data migrations and how the dialogs, menus, finish alerts and chat lookup behave with Node")]
+[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the providers, the stored data migrations and how the dialogs, menus, finish alerts and chat lookup behave with Node")]
 lint: _load typecheck
     node scripts/check-agents.mjs
     node scripts/check-migrations.mjs
@@ -26,17 +26,21 @@ lint: _load typecheck
 
 [group("check")]
 [doc("Type check every mod against the `herdr` and `gpui-kit` declarations of the installed Herdr")]
-typecheck:
+typecheck: _providers
     mkdir -p .herdr
     cp "{{ herdr }}/herdr.d.ts" "{{ herdr }}/gpui-kit.d.ts" .herdr/
     npm ci --silent --no-audit --no-fund
     node_modules/.bin/tsc -p tsconfig.json
 
 # What `deploy` checks: a release's `just deploy` also runs on a machine with no Node, through Update.
-_load:
+_load: _providers
     for mod in mods/*/; do herdr-app check "$mod" || exit 1; done
     cmp mods/toast-filter/handoff.js mods/agent-list/handoff.js
     cmp mods/toast-filter/handoff.js mods/folders/handoff.js
+
+# A mod loads only files inside its own folder, so each mod that knows the agents gets its own copy of `providers/`.
+_providers:
+    for mod in mods/folders mods/agent-list; do rm -rf "$mod/providers" && cp -r providers "$mod/providers"; done
 
 [group("docs")]
 [doc("Build the docs site into site/, failing on any warning")]
@@ -55,8 +59,9 @@ deploy: _load
     set -euo pipefail
     for mod in mods/*/; do
         mkdir -p "{{ herdr }}/$mod"
+        if [ -d "$mod"providers ]; then mkdir -p "{{ herdr }}/$mod"providers && cp "$mod"providers/*.js "{{ herdr }}/$mod"providers/; fi
         cp "$mod"*.js "$mod"mod.json "{{ herdr }}/$mod"
-        find "$mod" -maxdepth 1 \( -name "*.svg" -o -name "*.mp3" -o -name agents.json \) -exec cp {} "{{ herdr }}/$mod" \;
+        find "$mod" -maxdepth 1 \( -name "*.svg" -o -name "*.mp3" \) -exec cp {} "{{ herdr }}/$mod" \;
     done
     cp layouts/*.json "{{ herdr }}/layouts/"
     merge() {

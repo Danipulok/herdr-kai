@@ -1,8 +1,9 @@
 // What a terminal is on, one rule for Inbox cards, the agents list, tabs and pane headers:
-// the name someone gave its pane; its Pi session while Pi runs; for a lone top-level agent, a named tab before a telling title; when top-level agents share a tab,
+// the name someone gave its pane; the session its agent names in a label (Pi's) while it runs; for a lone top-level agent, a named tab before a telling title; when top-level agents share a tab,
 // each telling title before the named tab; else the program. Sub-agents never inherit a tab's name.
 // A terminal with no title of its own reports its address (t9) as one: that tells nothing.
 import { terminals, spaces, agents } from "herdr";
+import { PROVIDERS, providerOf } from "./providers/index.js";
 
 // Drops what an agent puts before its title, as Herdr's agents list (`defaults/mods/agents/main.js` at `v0.1.21`): a status glyph or
 //  spinner and the separator after it, and Codex's blinking "[ ! ] " mark. Stops at an opening bracket or quote and at an emoji.
@@ -11,16 +12,6 @@ const clean = (s) => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?
 // clean() would strip a path's leading ~ or /: a path is tested with only its status glyph gone.
 /** @param {string | null | undefined} s */
 const isPath = (s) => /^[~/]|^[A-Za-z]:\\/.test((s ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-// Agents' own title marks, by program (the key their status report names): Pi's "π - <session> - <folder>",
-// OpenCode's "OC | <session>". A mark from another program is treated as left behind in the terminal.
-/** @type {Record<string, RegExp>} */
-const MARK = { pi: /^π - /u, opencode: /^OC \| / };
-/** @type {Record<string, (title: string, folder: string | undefined) => string>} */
-const OWN = {
-  pi: (s, folder) => { s = s.replace(MARK.pi, ""); return folder && s.endsWith(` - ${folder}`) ? s.slice(0, -folder.length - 3) : s; },
-  opencode: (s) => s.replace(MARK.opencode, ""),
-};
-
 // Whether `address` has a live agent ancestor (through any live intermediate shells), using a `Map<address, terminal>`.
 //  A terminal is `Record<string, any>` because `terminals()` in `herdr.d.ts` returns it so.
 /**
@@ -59,17 +50,17 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
     const tab = tabs.get(x.tab ?? "");
     // A title that only names the folder (Codex's project, Pi with no session) says what the space already does.
     const folder = (term.get(address)?.cwd ?? x.cwd ?? "").split(/[\\/]/).pop();
-    const own = OWN[x.program?.key ?? ""];
+    const provider = providerOf(x.program?.key);
     // An agent's session and title outlive it: another program started in the same terminal without setting a title
     // would otherwise read as the previous agent's session.
-    const left = Object.entries(MARK).some(([k, m]) => k !== x.program?.key && m.test(clean(x.title)));
-    const live = left ? "" : own ? own(clean(x.title), folder) : clean(x.title);
+    const left = Object.values(PROVIDERS).some((other) => other !== provider && other.title?.mark.test(clean(x.title)));
+    const live = left ? "" : provider?.title ? provider.title.strip(clean(x.title), folder) : clean(x.title);
     const telling = live && live !== x.program?.name && live.toLowerCase() !== x.program?.key
       && !isPath(x.title) && !live.includes("@") && live !== address
       && live !== folder && live !== (x.space_name ?? tab?.space);
     const tabName = x.status != null && tab?.named && !sub(address) && tab.name;
     const title = telling && live;
-    return (x.program?.key === "pi" && term.get(address)?.labels?.["pi.session"])
+    return (provider?.sessionLabel && term.get(address)?.labels?.[provider.sessionLabel])
       || (tabName && (leads.get(x.tab) ?? 0) < 2 ? tabName : (title || tabName))
       || x.program?.name || address || "shell";
   };

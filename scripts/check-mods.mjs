@@ -1,9 +1,10 @@
 // Fails when a dialog, a menu, the finish alerts or the chat lookup stops doing what a review once found broken by
 //  hand: each case loads the mods in its own Node process, so the module state one case leaves (the settings read, the
-//  folders copy, the finish list) never decides the next. `node scripts/check-mods.mjs <case>` runs one case.
+//  folders copy, the finish list) never decides the next. `node scripts/check-mods.mjs <case>` runs one case
+//  against the copies of `providers/` that `just _providers` makes.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, failures } from "./gate.mjs";
 
@@ -13,7 +14,6 @@ const FOLDERS = "../mods/folders/";
 const herdr = await import("herdr");
 const gpui = await import("gpui-kit");
 const { HOME, files, hooks, host, opened, closed, actions, notified, sharedState, logged } = herdr;
-const STOCK = `${HOME}/.config/herdr-app/mods/folders/agents.json`;
 const CUSTOM = `${HOME}/.config/herdr-mods/agents.json`;
 const SETTINGS = `${HOME}/.config/herdr-mods/settings.json`;
 const t = herdr.theme();
@@ -29,12 +29,19 @@ hooks.exec = (command, args) => {
   return answer;
 };
 
+/** @param {Record<string, any>} table the built-in agents a case runs with, in place of `providers/` */
+async function stock(table) {
+  const { STOCK } = await import(FOLDERS + "providers/index.js");
+  for (const id of Object.keys(STOCK)) delete STOCK[id];
+  Object.assign(STOCK, table);
+}
+
 /** @param {string} key */
 const json = (key) => JSON.parse(files.get(key) ?? "null");
 
 /** @param {Record<string, unknown> | string} [custom] what the user's agents.json holds, a string as it stands */
 async function settingsDialog(custom) {
-  files.set(STOCK, JSON.stringify({ claude: { fresh: ["claude"], resume: ["claude", "--resume", "{session}"] } }));
+  await stock({ claude: { fresh: ["claude"], resume: ["claude", "--resume", "{session}"] } });
   if (custom) files.set(CUSTOM, typeof custom === "string" ? custom : JSON.stringify(custom));
   const { SettingsDialog } = await import(FOLDERS + "settings-dialog.js");
   const cx = gpui.context();
@@ -157,7 +164,6 @@ async function writeNotes(how) {
 async function agentUnder(script, dir, { app = "claude-code", hidden = false, shellInFront = false } = {}) {
   const { agentSession } = await import(FOLDERS + "sessions.js");
   const { agentTable, chatArgv, startArgv } = await import(FOLDERS + "agents.js");
-  files.set(STOCK, readFileSync(new URL("../mods/folders/agents.json", import.meta.url), "utf8"));
   const scratch = fileURLToPath(new URL("../node_modules/.cache/check-mods/", import.meta.url));
   mkdirSync(scratch, { recursive: true });
   const home = mkdtempSync(scratch);
@@ -235,6 +241,18 @@ const CASES = {
       await dialog.openFolder(cx);
       expect(`Open the folder on ${platform}, its opener failing`, [ran, notified.length - before], [[command], toasts]);
     }
+  },
+
+  async "agent-titles"() {
+    const { namer } = await import("../mods/agent-list/name.js");
+    const terminals = [{ address: "t1", cwd: "/w/repo", labels: { "pi.session": "named" } }, { address: "t2", cwd: "/w/repo" }, { address: "t3", cwd: "/w/repo" }];
+    const name = namer({ terminals, spaces: [], agents: [] });
+    expect("Each agent's title is read by its own provider, and another agent's mark reads as left behind", [
+      name({ address: "t1", program: { key: "pi", name: "Pi" }, title: "π - fix bug - repo" }),
+      name({ address: "t2", program: { key: "pi", name: "Pi" }, title: "π - fix bug - repo" }),
+      name({ address: "t2", program: { key: "opencode", name: "OpenCode" }, title: "OC | fix bug" }),
+      name({ address: "t3", program: { key: "claude", name: "Claude Code" }, title: "OC | fix bug" }),
+    ], ["named", "fix bug", "fix bug", "Claude Code"]);
   },
 
   async "footer"() {
@@ -403,7 +421,7 @@ const CASES = {
 
   async "every-fires"() {
     files.set(SETTINGS, JSON.stringify({ version: 2, finish_wait: 3 }));
-    files.set(STOCK, JSON.stringify({ claude: { fresh: ["claude"] } }));
+    await stock({ claude: { fresh: ["claude"] } });
     files.set(CUSTOM, JSON.stringify({ version: 1 }));
     const { SettingsDialog } = await import(FOLDERS + "settings-dialog.js");
     const handoff = await import(FOLDERS + "handoff.js");
@@ -698,16 +716,12 @@ const CASES = {
   },
 
   async "agents-toast"() {
-    files.set(STOCK, JSON.stringify({ claude: { fresh: ["claude"] } }));
+    await stock({ claude: { fresh: ["claude"] } });
     files.set(CUSTOM, '[]');
-    const { agentTable, rereadAgents } = await import(FOLDERS + "agents.js");
+    const { agentTable } = await import(FOLDERS + "agents.js");
     await agentTable();
-    files.delete(STOCK);
-    rereadAgents();
-    await agentTable();
-    expect("A broken or missing agents file says which, why and what still works", notified, [
+    expect("A broken agents file says which, why and what still works", notified, [
       { title: "Agents file not used", body: "~/.config/herdr-mods/agents.json: it is not an object of agents. Until it is fixed, only the built-in agents are used.", level: "error" },
-      { title: "Agents file not used", body: "~/.config/herdr-app/mods/folders/agents.json is missing, so no agent is known; installing the mods again brings it back", level: "error" },
     ]);
   },
 
@@ -811,7 +825,6 @@ const CASES = {
   async "no-proc"() {
     const { agentSession } = await import(FOLDERS + "sessions.js");
     const { agentTable, chatArgv, startArgv } = await import(FOLDERS + "agents.js");
-    files.set(STOCK, readFileSync(new URL("../mods/folders/agents.json", import.meta.url), "utf8"));
     // Off Linux there is no `/proc/<pid>/environ`: the process walk prints the agent's pid and nothing more.
     const asks = hooks.exec;
     hooks.exec = (command, args) => (command === "sh" && args[1].startsWith("pid=$1") ? { code: 0, stdout: "6\n", stderr: "" } : asks?.(command, args) ?? null);
@@ -824,7 +837,6 @@ const CASES = {
   async "env-no-find"() {
     const { agentSession } = await import(FOLDERS + "sessions.js");
     const { restore } = await import(FOLDERS + "restore.js");
-    files.set(STOCK, readFileSync(new URL("../mods/folders/agents.json", import.meta.url), "utf8"));
     files.set(CUSTOM, JSON.stringify({ version: 1, mine: { fresh: ["mine"], continue: ["mine", "-c"], env: ["MINE_HOME"] } }));
     const asks = hooks.exec;
     hooks.exec = (command, args) => (command === "sh" && args[1].startsWith("pid=$1") ? { code: 0, stdout: "6\n-\nMINE_HOME=/m c\n", stderr: "" } : command === "sh" && args[1].includes("SHELL") ? { code: 0, stdout: "bash", stderr: "" } : asks?.(command, args) ?? null);
@@ -837,7 +849,6 @@ const CASES = {
 
   async "restore-env"() {
     const { restore } = await import(FOLDERS + "restore.js");
-    files.set(STOCK, readFileSync(new URL("../mods/folders/agents.json", import.meta.url), "utf8"));
     // A key that is none of the agent's `env` names, as a hand edit could add, is never run.
     const env = { CLAUDE_CONFIG_DIR: "/home/u/.claude c", "X=1; touch RAN; Y": "v" };
     const entry = { id: "a1", name: null, label: "s", folder: null, at: 0, restore: null, color: null, pin: null, tabs: [
@@ -871,7 +882,6 @@ const CASES = {
   },
 
   async "restore-eval"() {
-    files.set(STOCK, readFileSync(new URL("../mods/folders/agents.json", import.meta.url), "utf8"));
     const { restore } = await import(FOLDERS + "restore.js");
     const asks = hooks.exec;
     hooks.exec = (command, args) => (command === "sh" && args[1].includes("SHELL") ? { code: 0, stdout: "bash", stderr: "" } : asks?.(command, args) ?? null);
@@ -895,7 +905,6 @@ const CASES = {
   },
 
   async "recovery-env"() {
-    files.set(STOCK, readFileSync(new URL("../mods/folders/agents.json", import.meta.url), "utf8"));
     const { LABEL, keepChats } = await import(FOLDERS + "recovery.js");
     /** @type {string[][]} */
     const sent = [];
@@ -925,7 +934,6 @@ const CASES = {
   },
 
   async "archive-env"() {
-    files.set(STOCK, readFileSync(new URL("../mods/folders/agents.json", import.meta.url), "utf8"));
     const store = await import(FOLDERS + "store.js");
     const data = { list: [], of: {}, archive: [], colors: {}, at: 1, version: 3 };
     sharedState.set("space-folders", { [store.key(null)]: data });
@@ -952,7 +960,6 @@ const CASES = {
   },
 
   async "label-env"() {
-    files.set(STOCK, readFileSync(new URL("../mods/folders/agents.json", import.meta.url), "utf8"));
     const { LABEL, keepChats } = await import(FOLDERS + "recovery.js");
     const info = { address: "t1", state: "live", pid: 5, turn: 1, labels: {}, report: { app: "claude-code" }, foreground: { pid: 6, name: "claude", argv: ["claude"], cwd: "/w" }, cwd: "/w", title: "x", status: { app: "claude-code" } };
     /** @type {string[][]} */
@@ -1164,10 +1171,20 @@ const CASES = {
     expect("A chat under a wrapper script setting CLAUDE_CONFIG_DIR is found in that directory", found, { agent: "claude", session: "chat-1", cwd: "/w", guessed: false, shell: process.pid, env: { CLAUDE_CONFIG_DIR: `${home}/acct` } });
   },
 
+  async "agent-null-twice"() {
+    await stock({ claude: { fresh: ["claude"] } });
+    files.set(CUSTOM, JSON.stringify({ version: 1, claude: null }));
+    const { agentTable, rereadAgents } = await import(FOLDERS + "agents.js");
+    const removed = Object.hasOwn(await agentTable(), "claude");
+    files.set(CUSTOM, JSON.stringify({ version: 1 }));
+    rereadAgents();
+    expect("A stock agent the user's file removes comes back once the file stops removing it", [removed, Object.hasOwn(await agentTable(), "claude")], [false, true]);
+  },
+
   async "agent-table"() {
-    files.set(STOCK, JSON.stringify({
+    await stock({
       claude: { match: ["claude-code"], fresh: ["claude"], resume: ["claude", "--resume", "{session}"], find: { run: "cat x", session: "sessionId", folder: "cwd" } },
-    }));
+    });
     files.set(CUSTOM, JSON.stringify({ version: 1, claudew: { type: "claude" }, claude: { find: { folder: "dir" } }, bad: { fresh: [] } }));
     const { agentTable } = await import(FOLDERS + "agents.js");
     const { agentIn } = await import(FOLDERS + "sessions.js");
@@ -1180,7 +1197,7 @@ const CASES = {
   },
 
   async "find-no-env"() {
-    files.set(STOCK, JSON.stringify({ claude: { match: ["claude-code"], fresh: ["claude"], find: { run: "cat x", session: "sessionId" } } }));
+    await stock({ claude: { match: ["claude-code"], fresh: ["claude"], find: { run: "cat x", session: "sessionId" } } });
     const { agentSession } = await import(FOLDERS + "sessions.js");
     hooks.exec = (command, args) => (command === "sh" ? { code: 0, stdout: "6\n-\n", stderr: "" } : { code: 0, stdout: JSON.stringify({ sessionId: "chat-1" }), stderr: "" });
     hooks.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: 5, foreground: { pid: 6, name: "claude", argv: ["claude"], cwd: "/w" }, cwd: "/w", title: "x", status: { app: "claude-code" } }), stderr: "" });
@@ -1193,7 +1210,6 @@ const CASES = {
 
     // The real process script, on a process whose values cannot be read (pid 1 is root's), as off Linux.
     const { agentSession } = await import(FOLDERS + "sessions.js");
-    files.set(STOCK, readFileSync(new URL("../mods/folders/agents.json", import.meta.url), "utf8"));
     hooks.exec = (command, args) => {
       const reply = spawnSync(command, args, { encoding: "utf8" });
       return { code: reply.status ?? 1, stdout: reply.stdout, stderr: reply.stderr };

@@ -14,5 +14,5 @@
     "noEmit": true,
     "paths": { "herdr": ["./.herdr/herdr.d.ts"] }
   },
-  "include": [".herdr/gpui-kit.d.ts", "mods/*/*.js"]
+  "include": [".herdr/gpui-kit.d.ts", "mods/*/*.js", "providers/*.js"]
 }

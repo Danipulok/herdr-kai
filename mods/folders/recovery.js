@@ -5,7 +5,7 @@
 //  Each agent terminal of this computer carries its chat in the label `folders.chat`:
 //  { agent, session, folder, shell, started, env }, `started` being when its shell started, so a pid reused after a
 //  reboot is not taken for that shell, and `env` the agent's values of its `env` names. `session` is null for an agent
-//  `agents.json` gives no lookup, which is not brought back: its folder's latest chat could be another terminal's.
+//  whose entry gives no lookup, which is not brought back: its folder's latest chat could be another terminal's.
 
 import { exec, hc, notify } from "herdr";
 import { SHELLS, UNSAFE, agentTable, chatArgv, envArgs, shellLine } from "./agents.js";

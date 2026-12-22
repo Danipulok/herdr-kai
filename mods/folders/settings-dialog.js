@@ -7,7 +7,8 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popup } from "gpui-base";
 import { closeOverlay, exec, home, knownAgents, notify, readTextFile, window } from "herdr";
-import { CUSTOM, STOCK, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
+import { CUSTOM, PROVIDERS_DIR, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
+import { STOCK } from "./providers/index.js";
 import { object, valid } from "./agent-shape.js";
 import { dialogParts } from "./dialogs.js";
 import { menuItem as menuRow } from "./menus.js";
@@ -186,13 +187,13 @@ export class SettingsDialog {
     });
   }
 
-  // Reads both files again.
+  // Reads the user's file again.
   /** @param {Context} cx */
   load(cx) {
     cx.spawn(async (cx) => {
-      const [stockText, customText] = await Promise.all([readTextFile(STOCK).catch(() => null), readTextFile(CUSTOM).catch(() => null)]);
+      const customText = await readTextFile(CUSTOM).catch(() => null);
       /** @type {Entries | undefined} */
-      this.stock = parsed(stockText);
+      this.stock = STOCK;
       /** @type {string | null | undefined} */
       this.customText = customText;
       const { version: _, ...custom } = parsed(customText);
@@ -578,7 +579,7 @@ export class SettingsDialog {
       h_flex().text_size(11.5).text_color(t.dim)
         .child(`Your changes: ${shown(CUSTOM)}, merged over the\u00a0`)
         .child(div().id("agents-built-in").text_color(t.accent).cursor_pointer().hover((el) => el.text_color(t.foreground))
-          .tooltip(shown(STOCK)).on_click(() => openPath(STOCK)).child("built-in list"))
+          .tooltip(shown(PROVIDERS_DIR)).on_click(() => openPath(PROVIDERS_DIR)).child("built-in list"))
         .child("."),
     ];
   }

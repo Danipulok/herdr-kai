@@ -4,7 +4,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, spaces, focused, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, hc } from "herdr";
 import { FinishAlerts } from "./finish.js";
-import { background, bottom, workflows } from "./footer.js";
+import { providerOf } from "./providers/index.js";
 import { namer } from "./name.js";
 import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { BUSY, busyAgents, recordFailures } from "./handoff.js";
@@ -97,7 +97,7 @@ export default class Agents extends View {
     this.changed = readLocal("changed", {});
   }
 
-  // Only Claude Code has this footer: on an OpenCode screen, with no rule, any `1 thought` in its output read as background work.
+  // What runs behind each agent whose provider reads it from the screen.
   /** @param {Context} cx */
   readBackground(cx) {
     cx.spawn(async (cx) => {
@@ -105,13 +105,16 @@ export default class Agents extends View {
       const found = {};
       /** @type {Record<string, string[][]>} */
       const running = {};
-      for (const agent of agents().filter((agent) => agent.app === "claude-code")) {
+      for (const agent of agents()) {
+        const read = providerOf(agent.app)?.background;
+        if (!read) continue;
+
         const reply = await hc(["read", agent.address]).catch(() => null);
         if (reply?.code !== 0) continue;
 
-        const lines = bottom(reply.stdout);
-        found[agent.address] = background(lines);
-        running[agent.address] = workflows(lines);
+        const { background, workflows } = read(reply.stdout);
+        found[agent.address] = background;
+        running[agent.address] = workflows;
       }
 
       const busy = Object.keys(found).filter((address) => found[address] || running[address].length > 0);
