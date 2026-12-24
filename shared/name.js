@@ -41,7 +41,7 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
   const sub = (address) => isSubAgent(address, term);
   const leads = new Map();
   for (const a of every) if (!sub(a.address)) leads.set(a.tab, (leads.get(a.tab) ?? 0) + 1);
-  /** @param {Partial<import("herdr").AgentInfo & import("herdr").PaneInfo>} x An agent or a pane. */
+  /** @param {Partial<Omit<import("herdr").AgentInfo & import("herdr").PaneInfo, "status">> & { status?: import("herdr").Status | null }} x An agent or a pane. */
   return (x) => {
     // A name someone gave the pane beats all: an agent carries it as pane_name, a pane (which has `terminal`) as name.
     const given = x.pane_name ?? ("terminal" in x ? x.name : null);

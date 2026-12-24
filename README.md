@@ -372,6 +372,7 @@ What the mods kept stays: your folders in `~/.config/herdr-space-folders.json`, 
 | `mods/folders` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/spaces`, fixes synced to | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
 | `layouts/my-t3.json` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/layouts/main.json` | tag `v0.1.10` |
 | `mods/sidebar-head` | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-chrome`, its footer left out | `8b8506341a3aa285041f32e757bd48ef67c916bb` |
+| `mods/tab-bar` | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-tabs` | `8b8506341a3aa285041f32e757bd48ef67c916bb` |
 | `mods/toast-filter` and `mods/agent-list/done.mp3` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/toast` and `assets/sounds/done.mp3` | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
 
 How much of each mod is ours, measured on 2026-12-14: every code line of the mod's JavaScript (trimmed, longer than three characters, not a comment) is looked up in the upstream files above, at the commits in the table and at the ones before the last sync. A line found there counts as upstream, even a common one like `return null;`, so the "Ours" column is the lowest it can be. The layout, keys, docs and scripts aren't counted.
