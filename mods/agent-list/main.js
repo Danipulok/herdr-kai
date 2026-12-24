@@ -1,13 +1,13 @@
 // Agents in grouped or priority views; a parent reads with its sub-agents (tree.js).
 
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, image, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, spaces, focused, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, hc } from "herdr";
 import { FinishAlerts } from "./finish.js";
 import { providerOf } from "./providers/index.js";
 import { namer } from "./name.js";
 import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
-import { BUSY, busyAgents, recordFailures } from "./handoff.js";
+import { BUSY, busyAgents, recordFailures, setting } from "./handoff.js";
 import { alpha } from "./color.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -30,6 +30,59 @@ const BACKGROUND = 1.5;
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", [BACKGROUND]: "Background", 1: "Idle" };
 /** @type {Record<number, string>} */
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", [BACKGROUND]: "working" };
+// The heading's ring and its popup count agents by the same sections, in this order; the list publishes the
+// counts as the shared state `agents.stats` ({ total, sections: { rank: n }, spaces: [[name, n]] }) for the popup.
+const STATS = "agents.stats";
+/** @typedef {{ total: number, sections: Record<number, number>, spaces: [string, number][] }} Stats */
+const RING = [4, 3, 2, BACKGROUND, 1];
+const MIN_ARC = 36;
+// The stats popup lists this many spaces, the busiest first, and folds the rest into one row.
+const SPACES_SHOWN = 8;
+// Background shares Working's color in the list, where the section names tell them apart; in the ring, which has no
+//  names, it is Working's color at half strength.
+/**
+ * @param {Theme} t
+ * @param {number} rank
+ */
+const ringColor = (t, rank) => {
+  if (rank === 1) return t.idle ?? t.dim;
+  if (rank === BACKGROUND) return alpha(t.working, "80");
+  return t[SECTION_STATUS[rank]] ?? t.dim;
+};
+
+// A ring of arcs, one per section with agents, clockwise from the top, a small gap between them.
+//  Drawn with GPUI paths in percent of a square box, so it scales with `size`.
+/**
+ * @param {Theme} t
+ * @param {Record<number, number>} sections
+ * @param {number} size
+ * @param {number} width
+ */
+function ring(t, sections, size, width) {
+  const total = RING.reduce((n, r) => n + (sections[r] ?? 0), 0);
+  const box = div().relative().size(size).flex_none();
+  if (!total) return box.child(div().absolute().size_full().rounded_full().border(width).border_color(t.input));
+  /** @type {(deg: number) => [`${number}%`, `${number}%`]} */
+  const point = (deg) => {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    return [`${50 + 42 * Math.cos(rad)}%`, `${50 + 42 * Math.sin(rad)}%`];
+  };
+  const shown = RING.filter((r) => sections[r]);
+  const gap = shown.length > 1 ? 10 : 0;
+  // Each section takes `MIN_ARC` first and shares the rest by count, so one agent that needs you stays a visible arc
+  //  among twenty working ones.
+  const spare = 360 - MIN_ARC * shown.length;
+  let at = 0;
+  return box.children(shown.map((r) => {
+    const sweep = MIN_ARC + (spare * sections[r]) / total, from = at + gap / 2, to = at + sweep - gap / 2;
+    at += sweep;
+    let path = PathBuilder.stroke(width).move_to(...point(from));
+    // A whole ring is two half arcs: one arc can't end where it starts.
+    if (to - from >= 359) path = path.arc_to("42%", "42%", 0, false, true, ...point(from + 180)).arc_to("42%", "42%", 0, false, true, ...point(from + 359.9));
+    else path = path.arc_to("42%", "42%", 0, to - from > 180, true, ...point(to));
+    return globalThis.window.paint_path(path.build(), ringColor(t, r)).absolute().top(0).left(0).size_full();
+  }));
+}
 
 // The agent's icon from the app's program table: a one-color glyph or a picture.
 /**
@@ -80,7 +133,9 @@ export default class Agents extends View {
     this.hot = null;
     /** @type {string | null} */
     this.hovered = null;
-    if (props()?.sortMenu) return;
+    /** @type {import("./handoff.js").SettingValue | null} */
+    this.statsShown = null;
+    if (props()?.sortMenu || props()?.statsMenu) return;
     /** @type {Record<string, string>} */
     this.background = {};
     /** @type {Record<string, string[][]>} */
@@ -88,6 +143,10 @@ export default class Agents extends View {
     cx.timer.every(5000, (cx) => this.readBackground(cx));
     // The rows' times move with nothing else changing.
     cx.timer.every(30000, (cx) => cx.notify());
+    // A changed `agent_stats` shows within the few seconds `setting` takes to read the file again.
+    cx.timer.every(3000, (cx) => {
+      if (setting("agent_stats") !== this.statsShown) cx.notify();
+    });
     const finishes = new FinishAlerts();
     cx.timer.every(1000, (cx) => finishes.watch(cx));
     /** @type {Record<string, boolean>} */
@@ -223,6 +282,38 @@ export default class Agents extends View {
         .when(s.id === on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)))));
   }
 
+  // The ring's popup: every agent counted by section, with its share, then by space.
+  /** @param {Theme} t */
+  statsMenu(t) {
+    const stats = /** @type {Stats} */ (shared(STATS));
+    /** @type {(key: string, color: import("gpui-kit").Color, label: string, n: number) => ReturnType<typeof h_flex>} */
+    const line = (key, color, label, n) => h_flex().id(key).h(26).px(8).gap(8).items_center()
+      .child(div().size(8).flex_none().rounded_full().bg(color))
+      .child(div().flex_1().min_w(0).truncate().child(label))
+      .child(div().text_color(t.foreground).child(String(n)))
+      .child(div().w(36).flex_none().text_right().text_color(t.dim).child(`${Math.round((100 * n) / stats.total)}%`));
+    return v_flex()
+      .w_full()
+      .p(4)
+      .bg(t.popover)
+      .text_size(12.5)
+      .text_color(t.muted)
+      .child(h_flex().px(8).pt(6).pb(8).gap(10).items_center()
+        .child(ring(t, stats.sections, 40, 5))
+        .child(v_flex()
+          .child(div().text_size(20).font_semibold().text_color(t.foreground).child(String(stats.total)))
+          .child(div().text_size(11).text_color(t.dim).child(stats.total === 1 ? "agent" : "agents"))))
+      .children(RING.filter((r) => stats.sections[r]).map((r) => line(`stats-${r}`, ringColor(t, r), SECTION[r], stats.sections[r])))
+      .when(stats.spaces.length > 0, (el) => el
+        .child(div().px(8).pt(10).pb(4).text_size(11).text_color(t.dim).child("By space"))
+        .children(stats.spaces.slice(0, SPACES_SHOWN).map(([name, n], i) => line(`stats-space-${i}`, t.input, name || "No name", n)))
+        .when(stats.spaces.length > SPACES_SHOWN, (el) => {
+          const more = stats.spaces.slice(SPACES_SHOWN);
+          const label = `${more.length} more ${more.length === 1 ? "space" : "spaces"}`;
+          return el.child(line("stats-space-more", t.input, label, more.reduce((n, [, count]) => n + count, 0)));
+        }));
+  }
+
   /** @param {string} addr */
   peek(addr) {
     run("terminal.peek", { terminal: addr });
@@ -299,7 +390,9 @@ export default class Agents extends View {
   draw(cx) {
     const t = /** @type {Theme} */ (theme());
     if (props()?.sortMenu) return this.sortMenu(t);
+    if (props()?.statsMenu) return this.statsMenu(t);
     const sort = sortOf();
+    this.statsShown = setting("agent_stats");
     let list = agents();
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
@@ -328,6 +421,19 @@ export default class Agents extends View {
     const urgency = new Map(list.map((a) => [a.address, rankWithBackground(a, RANK[shownStatus(a) ?? ""] ?? 0)]));
     /** @param {Agent} a */
     const rankOf = (a) => urgency.get(a.address) ?? 0;
+    // Counted once per render, published only when it changed.
+    /** @type {Stats} */
+    const stats = { total: list.length, sections: {}, spaces: [] };
+    // By the space's id, as the list groups them: two spaces of one folder often share a name.
+    /** @type {Map<string, [string, number]>} */
+    const perSpace = new Map();
+    for (const a of list) {
+      const r = rankOf(a) || RANK.idle;
+      stats.sections[r] = (stats.sections[r] ?? 0) + 1;
+      perSpace.set(a.space, [a.space_name, (perSpace.get(a.space)?.[1] ?? 0) + 1]);
+    }
+    stats.spaces = [...perSpace.values()].sort((x, y) => y[1] - x[1]);
+    if (JSON.stringify(stats) !== JSON.stringify(shared(STATS))) setShared(STATS, stats);
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     this.prune(all);
     const pinned = this.pins.map((p) => list.find((a) => a.address === p)).filter((a) => a !== undefined);
@@ -536,17 +642,29 @@ export default class Agents extends View {
             .items_center()
             .justify_between()
             .child(div().text_size(12).font_medium().text_color(t.muted).child("Agents"))
-            .child(
-              div()
-                .id("ag-sort")
-                .size(26).flex_none().flex().items_center().justify_center().rounded(6)
-                .role("button").accessibility_label("Sort agents")
-                .text_size(11)
+            .child(h_flex().gap(2).items_center()
+              // How many agents, and a ring of their sections; a click opens the counts.
+              .when(list.length > 0 && this.statsShown !== "hide", (el) => el.child(h_flex()
+                .id("ag-stats")
+                .h(26).px(6).gap(6).flex_none().items_center().rounded(6)
+                .role("button").accessibility_label(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)
+                .text_size(11.5)
                 .text_color(t.dim)
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "agent-list", kind: "popup", width: 200, height: 76, props: { sortMenu: true } }))
-                .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
-            ),
+                .on_click(() => openOverlay({ mod: "agent-list", kind: "popup", width: 240, props: { statsMenu: true } }))
+                .child(ring(t, stats.sections, 14, 2.5))
+                .child(String(list.length))))
+              .child(
+                div()
+                  .id("ag-sort")
+                  .size(26).flex_none().flex().items_center().justify_center().rounded(6)
+                  .role("button").accessibility_label("Sort agents")
+                  .text_size(11)
+                  .text_color(t.dim)
+                  .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                  .on_click(() => openOverlay({ mod: "agent-list", kind: "popup", width: 200, height: 76, props: { sortMenu: true } }))
+                  .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
+              )),
       )
       .when(list.length === 0, (el) =>
         el.child(div().px(16).text_size(12).text_color(t.dim).child("No agents yet.")),

@@ -111,6 +111,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 - Sections by priority: Needs you, Done, Working, Background, Idle, each with its count. Idle starts folded.
 - Background holds idle and done agents that still run a shell, a monitor or a workflow, so a finished turn with work left behind it goes straight there.
 - The sort button switches to grouping by space.
+- Next to it, a small ring shows how the agents split across the sections, with their total. A click opens the counts: each section with its share, then the agents per space.
 - Each row: what the agent is on (its tab name, a telling title, else the program), its space when the section does not say it, the machine for a remote agent, the time in its state, and a state mark: a spinner, a `!` badge, a dot or a ring.
 - For a Claude Code agent the list reads its footer every 5 seconds and shows what still runs behind it (`1 shell, 2 monitors`) and each running workflow with its steps done (`review-round 2/5`).
 - Sub-agents sit under their parent with tree lines; the parent's fold arrow hides them and shows their count. A parent reads blocked if any sub-agent is.
@@ -166,6 +167,7 @@ The bottom of the sidebar has two buttons: Settings opens Herdr's own settings w
 | Agents | Finished agent wait | `finish_wait` | seconds, 0 or more | 3 | How long an agent must stay done before its toast and sound; an agent that works again, or that you looked at, rings nothing. 0 rings at once. |
 | Agents | Restored agent tab | `restore_chat` | `resume`, `new` | `resume` | What a restored tab that had an agent does: resume its chat or start a new one, unless its space or folder says otherwise ([Restoring chats](#restoring-chats)). |
 | Agents | Chat recovery wait | `recovery_wait` | seconds, 1 or more | 60 | How long a recovered terminal busy with something else is waited for before its chat is dropped. |
+| Agents | Agent count in the heading | `agent_stats` | `show`, `hide` | `show` | Whether the Agents heading shows a small ring of the agents by section with their total; a click on it opens the counts by section and by space. |
 | Spaces | Agent state on spaces | `space_status` | `bar`, `mark`, `hide` | `bar` | How a space shows that its agent works, waits for you or is done: a thin bar at its left edge, a spinner or dot at its right end, or nothing, not even on a folded folder. |
 | Spaces | Git on spaces | `space_git` | `all`, `counts`, `hide` | `all` | What a space shows after its name: its repo, branch and commits to push or pull, only the counts, or nothing. |
 | Spaces | Deleting a folder, archived space or agent | `folder_delete` | `ask`, `now` | `ask` | Whether deleting a folder, an archived space or one of your agents (Delete or Back to stock in Agent commands) asks first. A folder's spaces go where the other folders' rules put them. |

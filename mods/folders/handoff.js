@@ -30,6 +30,8 @@ export const SETTINGS = [
     default: "resume", choices: [["resume", "Resume its chat"], ["new", "Start a new chat"]] },
   { key: "recovery_wait", section: "Agents", label: "Chat recovery wait", description: "How long a recovered terminal busy with something else is waited for before its chat is dropped.",
     default: 60, unit: "s", min: 1, choices: [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]] },
+  { key: "agent_stats", section: "Agents", label: "Agent count in the heading", description: "Whether the Agents heading shows a ring of the agents by section with their total, which opens their counts.",
+    default: "show", choices: [["show", "Show"], ["hide", "Hide"]] },
   { key: "space_status", section: "Spaces", label: "Agent state on spaces", description: "How a space shows that its agent works, waits for you or is done.",
     default: "bar", choices: [["bar", "Bar on the left"], ["mark", "Mark on the right"], ["hide", "Hide"]] },
   { key: "space_git", section: "Spaces", label: "Git on spaces", description: "What a space shows after its name: its repo, branch and commits to push or pull, only the counts, or nothing.",

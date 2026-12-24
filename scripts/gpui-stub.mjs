@@ -1,7 +1,7 @@
 // A stand-in for Herdr's `gpui-kit` and `gpui-base`, for `check-mods.mjs`: an element records its id, colours, handlers
 //  and children, and every other builder call returns it unchanged, so a case reads a view as a tree.
 
-const RECORDED = new Set(["id", "text_color", "bg", "tooltip", "anchor"]);
+const RECORDED = new Set(["id", "text_color", "bg", "tooltip", "anchor", "accessibility_label"]);
 const HANDLERS = new Set(["on_click", "on_key_down", "on_mouse_down_out", "on_hover", "on_mouse_move"]);
 
 export class Element {
@@ -46,6 +46,21 @@ export const Popup = { new: (id, trigger) => { const el = element("popup", trigg
 const slider = () => ({ new: () => element("slider") });
 export const Slider = slider(), SliderTrack = slider(), SliderIndicator = slider(), SliderThumb = slider();
 export class View {}
+
+// A stroked path records its width, start and arcs; `window.paint_path` draws it as an element holding the path and its
+//  colour, so a case reads the arcs a ring draws.
+export const PathBuilder = {
+  stroke(width) {
+    const path = { width, from: null, arcs: [] };
+    const builder = {
+      move_to(x, y) { path.from = [x, y]; return builder; },
+      arc_to(_rx, _ry, _rotation, large, _sweep, x, y) { path.arcs.push({ large, to: [x, y] }); return builder; },
+      build() { return path; },
+    };
+    return builder;
+  },
+};
+globalThis.window = { paint_path(path, color) { const el = element("path"); el.props.path = path; el.props.bg = color; return el; } };
 
 export class InputState {
   static new({ value = "", placeholder = "" } = {}) { return new InputState(value, placeholder); }

@@ -120,6 +120,37 @@ async function finishAlerts(settings) {
   return { ...clock, finish, verdicts, reread, listRead: list.setting };
 }
 
+// The agent list drawn once over `list`, as a popup when `props` says so, in an object: an element is a thenable to
+//  `await`, since the stand-in answers every name. `agent` makes one agent of a space.
+/**
+ * @param {Record<string, any>[]} list
+ * @param {Record<string, any>} [props]
+ */
+async function agentList(list, props = {}) {
+  // Node's own `localStorage` needs `--localstorage-file`; the list only keeps its folds and times there.
+  Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => null, setItem() {} }, configurable: true });
+  const { default: Agents } = await import("../mods/agent-list/main.js");
+  host.agents = list;
+  host.props = props;
+  const view = Object.create(Agents.prototype);
+  Object.assign(view, { background: {}, workflows: {}, folded: {}, changed: {}, hot: null, hovered: null, listed: new Map() });
+  return { root: view.draw(gpui.context()) };
+}
+/**
+ * @param {number} n
+ * @param {string} status
+ */
+const agent = (n, status, space = "s1", space_name = "acme-api") => ({ address: `t${n}`, tab: `c${n}`, space, space_name, status, app: "claude-code", program: { key: "claude", name: "Claude Code" }, seq: n, title: "" });
+
+// The degrees each arc of a ring covers, by its colour, from the points it was drawn through.
+/** @param {any} root */
+function arcs(root) {
+  /** @param {string[]} point */
+  const angle = ([x, y]) => (Math.atan2(parseFloat(y) - 50, parseFloat(x) - 50) * 180) / Math.PI;
+  return [...gpui.walk(root)].filter((el) => el.kind === "path")
+    .map((el) => [el.props.bg, Math.round((angle(el.props.path.arcs.at(-1).to) - angle(el.props.path.from) + 720) % 360)]);
+}
+
 // The notes under a setting and in the agent list when a write is refused (the file changed since it was read) or the
 //  file does not parse.
 /** @param {"refused" | "broken"} how */
@@ -368,6 +399,89 @@ const CASES = {
     const waiting = { ...row, w: { ...row.w, status: "blocked" } };
     host.agents = [{ ...host.agents[0], status: "blocked" }];
     expect("A space waiting for you stays blocked while its agent runs a shell", bars(bar.row(waiting, t)), ["theme.blocked"]);
+  },
+
+  async "stats-counts"() {
+    sharedState.set("agents.busy", ["t2"]);
+    await agentList([agent(0, "blocked"), agent(1, "working"), agent(2, "idle"), agent(3, "idle", "s2", "acme-api")]);
+    expect("The counts go out by section and by space id, two spaces of one name apart", sharedState.get("agents.stats"),
+      { total: 4, sections: { 4: 1, 2: 1, 1.5: 1, 1: 1 }, spaces: [["acme-api", 3], ["acme-api", 1]] });
+  },
+
+  async "stats-ring"() {
+    const { root } = await agentList([agent(0, "blocked"), ...Array.from({ length: 19 }, (_, i) => agent(i + 1, "working"))]);
+    const drawn = arcs(gpui.byId(root, "ag-stats"));
+    expect("One agent that needs you among twenty keeps a visible arc", [drawn.length, drawn[0][0], drawn[0][1] >= 26], [2, "theme.blocked", true]);
+    /** @param {string[]} point */
+    const degrees = ([x, y]) => Math.round((Math.atan2(parseFloat(y) - 50, parseFloat(x) - 50) * 180) / Math.PI + 450) % 360;
+    const paths = [...gpui.walk(gpui.byId(root, "ag-stats"))].filter((el) => el.kind === "path").map((el) => el.props.path);
+    expect("Each arc starts where the one before ended, past a gap, and the long one takes the long way", paths.map((path) => [degrees(path.from), path.arcs[0].large]), [[5, false], [55, true]]);
+    const whole = [...gpui.walk((await agentList([agent(0, "working")])).root)].filter((el) => el.kind === "path");
+    expect("One section draws a whole ring as two half arcs", whole.map((el) => el.props.path.arcs.length), [2]);
+    click(root, "ag-stats");
+    expect("A click on the ring opens the stats popup", opened.at(-1)?.props, { statsMenu: true });
+  },
+
+  async "stats-popup"() {
+    // Space `s<n>` holds n + 1 agents, so the busiest come last in the list.
+    await agentList(Array.from({ length: 10 }, (_, i) => Array.from({ length: i + 1 }, (_, j) => agent(i * 100 + j, i === 9 && j === 0 ? "blocked" : "working", `s${i}`, `space-${i}`))).flat());
+    const shown = gpui.text((await agentList([], { statsMenu: true })).root);
+    expect("The popup shows the total, the sections, the busiest spaces and the rest in one row", shown, [
+      "55 | agents | Needs you | 1 | 2% | Working | 54 | 98% | By space",
+      ...[9, 8, 7, 6, 5, 4, 3, 2].map((i) => `space-${i} | ${i + 1} | ${Math.round((100 * (i + 1)) / 55)}%`),
+      "2 more spaces | 3 | 5%",
+    ].join(" | "));
+  },
+
+  async "stats-hidden"() {
+    files.set(SETTINGS, JSON.stringify({ version: 2, agent_stats: "hide" }));
+    const { root } = await agentList([agent(0, "working")]);
+    expect("With `agent_stats` at hide, the heading has no ring", gpui.byId(root, "ag-stats"), null);
+  },
+
+  async "stats-edges"() {
+    const { root } = await agentList([agent(0, "unknown", "s1", "")]);
+    expect("One agent of an unknown state in a nameless space", [gpui.text(gpui.byId(root, "ag-stats")), gpui.text((await agentList([], { statsMenu: true })).root)], ["1", "1 | agent | Idle | 1 | 100% | By space | No name | 1 | 100%"]);
+    await agentList(Array.from({ length: 9 }, (_, i) => agent(i, "idle", `s${i}`, `space-${i}`)));
+    expect("A ninth space reads as one space", gpui.text((await agentList([], { statsMenu: true })).root).endsWith("1 more space | 1 | 11%"), true);
+    expect("No agents, no ring", gpui.byId((await agentList([])).root, "ag-stats"), null);
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    const cx = gpui.context();
+    /** @type {number[]} */
+    const every = [];
+    cx.timer.every = (/** @type {number} */ ms) => { every.push(ms); return { cancel() {} }; };
+    host.props = { statsMenu: true };
+    Object.create(Agents.prototype).init({}, cx);
+    expect("The popup starts none of the list's timers", every, []);
+  },
+
+  async "stats-tree"() {
+    host.terminals = [{ address: "t0", state: "live", status: "working" }, { address: "t1", parent: "t0", state: "live", status: "blocked" }];
+    const { root } = await agentList([agent(0, "working"), agent(1, "blocked")]);
+    expect("A sub-agent counts with its parent, once", sharedState.get("agents.stats"), { total: 1, sections: { 4: 1 }, spaces: [["acme-api", 1]] });
+    expect("The button says one agent", gpui.byId(root, "ag-stats").props.accessibility_label, "1 agent");
+    host.terminals = [];
+    expect("Idle has its own colour", arcs(gpui.byId((await agentList([agent(0, "blocked"), agent(1, "idle")])).root, "ag-stats")).map(([colour]) => colour), ["theme.blocked", "theme.idle"]);
+  },
+
+  async "stats-setting"() {
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    const { readSettings } = await import("../mods/agent-list/handoff.js");
+    await agentList([]);
+    const cx = gpui.context();
+    /** @type {Record<number, (cx: any) => void>} */
+    const every = {};
+    cx.timer.every = (/** @type {number} */ ms, /** @type {(cx: any) => void} */ fn) => { every[ms] ??= fn; return { cancel() {} }; };
+    host.props = {};
+    const view = Object.create(Agents.prototype);
+    view.init({}, cx);
+    view.statsShown = "show";
+    every[3000](cx);
+    const still = cx.notified;
+    files.set(SETTINGS, JSON.stringify({ version: 2, agent_stats: "hide" }));
+    await readSettings();
+    every[3000](cx);
+    expect("A changed `agent_stats` redraws the list on the next 3 second tick, an unchanged one does not", [still, cx.notified], [0, 1]);
   },
 
   async "busy-shared"() {
