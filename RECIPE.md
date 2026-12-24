@@ -4,6 +4,8 @@ A Herdr window with a sidebar of spaces and agents, an inbox, tabs and pane head
 
 ![herdr-kai](preview.png)
 
+![A Herdr window with herdr-kai: the sidebar, tabs and a pane header](docs/features/window.png)
+
 # Short instructions for your AI agent
 
 ```text

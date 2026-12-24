@@ -19,13 +19,14 @@ install:
     pre-commit install --install-hooks
 
 [group("check")]
-[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the providers, the stored data migrations and how the dialogs, menus, finish alerts, chat lookup and inbox behave with Node, and that the layout's mods, keys and icons exist and a my-t3 install moves over")]
+[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the providers, the stored data migrations and how the dialogs, menus, finish alerts, chat lookup and inbox behave with Node, and that the layout's mods, keys and icons exist and a my-t3 install moves over, and that preview.png is a copy of the banner")]
 lint: _load typecheck
     node scripts/check-agents.mjs
     node scripts/check-migrations.mjs
     node scripts/check-mods.mjs
     node scripts/check-inbox.cjs
     node scripts/check-layout.mjs
+    cmp docs/banner.png preview.png
 
 [group("check")]
 [doc("Type check every mod against the `herdr` and `gpui-kit` declarations of the installed Herdr")]
@@ -57,9 +58,10 @@ docs-serve:
     {{ mkdocs }} serve
 
 [group("docs")]
-[doc("Render docs/banner.png from scripts/banner/banner.html with headless Chrome (`CHROME` names another binary); its fonts load from Google Fonts")]
+[doc("Render docs/banner.png and its copy preview.png, which the herdr.dev gallery shows, from scripts/banner/banner.html with headless Chrome (`CHROME` names another binary); its fonts load from Google Fonts")]
 docs-banner:
     {{ chrome }} --headless=new --disable-gpu --hide-scrollbars --window-size=1280,640 --force-device-scale-factor=2 --virtual-time-budget=8000 --screenshot="{{ justfile_directory() }}/docs/banner.png" "file://{{ justfile_directory() }}/scripts/banner/banner.html"
+    cp docs/banner.png preview.png
 
 [group("deploy")]
 [doc("Copy the mods and the layout into the herdr-app home, move an install off the old `my-t3` layout, merge the layout's keys and, on a Herdr that holds finish alerts, the sound settings")]
