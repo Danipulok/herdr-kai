@@ -3,7 +3,7 @@
 <!-- --8<-- [start:overview] -->
 <img src="docs/banner.png" alt="herdr-kai: spaces in colored folders, agents sorted by what needs you">
 
-Three mods and a layout for the [Herdr](https://herdr.dev) desktop app (`herdr-app`): a spaces list with folders, and an agents list that shows what a Claude Code agent still runs in the background and holds its finish alert until it really finished.
+Mods and a layout that make up a whole window of the [Herdr](https://herdr.dev) desktop app (`herdr-app`): a spaces list with folders, an inbox of the agents that need you, tabs and pane headers, and an agents list that shows what a Claude Code agent still runs in the background and holds its finish alert until it really finished.
 
 Listed in the [Herdr gallery](https://herdr.dev/gallery/) under Community.
 
@@ -22,8 +22,9 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 - `mods/folders` replaces the spaces list with folders.
 - `mods/agent-list` replaces the agents list with one sorted by what needs you, and rings a finished agent only once it stayed done.
 - `mods/toast-filter` is Herdr's toast mod, holding back Herdr's own finish toast for `agent-list` and writing every notification to a log file.
-- `layouts/my-t3.json` is the `herdr-t3` layout with its spaces block pointed at `folders` and its agents block at `agent-list`, and its notifications drawn by `toast-filter`.
-- `keys.json` holds the keys of the `layout:my-t3` section.
+- `mods/sidebar-head`, `mods/tab-bar`, `mods/pane-head`, `mods/new-tab` and `mods/inbox` draw the bar above the sidebar, the tab bar, each pane's header, the new tab menu and the inbox.
+- `layouts/herdr-kai.json` is the window these mods make up, and `layouts/herdr-kai.svg` its preview in Herdr's layout picker.
+- `keys.json` holds the keys of the `layout:herdr-kai` section.
 - `settings.json` points Herdr's done sound at a silent file, since `agent-list` plays it.
 
 [`RECIPE.md`](RECIPE.md) describes the same features in the form an agent rebuilds them from: sizes, colors and the commands each mod runs.
@@ -114,10 +115,22 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 - Each row: what the agent is on (its tab name, a telling title, else the program), its space when the section does not say it, the machine for a remote agent, the time in its state, and a state mark: a spinner, a `!` badge, a dot or a ring.
 - For a Claude Code agent the list reads its footer every 5 seconds and shows what still runs behind it (`1 shell, 2 monitors`) and each running workflow with its steps done (`review-round 2/5`).
 - Sub-agents sit under their parent with tree lines; the parent's fold arrow hides them and shows their count. A parent reads blocked if any sub-agent is.
-- Hover a row to pin it. Pinned agents go into a Pinned group on top, the same pins herdr-t3's inbox uses.
+- Hover a row to pin it. Pinned agents go into a Pinned group on top, the same pins the inbox uses.
 - Click a row to focus the agent.
 - A finish alert (toast and sound) waits 3 seconds (Finished agent wait in [Mod settings](#settings)) and is dropped if by then the agent works again, you looked at it, or, for Claude Code, its footer shows a shell, a monitor or a workflow still running: Claude Code often finishes a turn and starts the next at once. Finished agent toast in Mod settings can show the toast only while Herdr is in the background, or never; the sound always plays. Needs the Herdr version under Requirements.
-- Every notification, gone in a few seconds on screen, stays in a log file, one JSON line each (its path is under [Configuration](#configuration)), while the layout draws them with `toast-filter` (`my-t3` does). Each held finish alert adds a line saying whether it rang, and if not, why, and an error banner a mod of this repo flashes adds its message and stack.
+- Every notification, gone in a few seconds on screen, stays in a log file, one JSON line each (its path is under [Configuration](#configuration)), while the layout draws them with `toast-filter` (`herdr-kai` does). Each held finish alert adds a line saying whether it rang, and if not, why, and an error banner `folders`, `agent-list` or `toast-filter` flashes adds its message and stack.
+
+</details>
+
+<details>
+<summary><b>Inbox</b>: the agents that need you, with the ones you put away below</summary>
+
+- The button at the right of the bar above the sidebar, or `cmd-shift-b`, switches the sidebar between the lists and the inbox.
+- A card per agent that is not working and not settled, newest back on top, then a folded "Working" shelf and a folded "Settled" shelf.
+- Hover a finished card for "Settle" to put it away; new work brings it back by itself. `cmd-shift-s` does the same for the agent in view. Press "Settle" and move over more cards to settle several.
+- Drag a card to "Pinned", "Active" or "Settled". Pins are shared with the agents list.
+- "Clear" on the "Settled" shelf asks first, then closes the settled agents' panes, all but those in the tab in view.
+- The top row filters the spaces shown and has "Search", "New space" and "New tab".
 
 </details>
 
@@ -143,9 +156,9 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 | `alt-up`, `ctrl-shift-pageup`, `ctrl-space shift-p` | Previous space |
 | `cmd-shift-w`, `ctrl-shift-w` | Archive the front space |
 | `alt-shift-s` | New space in the front space's folder, started in its start folder, as the folder's `+` |
-| `cmd-shift-b` | Show or hide the sidebar (herdr-t3) |
-| `cmd-shift-a` | Switch between the tab and the agent view (herdr-t3) |
-| `cmd-shift-s` | Settle an agent in the inbox (herdr-t3) |
+| `cmd-shift-b` | Switch the sidebar between the lists and the inbox |
+| `cmd-shift-a` | Switch between the tab and the agent view |
+| `cmd-shift-s` | Settle an agent in the inbox |
 
 </details>
 <!-- --8<-- [end:features] -->
@@ -279,11 +292,11 @@ Claude Code, Codex (`codex-cli 0.177.4`) and OpenCode are tested here and find t
 
 ### Keys
 
-The layout's keys sit in the `layout:my-t3` section of the app's `keys.json` (path under [Files](#files)); the table under Keys lists them. The mods' commands are `folders.next`, `folders.prev`, `folders.archive` and `folders.new`. To add a key of your own:
+The layout's keys sit in the `layout:herdr-kai` section of the app's `keys.json` (path under [Files](#files)); the table under Keys lists them. The mods' commands are `folders.next`, `folders.prev`, `folders.archive`, `folders.new`, `sidebar-head.sidebar`, `tab-bar.view` and `inbox.settle`. To add a key of your own:
 
 ```json
 {
-  "layout:my-t3": {
+  "layout:herdr-kai": {
     "alt-j": "folders.next",
     "alt-k": "folders.prev"
   }
@@ -320,7 +333,6 @@ The folders file, `settings.json` and your `agents.json` carry a `version`. When
 ## Requirements
 
 - The Herdr desktop app with its `herdr-app` CLI. Tested with `herdr-app 0.1.21`; held finish alerts need `herdr-app 0.1.16`, whose layouts name their toast mod; on older versions alerts stay immediate.
-- The `t3-*` mods of [herdr-t3](https://github.com/JinJieBeWater/herdr-t3), installed as its README says: the layout uses its `t3-chrome`, `t3-tabs`, `t3-inbox`, `t3-pane` and `t3-new-menu` mods.
 - [`just`](https://github.com/casey/just) and [`jq`](https://jqlang.org).
 - Only for `just lint`: Node with `npm`. It installs the `typescript` that `package.json` pins and type checks every mod against the `herdr` and `gpui-kit` declarations of the installed Herdr. `just install` sets up the type checker and, through [`pre-commit`](https://pre-commit.com), a git hook that runs it before every commit.
 
@@ -334,10 +346,12 @@ After a reboot or a crashed core, `herdr-core` brings each kept terminal back, a
 git clone https://github.com/Danipulok/herdr-kai
 cd herdr-kai
 just deploy
-herdr-app do layout.switch --name my-t3
+herdr-app do layout.switch --name herdr-kai
 ```
 
 `just deploy` loads each mod once with `herdr-app check`, copies the mods and the layout into the app's folder (its path is under [Configuration](#configuration)) and merges `keys.json` into the app's `keys.json` and, on the Herdr version held finish alerts need and unless you set your own done sound, `settings.json` into the app's `settings.json`. A running app picks up a deployed mod at once, with no restart. Run `just deploy` again after a `git pull` to update.
+
+Coming from 2.x, whose layout was `my-t3` on top of the herdr-t3 mods, `just deploy` (and so Update) moves you over once: the keys you added to `layout:my-t3` are copied into `layout:herdr-kai` with `t3-chrome.`, `t3-tabs.` and `t3-inbox.` commands renamed, the sizes, theme and hidden parts you set on the old layout come along, the inbox keeps its order, its space filter and which shelves you opened, and the app switches to `herdr-kai`. That happens on the first deploy only, so after `herdr-app do layout.switch --name my-t3` you stay on `my-t3`: the old layout, its keys and the `t3-*` mods stay where they were. Not carried over: a change you made by hand to `~/.config/herdr-app/layouts/my-t3.json`, and keys outside `layout:my-t3` that send a `t3-*` command. Tabs, pane headers and inbox cards now name an agent the way the agents list does, so a name can read differently than on `my-t3`.
 
 ## Undo
 
@@ -347,43 +361,30 @@ herdr-app do layout.switch --name my-t3
    ```
 2. Delete what `just deploy` copied:
    ```sh
-   rm -r ~/.config/herdr-app/mods/folders ~/.config/herdr-app/mods/agent-list ~/.config/herdr-app/mods/toast-filter ~/.config/herdr-app/layouts/my-t3.json
+   rm -r ~/.config/herdr-app/mods/{folders,agent-list,toast-filter,sidebar-head,tab-bar,pane-head,new-tab,inbox} ~/.config/herdr-app/layouts/herdr-kai.{json,svg}
    ```
 3. Drop the layout's keys:
    ```sh
-   jq 'del(.["layout:my-t3"])' ~/.config/herdr-app/keys.json > keys.tmp && mv keys.tmp ~/.config/herdr-app/keys.json
+   jq 'del(.["layout:herdr-kai"])' ~/.config/herdr-app/keys.json > keys.tmp && mv keys.tmp ~/.config/herdr-app/keys.json
    ```
 4. Give Herdr its done sound back:
    ```sh
    jq 'del(.sounds.done)' ~/.config/herdr-app/settings.json > settings.tmp && mv settings.tmp ~/.config/herdr-app/settings.json
    ```
 
-What the mods kept stays: your folders in `~/.config/herdr-space-folders.json`, your settings and agents in `~/.config/herdr-kai/`, the notification log in `~/.local/state/herdr-kai/` and downloaded releases in `~/.cache/herdr-kai/`. Delete them too if you want them gone, the folders file only if no other mod uses it.
+What the mods kept stays: your folders in `~/.config/herdr-space-folders.json`, your settings and agents in `~/.config/herdr-kai/`, the notification log in `~/.local/state/herdr-kai/`, downloaded releases in `~/.cache/herdr-kai/`, the inbox's saved state in `~/.config/herdr-app/data/inbox/` and the sizes and theme you set on the layout in `~/.config/herdr-app/layouts/.state/herdr-kai.json`. Delete them too if you want them gone, the folders file only if no other mod uses it. A move from `my-t3` also leaves `layouts/my-t3.json`, the `layout:my-t3` keys and the `t3-*` mods, the way back to 2.x.
 
 ## Where the code comes from
 
-| Part | Source | Commit |
+These mods started as copies of other people's Herdr mods and are kept here on their own; nothing is synced from those projects any more. What each part was first copied from:
+
+| Part | Copied from | At |
 |---|---|---|
-| `mods/folders` base | [jankeesvw/herdr-space-folders](https://github.com/jankeesvw/herdr-space-folders) `mods/space-folders`, fixes synced to | `80869151cd061a28f06307063669fe9396dbc695` |
-| T3 changes in `mods/folders` | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-spaces`, fixes synced to | `c329f3aea8d8c501a9ac93b65fc1d84763ff0f43` |
-| `mods/agent-list` base | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-agents`, fixes synced to | `c329f3aea8d8c501a9ac93b65fc1d84763ff0f43` |
-| `mods/agent-list` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/agents` | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
-| `layouts/my-t3.json` | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `layouts/herdr-t3.json` | `8b8506341a3aa285041f32e757bd48ef67c916bb` |
-| `mods/folders` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/spaces`, fixes synced to | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
-| `layouts/my-t3.json` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/layouts/main.json` | tag `v0.1.10` |
+| `mods/folders` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/spaces`, with folders from [jankeesvw/herdr-space-folders](https://github.com/jankeesvw/herdr-space-folders) `mods/space-folders` and changes from [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-spaces` | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`), `80869151cd061a28f06307063669fe9396dbc695`, `c329f3aea8d8c501a9ac93b65fc1d84763ff0f43` |
+| `mods/agent-list` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/agents` through [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-agents` | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`), `c329f3aea8d8c501a9ac93b65fc1d84763ff0f43` |
 | `mods/toast-filter` and `mods/agent-list/done.mp3` | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/mods/toast` and `assets/sounds/done.mp3` | tag `v0.1.21` (`4e6c8b3b3a146925aeae9069d4c06d328c2c44a1`) |
-
-How much of each mod is ours, measured on 2026-12-14: every code line of the mod's JavaScript (trimmed, longer than three characters, not a comment) is looked up in the upstream files above, at the commits in the table and at the ones before the last sync. A line found there counts as upstream, even a common one like `return null;`, so the "Ours" column is the lowest it can be. The layout, keys, docs and scripts aren't counted.
-
-| Mod | Code lines | Found upstream | Ours |
-|---|---|---|---|
-| `mods/folders` | 1704 | 616 | 1088 (64%) |
-| `mods/agent-list` | 497 | 373 | 124 (25%) |
-| `mods/toast-filter` | 73 | 32 | 41 (56%) |
-
-Written here almost line for line: archiving and restoring spaces (`archive.js`, `restore.js`, `sessions.js`), resuming chats after a recovery (`recovery.js`), the agent table and its custom file (`agents.js`, `agent-shape.js`), automatic folder colors (`colors.js`), the folder dialogs and menus (`dialogs.js`, `menus.js`), the folders file and its shared copy (`store.js`), the update check and install (`update.js`), finish alerts held until an agent stays done (`finish.js`), the count of Claude Code's background work (`providers/claude.js`) and the notification log (`handoff.js`).
+| `mods/sidebar-head`, `mods/tab-bar`, `mods/pane-head`, `mods/new-tab`, `mods/inbox` | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `mods/t3-chrome` (without its footer), `t3-tabs`, `t3-pane`, `t3-new-menu`, `t3-inbox` | `8b8506341a3aa285041f32e757bd48ef67c916bb` |
+| `layouts/herdr-kai.json` and `layouts/herdr-kai.svg` | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) `layouts/herdr-t3.json` and `layouts/herdr-t3.svg`, itself from [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) `defaults/layouts/main.json` at tag `v0.1.10` | `8b8506341a3aa285041f32e757bd48ef67c916bb` |
 
 Herdr's code and `herdr-t3` are under the Apache License 2.0 (`licenses/Apache-2.0`). The folders code of `herdr-space-folders` is MIT (`licenses/space-folders-MIT`).
-
-To bring in an upstream change, diff the upstream file from the commit in the table to its new head and apply the hunks, then update the table.
 <!-- --8<-- [end:install] -->

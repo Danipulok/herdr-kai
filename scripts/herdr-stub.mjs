@@ -114,10 +114,10 @@ export async function exec(command, args, options = {}) {
  * @type {{
  *   platform: string, active: boolean, props: Record<string, any>, agents: Record<string, any>[], terminals: Record<string, any>[],
  *   known: { key: string, name: string, installed: boolean }[], updates: { app: { ready: boolean } }, spaces: Record<string, any>[],
- *   order: string[],
+ *   order: string[], panes: Record<string, any>[], layout: Record<string, any>,
  * }}
  */
-export const host = { platform: "linux", active: true, props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, spaces: [], order: [] };
+export const host = { platform: "linux", active: true, props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, spaces: [], order: [], panes: [], layout: {} };
 /** @type {unknown[]} */
 export const opened = [];
 /** @type {string[]} */
@@ -131,12 +131,13 @@ export const openOverlay = (spec) => { opened.push(spec); return null; };
 /** @param {string} id */
 export const closeOverlay = (id) => { closed.push(id); return null; };
 export const knownAgents = async () => host.known;
-export const panes = () => [];
+export const panes = () => host.panes;
 export const machines = () => [];
 export const terminals = () => host.terminals;
-export const layout = () => ({});
+export const layout = () => host.layout;
 export const focused = () => null;
 export const settings = () => ({});
+export const keys = () => [];
 export const updates = () => host.updates;
 export const pickFolder = async () => null;
 export const playSound = () => null;

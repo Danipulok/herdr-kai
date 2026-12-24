@@ -5,7 +5,7 @@
     "version": "0.1.10"
   },
   "type": "row",
-  "preview": "layouts/herdr-t3.svg",
+  "preview": "layouts/herdr-kai.svg",
   "toast": "toast-filter",
   "divider": { "width": 1, "color": "border" },
   "children": [
@@ -17,7 +17,7 @@
           "id": "brand",
           "type": "block",
           "content": {
-            "mod": "t3-chrome"
+            "mod": "sidebar-head"
           },
           "size": {
             "px": 40
@@ -52,7 +52,7 @@
             {
               "id": "inbox",
               "type": "block",
-              "content": { "mod": "t3-inbox", "props": { "newMenu": "t3-new-menu" } }
+              "content": { "mod": "inbox" }
             }
           ]
         },
@@ -87,7 +87,7 @@
           "type": "block",
           "size": { "px": 40 },
           "window_drag": true,
-          "content": { "mod": "t3-tabs" }
+          "content": { "mod": "tab-bar" }
         },
         {
           "id": "work-body",
@@ -106,7 +106,7 @@
                     "pane": {
                       "header": {
                         "content": {
-                          "mod": "t3-pane"
+                          "mod": "pane-head"
                         },
                         "reveal": "always",
                         "height": 28,

@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Builds the screenshot sandbox in `$HERDR_DEMO`: a second Herdr with its own home and core on Xvfb, this repository's mods
-#  deployed over herdr-t3's, two folders, four spaces in made-up git repositories (one on a branch ahead, one behind), two
+#  deployed, two folders, four spaces in made-up git repositories (one on a branch ahead, one behind), two
 #  of them with an agent, and two archived spaces.
-#  Usage: up.sh <herdr-t3 checkout>. Linux only, since the sandbox draws on Xvfb.
+#  Linux only, since the sandbox draws on Xvfb.
 set -euo pipefail
 demo="${HERDR_DEMO:?run it through just demo-up, which sets HERDR_DEMO}"
-t3="${1:?usage: up.sh <herdr-t3 checkout>}"
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 sandbox() { "$here/env.sh" "$@"; }
@@ -13,7 +12,6 @@ sandbox() { "$here/env.sh" "$@"; }
 for tool in xvfb-run herdr-app hc jq git just; do
     command -v "$tool" >/dev/null || { echo "up.sh: $tool is not on PATH" >&2; exit 1; }
 done
-[ -d "$t3/mods" ] && [ -d "$t3/layouts" ] || { echo "up.sh: $t3 has no mods/ and layouts/, give a herdr-t3 checkout" >&2; exit 1; }
 [ -e "$demo" ] && { echo "up.sh: $demo already exists, run just demo-down first" >&2; exit 1; }
 
 mkdir -p "$demo/run" "$demo/home/.config" "$demo/remotes"
@@ -73,8 +71,6 @@ if [ "$live_core" = "$sandbox_core" ]; then
     exit 1
 fi
 
-cp -r "$t3"/mods/t3-* "$app/mods/"
-cp "$t3"/layouts/* "$app/layouts/"
 (cd "$repo" && sandbox just deploy > /dev/null)
 "$here/stop-app.sh"
 jq '.appearance = "dark"' "$app/settings.json" > "$app/settings.json.tmp" && mv "$app/settings.json.tmp" "$app/settings.json"
@@ -83,7 +79,7 @@ jq '."frame.welcomed" = "finished"' "$app/shared.json" > "$app/shared.json.tmp" 
 launch
 sleep 4
 sandbox herdr-app "do" overlay.close > /dev/null
-sandbox herdr-app "do" layout.switch --name my-t3 > /dev/null
+sandbox herdr-app "do" layout.switch --name herdr-kai > /dev/null
 for repository in acme-api acme-web blog dotfiles; do
     sandbox herdr-app "do" space.new --name "$repository" --folder "$code/$repository" > /dev/null
 done

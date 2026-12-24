@@ -12,5 +12,8 @@ jsconfig.json
 /node_modules/
 /.herdr/
 
-# The copies of `providers/` that `just` puts in each mod that knows the agents.
+# The copies of `providers/` and `shared/` that `just` puts in each mod that needs them.
 /mods/*/providers/
+/mods/*/name.js
+/mods/*/tree.js
+/mods/*/colors.js

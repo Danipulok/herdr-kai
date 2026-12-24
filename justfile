@@ -19,11 +19,13 @@ install:
     pre-commit install --install-hooks
 
 [group("check")]
-[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the providers, the stored data migrations and how the dialogs, menus, finish alerts and chat lookup behave with Node")]
+[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the providers, the stored data migrations and how the dialogs, menus, finish alerts, chat lookup and inbox behave with Node, and that the layout's mods, keys and icons exist and a my-t3 install moves over")]
 lint: _load typecheck
     node scripts/check-agents.mjs
     node scripts/check-migrations.mjs
     node scripts/check-mods.mjs
+    node scripts/check-inbox.cjs
+    node scripts/check-layout.mjs
 
 [group("check")]
 [doc("Type check every mod against the `herdr` and `gpui-kit` declarations of the installed Herdr")]
@@ -39,9 +41,10 @@ _load: _providers
     cmp mods/toast-filter/handoff.js mods/agent-list/handoff.js
     cmp mods/toast-filter/handoff.js mods/folders/handoff.js
 
-# A mod loads only files inside its own folder, so each mod that knows the agents gets its own copy of `providers/`.
+# A mod loads only files inside its own folder, so each mod that names agents, reads their sub-agents or draws space
+#  colours gets its own copy of `shared/`, and of `providers/`, which `shared/name.js` imports.
 _providers:
-    for mod in mods/folders mods/agent-list; do rm -rf "$mod/providers" && cp -r providers "$mod/providers"; done
+    for mod in mods/folders mods/agent-list mods/tab-bar mods/pane-head mods/new-tab mods/inbox; do rm -rf "$mod/providers" && cp -r providers "$mod/providers" && cp shared/*.js "$mod/"; done
 
 [group("docs")]
 [doc("Build the docs site into site/, failing on any warning")]
@@ -59,7 +62,7 @@ docs-banner:
     {{ chrome }} --headless=new --disable-gpu --hide-scrollbars --window-size=1280,640 --force-device-scale-factor=2 --virtual-time-budget=8000 --screenshot="{{ justfile_directory() }}/docs/banner.png" "file://{{ justfile_directory() }}/scripts/banner/banner.html"
 
 [group("deploy")]
-[doc("Copy the mods and the layout into the herdr-app home, merge the layout's keys and, on a Herdr that holds finish alerts, the sound settings")]
+[doc("Copy the mods and the layout into the herdr-app home, move an install off the old `my-t3` layout, merge the layout's keys and, on a Herdr that holds finish alerts, the sound settings")]
 deploy: _load
     #!/usr/bin/env bash
     set -euo pipefail
@@ -69,7 +72,8 @@ deploy: _load
         cp "$mod"*.js "$mod"mod.json "{{ herdr }}/$mod"
         find "$mod" -maxdepth 1 \( -name "*.svg" -o -name "*.mp3" \) -exec cp {} "{{ herdr }}/$mod" \;
     done
-    cp layouts/*.json "{{ herdr }}/layouts/"
+    cp layouts/*.json layouts/*.svg "{{ herdr }}/layouts/"
+    bash scripts/move-from-my-t3.sh "{{ herdr }}"
     merge() {
         local target="{{ herdr }}/$1"
         [ -f "$target" ] || echo '{}' > "$target"
@@ -91,9 +95,9 @@ deploy: _load
     merge settings.json
 
 [group("demo")]
-[doc("Build the screenshot sandbox in .demo/: a second Herdr on Xvfb with made-up folders, spaces and archive, deployed over a herdr-t3 checkout")]
-demo-up t3=env("HERDR_T3", ""):
-    scripts/demo/up.sh "{{ t3 }}"
+[doc("Build the screenshot sandbox in .demo/: a second Herdr on Xvfb with made-up folders, spaces and archive")]
+demo-up:
+    scripts/demo/up.sh
 
 [group("demo")]
 [doc("Move, click or type in the sandbox: click X Y [--button 3], move X Y, key KEYSYM, in window pixels")]

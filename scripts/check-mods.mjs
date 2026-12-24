@@ -1,4 +1,4 @@
-// Fails when a dialog, a menu, the finish alerts or the chat lookup stops doing what a review once found broken by
+// Fails when a dialog, a menu, the new tab menu, a pane header, the finish alerts or the chat lookup stops doing what a review once found broken by
 //  hand: each case loads the mods in its own Node process, so the module state one case leaves (the settings read, the
 //  folders copy, the finish list) never decides the next. `node scripts/check-mods.mjs <case>` runs one case
 //  against the copies of `providers/` that `just _providers` makes.
@@ -253,6 +253,95 @@ const CASES = {
       name({ address: "t2", program: { key: "opencode", name: "OpenCode" }, title: "OC | fix bug" }),
       name({ address: "t3", program: { key: "claude", name: "Claude Code" }, title: "OC | fix bug" }),
     ], ["named", "fix bug", "fix bug", "Claude Code"]);
+  },
+
+  async "pane-head"() {
+    const { default: PaneHead } = await import("../mods/pane-head/main.js");
+    const pane = { pane: "p2", terminal: "t2", tab: "b", title: "pi", name: null, cwd: `${HOME}/project`, program: { key: "pi", name: "Pi", agent: true }, status: "working", focused: true, zoomed: false };
+    host.panes = [pane];
+    host.terminals = [{ address: "t2", labels: {} }];
+    host.layout = { id: "root", children: [{ id: "sidebar-lists", active: "lists" }] };
+    host.props = { pane: "p2" };
+    const head = new PaneHead();
+    head.init();
+    head.hovered = true;
+    for (const id of ["pane-head-p2", "ph-r-p2", "ph-d-p2", "ph-z-p2", "ph-x-p2"]) click(head.render(), id);
+    expect("Focus, both splits, zoom and close each target their own pane", actions.splice(0), [
+      ["pane.focus", { pane: "p2" }],
+      ["pane.split", { direction: "right", pane: "p2" }],
+      ["pane.split", { direction: "down", pane: "p2" }],
+      ["pane.zoom", { pane: "p2" }],
+      ["pane.close", { pane: "p2" }],
+    ]);
+    expect("The folder reads from home", gpui.text(head.render()).includes("~/project"), true);
+
+    pane.status = "done";
+    head.hovered = false;
+    const dot = () => [...gpui.walk(head.render())].some((el) => el.props?.bg === t.done);
+    host.terminals[0].labels.settled = "1:1";
+    const underLists = dot();
+    host.layout.children[0].active = "inbox";
+    expect("A settled agent's done dot goes only while the inbox shows", [underLists, dot()], [true, false]);
+
+    pane.status = "blocked";
+    expect("An agent that needs you shows its mark", [...gpui.walk(head.render())].some((el) => el.props?.text_color === t.blocked), true);
+
+    host.props = { pane: "missing" };
+    expect("A pane that is gone draws nothing", gpui.byId(head.render(), "pane-head-p2"), null);
+  },
+
+  async "tab-bar"() {
+    const { default: TabBar } = await import("../mods/tab-bar/main.js");
+    host.spaces = [{ id: "s1", name: "web", active: true, tabs: [{ id: "a", active: true }, { id: "b" }] }];
+    host.panes = [];
+    host.agents = [{ address: "t1", tab: "a", status: "done" }, { address: "t2", tab: "b", status: "done" }];
+    host.terminals = [{ address: "t1", labels: { settled: "1:1" } }, { address: "t2", labels: {} }];
+    host.layout = { id: "root", children: [{ id: "sidebar-lists", active: "inbox" }] };
+    const bar = new TabBar();
+    bar.init({}, { spawn() {} });
+    /** @param {string} id */
+    const dot = (id) => [...gpui.walk(gpui.byId(bar.render(), id))].some((el) => el.props?.bg === t.done);
+    expect("With the inbox showing, a settled agent's tab drops its done dot and the others keep theirs", [dot("tab-a"), dot("tab-b")], [false, true]);
+  },
+
+  async "new-tab"() {
+    const { default: NewTab } = await import("../mods/new-tab/main.js");
+    host.spaces = [
+      { id: "s1", name: "web", folder: "/w/web", machine: null, active: false, tabs: [] },
+      { id: "s2", name: "api", folder: "/w/api", machine: null, active: true, tabs: [] },
+    ];
+    host.props = { overlay: "ov" };
+    host.layout = { id: "root", children: [{ id: "view", active: "agent" }] };
+    const menu = new NewTab();
+    menu.init();
+    const cx = gpui.context();
+    herdr.sharedState.set("space.colors", { s1: "ansi3" });
+    /** @param {string} id */
+    const fills = (id) => [...gpui.walk(gpui.byId(menu.render(), id))].map((el) => el.props?.bg).filter(Boolean);
+    expect("Each space's avatar takes its own colour, the default where it has none", [fills("space-s1").includes("#e3814f"), fills("space-s2").includes("#22a99a")], [true, true]);
+    herdr.sharedState.delete("space.colors");
+    expect("The shown space comes first, then New space, then the rest", gpui.text(menu.render()).split(" | ").filter((s) => ["api", "web", "New space"].includes(s)), ["api", "New space", "web"]);
+
+    click(menu.render(), "space-s1");
+    expect("A space picked closes the menu, leaves the agent view and opens a tab there", [closed.splice(0), actions.splice(0)],
+      [["ov"], [["layout.select", { stack: "view", child: "main" }], ["tab.new", { space: "s1" }]]]);
+
+    host.layout = {};
+    menu.input.type("new", cx);
+    menu.input.emit("submit", cx);
+    expect("Typing filters the rows, and Enter takes the first left", actions.splice(0), [["space.new", undefined]]);
+
+    menu.input.type("", cx);
+    menu.render().handlers.on_key_down({ key: "2", modifiers: { platform: true } }, cx);
+    expect("⌘2 takes the second space, New space aside", actions.splice(0), [["tab.new", { space: "s1" }]]);
+
+    menu.render().handlers.on_key_down({ key: "up", modifiers: {} }, cx);
+    menu.input.emit("submit", cx);
+    expect("Up from the top wraps to the last row", actions.splice(0), [["tab.new", { space: "s1" }]]);
+
+    host.spaces = Array.from({ length: 10 }, (_, i) => ({ id: `n${i + 1}`, name: `space ${i + 1}`, folder: "/w", machine: null, active: false, tabs: [] }));
+    const marks = gpui.text(menu.render()).split(" | ").filter((s) => s.startsWith("⌘"));
+    expect("The first nine spaces show ⌘1 to ⌘9, the tenth none", [marks.length, marks.at(-1)], [9, "⌘9"]);
   },
 
   async "footer"() {
@@ -1248,6 +1337,22 @@ const CASES = {
     expect("Grouped by folder draws a section per folder in the Spaces list's order, then No folder, a folded section stays folded, and next and prev walk the agents as drawn",
       [heads, host.order, list.folded], [["pinned", "fo-work", "fo-lab", "fo-home", "fo-dock", "fo-"], ["t7", "t5", "t6", "t4", "t3", "t2", "t1"], { "fo-home": true }]);
     expect("A row grouped by folder names its space", gpui.text(root).includes("s1"), true);
+  },
+
+  async "agent-order"() {
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    host.agents = [{ address: "t1", space: "s1", space_name: "s1", status: "idle", app: "claude-code", tab: "c1", seq: 1 }];
+    host.terminals = [{ address: "t1", state: "live" }];
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    const list = Object.create(Agents.prototype);
+    Object.assign(list, { listed: new Map(), folded: {}, changed: {}, background: {}, workflows: {}, hot: null, hovered: null });
+    host.layout = { id: "root", children: [{ id: "sidebar-lists", active: "inbox" }] };
+    host.order = [];
+    list.draw(gpui.context());
+    const underInbox = host.order;
+    host.layout.children[0].active = "lists";
+    list.draw(gpui.context());
+    expect("The agents list sets the order next and prev walk only while it shows, since the inbox sets its own", [underInbox, host.order], [[], ["t1"]]);
   },
 
   async "busy-claude-only"() {

@@ -1,4 +1,4 @@
-// A theme color at a share of its own opacity, from herdr-t3's `mods/t3-agents/color.js`.
+// A theme color at a share of its own opacity.
 
 /**
  * `color` (`#rgb`, `#rrggbb` or `#rrggbbaa`, as Herdr's themes write them) at `share`, two hex digits as the layout writes its
