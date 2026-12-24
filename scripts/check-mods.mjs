@@ -1049,6 +1049,36 @@ const CASES = {
     expect("A broken settings.json raises a toast from the sidebar", notified.map((/** @type {any} */ toast) => toast.title), ["Settings not used"]);
   },
 
+  async "update-on-start"() {
+    // With Update install at start, the sidebar's check on load installs a release of the installed major, and its
+    //  hourly check never does, even past the wait.
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    files.set(SETTINGS, JSON.stringify({ version: 2, update_install: "start" }));
+    const { VERSION } = await import(FOLDERS + "version.js");
+    const { STATE } = await import(FOLDERS + "update.js");
+    const major = Number(VERSION.split(".")[0]);
+    let offered = `${major}.98.0`;
+    globalThis.fetch = /** @type {any} */ (async () => ({ ok: true, status: 200, json: async () => ({ tag_name: `v${offered}`, html_url: "u" }) }));
+    /** @type {string[]} */
+    const installed = [];
+    hooks.exec = (_command, args) => args[1]?.includes("just deploy") ? (installed.push(args[3]), { code: 1, stdout: "", stderr: "failed" }) : null;
+    sharedState.set(STATE, { checked: Date.now() });
+    const { Sidebar } = await import(FOLDERS + "sidebar.js");
+    const cx = gpui.context();
+    /** @type {Record<number, (cx: any) => void>} */
+    const every = {};
+    cx.timer.every = (/** @type {number} */ ms, /** @type {(cx: any) => void} */ fn) => { every[ms] ??= fn; return { cancel() {} }; };
+    new Sidebar(cx);
+    // The sidebar's command loop never ends, so `cx.settle` would wait forever.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const onLoad = [...installed];
+    offered = `${major}.99.0`;
+    sharedState.set(STATE, { ...sharedState.get(STATE), checked: 0 });
+    every[60 * 60 * 1000](cx);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect("Update install at start: the sidebar installs on load, never from its hourly check", [onLoad, installed], [[`${major}.98.0`], [`${major}.98.0`]]);
+  },
+
   async "agents-list-clicks"() {
     const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"], continue: ["mine", "-c"] } });
     dialog.section = "Agent commands";

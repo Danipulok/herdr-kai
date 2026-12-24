@@ -40,6 +40,8 @@ export const SETTINGS = [
     default: 60, unit: "s", min: 5, choices: [[30, "30 s"], [60, "1 min"], [300, "5 min"]] },
   { key: "update_check", section: "Updates", label: "Update check", description: "How often herdr-kai looks for a new release. 0 turns it off.",
     default: 6, unit: "h", min: 0, choices: [[6, "6 hours"], [24, "Daily"], [0, "Off"]] },
+  { key: "update_install", section: "Updates", label: "Update install", description: "Whether a new release waits for your click, or installs by itself when the mods start. A new major version always waits. Needs Update check on.",
+    default: "click", choices: [["click", "On a click"], ["start", "By itself at start"]] },
 ];
 
 // The mods were named herdr-mods before 2.0.0. Their folders take the new name once, before anything there is read or

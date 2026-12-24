@@ -210,7 +210,7 @@ export class Sidebar {
     cx.spawn(async () => {
       await upgradeFiles();
       await readSettings();
-      await checkUpdate();
+      await checkUpdate({ start: true });
     });
     cx.timer.every(60 * 60 * 1000, (cx) => cx.spawn(async () => checkUpdate()));
     cx.timer.every(15000, cx => this.loadFolders(cx));

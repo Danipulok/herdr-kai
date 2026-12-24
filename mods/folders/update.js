@@ -1,5 +1,6 @@
 // Looks for a newer herdr-kai release than the one installed, as often as the `update_check` setting says, and posts
-//  a toast once a day while there is one; its click opens the update dialog.
+//  a toast once a day while there is one; its click opens the update dialog. With `update_install` at `start`, a release
+//  found when the mod starts installs without a click.
 
 import { checking, exec, notify, setShared, shared } from "herdr";
 import { record, setting } from "./handoff.js";
@@ -33,12 +34,14 @@ const remember = (patch) => setShared(STATE, { ...memo(), ...patch });
 const since = (key) => Date.now() - (memo()[key] ?? 0);
 
 // A check as often as `update_check` says, or with `now`, as `herdr-app do folders.check-updates` asks, one right away
-//  whatever it says, whose release toasts again.
-export async function checkUpdate({ now = false } = {}) {
+//  whatever it says, whose release toasts again. With `start`, the mod has just loaded (Herdr started, or the mods were
+//  deployed): with `update_install` at `start`, that check skips the wait and installs what it finds in the same major.
+export async function checkUpdate({ now = false, start = false } = {}) {
   const every = Number(setting("update_check"));
+  const auto = start && every !== 0 && setting("update_install") === "start";
   if (checking()) return;
   if (now) remember({ notified: 0 });
-  else if (every === 0 || since("checked") < every * HOUR) return;
+  else if (!auto && (every === 0 || since("checked") < every * HOUR)) return;
 
   remember({ checked: Date.now() });
   // Herdr's `fetch` sends no `User-Agent`, which GitHub answers with 403.
@@ -57,6 +60,11 @@ export async function checkUpdate({ now = false } = {}) {
   }
 
   setShared(UPDATE, { latest, url: release.html_url ?? REPO });
+  // A new major release may drop something people rely on, so it waits for a click. So does one still marked
+  //  `installing`: its install runs in another copy of this mod, was cut short, or ended without bringing it, and
+  //  starting it again would race the first or reload forever.
+  const installable = parts(latest)[0] === parts(VERSION)[0] && memo().failed !== latest && memo().installing !== latest;
+  if (auto && installable) return autoInstall(latest);
   if (since("notified") < NOTIFY_MS) return;
 
   remember({ notified: Date.now() });
@@ -86,6 +94,18 @@ export async function install(latest) {
   remember({ installing: null });
   record({ kind: "update-install", latest, code: result.code, stderr: result.stderr });
   return `${result.stdout}${result.stderr}`.trim().split("\n").slice(-6).join("\n") || `the install exited with ${result.code}`;
+}
+
+// A release that fails to install is not tried again at every start: its toast opens the update dialog, which can still
+//  try it or hand it to an agent, and the next release is tried again.
+/** @param {string} latest */
+async function autoInstall(latest) {
+  notify({ title: `Updating herdr-kai to ${latest}`, body: `From ${VERSION}, as Update install says.`, level: "info" });
+  const failure = await install(latest);
+  if (!failure) return;
+
+  remember({ failed: latest, notified: Date.now() });
+  notify({ title: `herdr-kai ${latest} did not install`, body: failure, level: "error", action: { name: "folders.update" } });
 }
 
 export function announceInstalled() {
