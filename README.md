@@ -125,6 +125,8 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 <details>
 <summary><b>Inbox</b>: the agents that need you, with the ones you put away below</summary>
 
+<img src="docs/features/inbox.png" width="260" alt="The inbox: a card for an agent that needs you, with its space, name and branch; below, the folded Working shelf and the open Settled shelf with one settled agent">
+
 - The button at the right of the bar above the sidebar, or `cmd-shift-b`, switches the sidebar between the lists and the inbox.
 - A card per agent that is not working and not settled, newest back on top, then a folded "Working" shelf and a folded "Settled" shelf.
 - Hover a finished card for "Settle" to put it away; new work brings it back by itself. `cmd-shift-s` does the same for the agent in view. Press "Settle" and move over more cards to settle several.

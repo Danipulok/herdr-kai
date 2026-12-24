@@ -91,10 +91,12 @@ jq --argjson of "$spaces" --argjson at "$(date +%s%3N)" '.of = $of | .at = $at' 
 
 # Three agents through OSC 7501, Herdr's status protocol: working in acme-api, waiting for you in acme-web, done in blog.
 #  https://github.com/herdrdev/herdr-core/blob/b63ecbd1e6b6a7d63fb7bcf40f268930417723ba/README.md?plain=1#L101
-for pair in acme-api:working acme-web:blocked blog:done; do
-    terminal=$(sandbox hc ls | jq -r --arg folder "$code/${pair%%:*}" '.terminals[] | select(.cwd == $folder) | .address')
+#  Each also sets a title (OSC 2), so the lists show a chat name rather than `sleep`.
+for agent in "acme-api:working:Redesign the docs" "acme-web:blocked:Rate-limit the login" "blog:done:Dark mode toggle"; do
+    repository=${agent%%:*} rest=${agent#*:}
+    terminal=$(sandbox hc ls | jq -r --arg folder "$code/$repository" '.terminals[] | select(.cwd == $folder) | .address')
     timeout 30 bash -c 'until "$1" hc read "$2" | grep -q "\\$"; do sleep 1; done' sh "$here/env.sh" "$terminal"
-    sandbox hc send "$terminal" "clear; printf '\\033]7501;state=${pair#*:}\\033\\\\'; sleep 1000000" > /dev/null
+    sandbox hc send "$terminal" "clear; printf '\\033]2;${rest#*:}\\007\\033]7501;state=${rest%%:*}\\033\\\\'; sleep 1000000" > /dev/null
 done
 
 echo "sandbox up on display $(cat "$demo/display"); the folders mod rereads its file within 20 s"
