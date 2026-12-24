@@ -25,5 +25,5 @@ Rules for changing the code in this repository. How the mods look and behave is 
 
 ## Checks
 
-- `just lint` before every commit (the `pre-commit` hook runs it): every mod loads in a hidden Herdr window, the `handoff.js` copies match, the type check passes, every provider is valid, `scripts/check-migrations.mjs` carries the stored files of 1.5.0 over and runs every step twice, and `scripts/check-mods.mjs` drives the dialogs, menus, finish alerts and chat lookup through stand-ins of `herdr` and `gpui-kit`. A new migration step adds its case to the first, a fixed behaviour of a dialog or menu to the second.
+- `just lint` before every commit (the `pre-commit` hook runs it): every mod loads in a hidden Herdr window, the `handoff.js` copies match, the type check passes, every provider is valid, `scripts/check-migrations.mjs` carries the stored files of 1.5.0 over and runs every step twice, and `scripts/check-mods.mjs` drives the dialogs, menus, pane headers, finish alerts and chat lookup through stand-ins of `herdr` and `gpui-kit`. A new migration step adds its case to the first, a fixed behaviour of a dialog or menu to the second.
 - `just demo-up` starts a sandboxed Herdr with demo data for click-throughs and screenshots; `just demo-down` stops it. The sandbox runs on Linux only: it drives an Xvfb display through XTEST.

@@ -1,4 +1,4 @@
-// Fails when a dialog, a menu, the finish alerts or the chat lookup stops doing what a review once found broken by
+// Fails when a dialog, a menu, a pane header, the finish alerts or the chat lookup stops doing what a review once found broken by
 //  hand: each case loads the mods in its own Node process, so the module state one case leaves (the settings read, the
 //  folders copy, the finish list) never decides the next. `node scripts/check-mods.mjs <case>` runs one case
 //  against the copies of `providers/` that `just _providers` makes.
@@ -253,6 +253,41 @@ const CASES = {
       name({ address: "t2", program: { key: "opencode", name: "OpenCode" }, title: "OC | fix bug" }),
       name({ address: "t3", program: { key: "claude", name: "Claude Code" }, title: "OC | fix bug" }),
     ], ["named", "fix bug", "fix bug", "Claude Code"]);
+  },
+
+  async "pane-head"() {
+    const { default: PaneHead } = await import("../mods/pane-head/main.js");
+    const pane = { pane: "p2", terminal: "t2", tab: "b", title: "pi", name: null, cwd: `${HOME}/project`, program: { key: "pi", name: "Pi", agent: true }, status: "working", focused: true, zoomed: false };
+    host.panes = [pane];
+    host.terminals = [{ address: "t2", labels: {} }];
+    host.layout = { id: "root", children: [{ id: "sidebar-lists", active: "lists" }] };
+    host.props = { pane: "p2" };
+    const head = new PaneHead();
+    head.init();
+    head.hovered = true;
+    for (const id of ["pane-head-p2", "ph-r-p2", "ph-d-p2", "ph-z-p2", "ph-x-p2"]) click(head.render(), id);
+    expect("Focus, both splits, zoom and close each target their own pane", actions.splice(0), [
+      ["pane.focus", { pane: "p2" }],
+      ["pane.split", { direction: "right", pane: "p2" }],
+      ["pane.split", { direction: "down", pane: "p2" }],
+      ["pane.zoom", { pane: "p2" }],
+      ["pane.close", { pane: "p2" }],
+    ]);
+    expect("The folder reads from home", gpui.text(head.render()).includes("~/project"), true);
+
+    pane.status = "done";
+    head.hovered = false;
+    const dot = () => [...gpui.walk(head.render())].some((el) => el.props?.bg === t.done);
+    host.terminals[0].labels.settled = "1:1";
+    const underLists = dot();
+    host.layout.children[0].active = "inbox";
+    expect("A settled agent's done dot goes only while the inbox shows", [underLists, dot()], [true, false]);
+
+    pane.status = "blocked";
+    expect("An agent that needs you shows its mark", [...gpui.walk(head.render())].some((el) => el.props?.text_color === t.blocked), true);
+
+    host.props = { pane: "missing" };
+    expect("A pane that is gone draws nothing", gpui.byId(head.render(), "pane-head-p2"), null);
   },
 
   async "footer"() {
