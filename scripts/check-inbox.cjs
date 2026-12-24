@@ -44,7 +44,7 @@ function texts(node) {
 }
 
 function fixture() {
-  const f = { now: 1000, rows: [], terms: [], order: [], calls: [], jobs: [], timers: [], data: new Map(), pins: [], mode: "inbox", notifications: [] };
+  const f = { now: 1000, rows: [], terms: [], order: [], calls: [], jobs: [], timers: [], data: new Map(), pins: [], mode: "inbox", notifications: [], commands: [] };
   const cx = {
     notify() { f.notified = true; }, stop_propagation() {},
     focus_handle: () => ({ focus() { f.keys = true; } }),
@@ -74,7 +74,7 @@ function fixture() {
     setShared: (k, v) => { if (k === "agents.pins") f.pins = Array.from(v); },
     setAgentOrder: (xs) => { f.order = Array.from(xs); },
     run: (...args) => f.calls.push(args), notify: (n) => f.notifications.push(n), openOverlay() {}, closeOverlay() {},
-    hc: async () => ({ code: 0 }), nextCommand: () => new Promise(() => {}),
+    hc: async () => ({ code: 0 }), nextCommand: () => f.commands.length ? Promise.resolve(f.commands.shift()) : new Promise(() => {}),
   };
   // The shared files the inbox imports (`tree.js`, the status rule, and `colors.js`) are inlined, as each mod's own copy is.
   const tree = ["tree.js", "colors.js"].map((f) => fs.readFileSync(path.join(root, "shared", f), "utf8")).join("\n")
@@ -326,4 +326,80 @@ test("the Settled shelf remembers whether it is open", () => {
   f.event("settled-header", "on_click");
   f.mod = new f.mod.constructor(); f.mod.init({}, f.cx);
   assert.equal(f.mod.open, true, "open again after a restart");
+});
+
+test("a card dragged onto the Pinned label is pinned", () => {
+  const f = fixture(); f.add("A", "idle", 300); f.add("B", "idle", 200);
+  f.render();
+  f.event("card-A", "on_mouse_down:left");
+  f.event("inbox-root", "on_mouse_move", { position: { x: 20, y: 120 } });
+  f.render();
+  f.event("pinned", "on_mouse_move");
+  f.render();
+  f.event("inbox-root", "on_mouse_up:left");
+  assert.deepEqual(f.pins, ["A"]);
+});
+
+test("a card dragged onto the Settled shelf is settled", () => {
+  const f = fixture(); f.add("A", "idle", 300); f.add("B", "idle", 200);
+  f.render();
+  f.event("card-A", "on_mouse_down:left");
+  f.event("inbox-root", "on_mouse_move", { position: { x: 20, y: 120 } });
+  f.render();
+  f.event("settled-header", "on_mouse_move");
+  f.render();
+  f.event("inbox-root", "on_mouse_up:left");
+  assert.match(f.mod.pending.A ?? "", /^\d+:0$/);
+  assert.equal(f.pins.length, 0);
+});
+
+test("a pinned card dragged onto the Active label is unpinned", () => {
+  const f = fixture(); f.add("A", "idle", 300); f.add("B", "idle", 200); f.pins = ["A"];
+  f.render();
+  f.event("card-A", "on_mouse_down:left");
+  f.event("inbox-root", "on_mouse_move", { position: { x: 20, y: 120 } });
+  f.render();
+  f.event("active", "on_mouse_move");
+  f.render();
+  f.event("inbox-root", "on_mouse_up:left");
+  assert.deepEqual(f.pins, []);
+});
+
+test("a settled row dragged onto the Active label comes back", () => {
+  const f = fixture(); f.add("A"); f.add("B", "idle", 200); f.terms[0].labels.settled = "500:0"; f.mod.open = true;
+  f.render();
+  f.event("slim-A", "on_mouse_down:left");
+  f.event("inbox-root", "on_mouse_move", { position: { x: 20, y: 120 } });
+  f.render();
+  f.event("active", "on_mouse_move");
+  f.render();
+  f.event("inbox-root", "on_mouse_up:left");
+  assert.equal(f.mod.pending.A, "");
+});
+
+test("Settle pressed and moved over more cards settles every card it passed", () => {
+  const f = fixture(); f.add("A", "idle", 300); f.add("B", "idle", 200); f.add("C", "idle", 100);
+  f.render(); f.mod.hovered = "A"; f.render();
+  f.event("settle-A", "on_mouse_down:left");
+  f.event("inbox-root", "on_mouse_move", { position: { x: 20, y: 200 } });
+  f.render();
+  f.event("card-B", "on_mouse_move");
+  f.event("inbox-root", "on_mouse_up:left");
+  assert.deepEqual(["A", "B", "C"].map((x) => f.mod.pending[x] !== undefined), [true, true, false]);
+});
+
+test("the settle key settles the agent in view", async () => {
+  const f = fixture(), a = f.add("A", "idle", 300); f.add("B", "idle", 200); a.focused = true;
+  f.render(); f.commands.push("settle");
+  for (const job of f.jobs) job(f.cx);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(f.mod.pending.A ?? "", /^\d+:0$/);
+});
+
+test("Search opens the picker and New space makes a space", () => {
+  const f = fixture(); f.add("A");
+  f.render();
+  f.event("inbox-search", "on_click");
+  f.event("inbox-new-space", "on_click");
+  assert.equal(JSON.stringify(f.calls.slice(-2)), JSON.stringify([["mod.open", { name: "picker" }], ["space.new"]]));
 });

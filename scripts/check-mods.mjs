@@ -1,7 +1,8 @@
-// Fails when a dialog, a menu, the new tab menu, a pane header, the finish alerts or the chat lookup stops doing what a review once found broken by
-//  hand: each case loads the mods in its own Node process, so the module state one case leaves (the settings read, the
-//  folders copy, the finish list) never decides the next. `node scripts/check-mods.mjs <case>` runs one case
-//  against the copies of `providers/` that `just _providers` makes.
+// Fails when a dialog, a menu, the new tab menu, a pane header, a button of the two bars, the finish alerts or the
+//  chat lookup stops doing what a review once found broken by hand: each case loads the mods in its own Node
+//  process, so the module state one case leaves (the settings read, the folders copy, the finish list) never
+//  decides the next. `node scripts/check-mods.mjs <case>` runs one case against the copies of `providers/` that
+//  `just _providers` makes.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -302,6 +303,87 @@ const CASES = {
     /** @param {string} id */
     const dot = (id) => [...gpui.walk(gpui.byId(bar.render(), id))].some((el) => el.props?.bg === t.done);
     expect("With the inbox showing, a settled agent's tab drops its done dot and the others keep theirs", [dot("tab-a"), dot("tab-b")], [false, true]);
+  },
+
+  async "sidebar-head-buttons"() {
+    const { default: SidebarHead } = await import("../mods/sidebar-head/main.js");
+    host.layout = { id: "root", children: [{ id: "sidebar-lists", active: "lists" }] };
+    const head = new SidebarHead();
+    head.init({}, gpui.context());
+    click(head.render(), "sidebar-mode");
+    host.layout.children[0].active = "inbox";
+    click(head.render(), "sidebar-mode");
+    click(head.render(), "sidebar-toggle");
+    host.commands.push("sidebar");
+    await tick();
+    expect("The mode button shows the inbox, then the lists again, the toggle hides the sidebar, and the sidebar key switches", actions.splice(0), [
+      ["layout.select", { stack: "sidebar-lists", child: "inbox" }],
+      ["layout.select", { stack: "sidebar-lists", child: "lists" }],
+      ["layout.toggle", { id: "sidebar" }],
+      ["layout.select", { stack: "sidebar-lists", child: "lists" }],
+    ]);
+  },
+
+  async "tab-bar-buttons"() {
+    const { default: TabBar } = await import("../mods/tab-bar/main.js");
+    host.spaces = [{ id: "s1", name: "web", active: true, tabs: [{ id: "a", active: true }, { id: "b" }, { id: "c" }] }];
+    host.panes = [];
+    host.agents = [];
+    host.terminals = [];
+    host.window = { buttons: true };
+    host.layout = { id: "root", children: [{ id: "sidebar", hidden: true }, { id: "view", active: "main" }] };
+    const bar = new TabBar();
+    bar.init({}, gpui.context());
+    const cx = gpui.context();
+    /**
+     * @param {string} id
+     * @param {string} name
+     * @param {Record<string, unknown>} [event]
+     */
+    const fire = (id, name, event = {}) => gpui.byId(bar.render(), id).handlers[name]({ click_count: 1, modifiers: {}, ...event }, cx);
+    fire("tab-b", "on_mouse_down:left");
+    fire("tab-b", "on_mouse_up:left");
+    fire("tab-a", "on_mouse_down:left");
+    fire("tab-c", "on_mouse_up:left");
+    fire("tab-b", "on_mouse_down:left", { click_count: 2 });
+    fire("tab-b", "on_mouse_up:left");
+    for (const id of ["close-a", "view-toggle", "tab-new", "sidebar-toggle", "minimize", "maximize", "close-window"]) click(bar.render(), id, cx);
+    const strip = bar.render();
+    strip.handlers.on_scroll_wheel({ delta: { y: 3 } }, cx);
+    strip.handlers.on_scroll_wheel({ delta: { y: -3 } }, cx);
+    expect("A tab is selected, dragged to a new place and renamed, and every button runs its own command", actions.splice(0), [
+      ["tab.select", { id: "b" }],
+      ["tab.move", { id: "a", index: 3 }],
+      ["tab.rename", { id: "b" }],
+      ["tab.select", { id: "b" }],
+      ["tab.close", { id: "a" }],
+      ["layout.select", { stack: "view", child: "agent" }],
+      ["tab.new", undefined],
+      ["layout.toggle", { id: "sidebar" }],
+      ["window.minimize", undefined],
+      ["window.maximize", undefined],
+      ["window.close", undefined],
+      ["tab.prev", undefined],
+      ["tab.next", undefined],
+    ]);
+    fire("tab-c", "on_mouse_down:right");
+    expect("A right click on a tab opens its menu", opened.splice(0), [{ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: "c", space: "s1" } } }]);
+
+    fire("tab-a", "on_mouse_down:left");
+    bar.render().handlers["on_mouse_up:left"]({}, cx);
+    fire("tab-c", "on_mouse_up:left");
+    bar.render().handlers.on_scroll_wheel({ delta: { y: 0.5 } }, cx);
+    host.layout.children[1].active = "agent";
+    bar.render().handlers.on_scroll_wheel({ delta: { y: 3 } }, cx);
+    bar.render().handlers.on_scroll_wheel({ delta: { y: -3 } }, cx);
+    host.commands.push("view");
+    await tick();
+    expect("A press let go off the tabs moves nothing, a nudge of the wheel does nothing, the wheel steps agents in the agent view, and the view key switches", actions.splice(0), [
+      ["tab.select", { id: "c" }],
+      ["agent.prev", undefined],
+      ["agent.next", undefined],
+      ["layout.select", { stack: "view", child: "main" }],
+    ]);
   },
 
   async "new-tab"() {

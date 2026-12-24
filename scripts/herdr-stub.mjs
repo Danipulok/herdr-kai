@@ -112,18 +112,18 @@ export async function exec(command, args, options = {}) {
 // What the dialogs, menus and finish alerts read of Herdr and the window, set by a case.
 /**
  * @type {{
- *   platform: string, active: boolean, props: Record<string, any>, agents: Record<string, any>[], terminals: Record<string, any>[],
+ *   platform: string, active: boolean, window: Record<string, any>, commands: string[], props: Record<string, any>, agents: Record<string, any>[], terminals: Record<string, any>[],
  *   known: { key: string, name: string, installed: boolean }[], updates: { app: { ready: boolean } }, spaces: Record<string, any>[],
  *   order: string[], panes: Record<string, any>[], layout: Record<string, any>,
  * }}
  */
-export const host = { platform: "linux", active: true, props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, spaces: [], order: [], panes: [], layout: {} };
+export const host = { platform: "linux", active: true, window: {}, commands: [], props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, spaces: [], order: [], panes: [], layout: {} };
 /** @type {unknown[]} */
 export const opened = [];
 /** @type {string[]} */
 export const closed = [];
 
-export const window = () => ({ platform: host.platform, active: host.active, visible: true });
+export const window = () => ({ platform: host.platform, active: host.active, visible: true, ...host.window });
 export const props = () => host.props;
 export const agents = () => host.agents;
 /** @param {unknown} spec */
@@ -146,7 +146,8 @@ export const playSound = () => null;
 export const setAgentOrder = (order) => { host.order = order; return null; };
 // Herdr's watchers never fire in a case.
 export const watchFolder = () => new Promise(() => {});
-export const nextCommand = () => new Promise(() => {});
+// A command a case queued in `host.commands`, as a key bound to the mod sends it; none waits forever.
+export const nextCommand = () => host.commands.length ? Promise.resolve(host.commands.shift()) : new Promise(() => {});
 // Each colour is its own name, so a case reads `theme.ansi1` where the view used `t.ansi1`.
 export const theme = () => new Proxy({}, { get: (_target, name) => `theme.${String(name)}` });
 
