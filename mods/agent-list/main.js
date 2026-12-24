@@ -1,4 +1,5 @@
 // Agents in grouped or priority views; a parent reads with its sub-agents (tree.js).
+// An agent marked as waiting on a reply from someone else sits in a Waiting group at the bottom until it works again.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -24,6 +25,12 @@ const SORTS = [
   { id: "grouped", label: "Grouped by space", icon: "layers" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
+// Agents marked from their right-click menu as waiting on someone else (a client's answer):
+// { address: when it was marked (ms) }. Kept in shared state, so it lasts across restarts.
+const WAITING = "agents.waiting";
+// Groups that start folded: Idle, and Waiting, which is there to be out of the way.
+/** @param {string} id */
+const foldedAtFirst = (id) => id === "sec-1" || id === "waiting";
 // Off the whole numbers, so each stored `sec-<rank>` fold stays on its section.
 const BACKGROUND = 1.5;
 /** @type {Record<number, string>} */
@@ -80,7 +87,7 @@ export default class Agents extends View {
     this.hot = null;
     /** @type {string | null} */
     this.hovered = null;
-    if (props()?.sortMenu) return;
+    if (props()?.sortMenu || props()?.agentMenu) return;
     /** @type {Record<string, string>} */
     this.background = {};
     /** @type {Record<string, string[][]>} */
@@ -90,10 +97,12 @@ export default class Agents extends View {
     cx.timer.every(30000, (cx) => cx.notify());
     const finishes = new FinishAlerts();
     cx.timer.every(1000, (cx) => finishes.watch(cx));
+    // Off screen too: the list is not drawn while the inbox shows, and an answered agent there must still lose its Waiting mark.
+    cx.timer.every(1000, () => this.track(agents(), Date.now()));
     /** @type {Record<string, boolean>} */
     this.folded = readLocal("folded", {});
-    // Each agent's last state and when it changed (ms), kept across restarts.
-    /** @type {Record<string, { s: string | null, at: number }>} */
+    // Each agent's last state, its `since` and when it changed (ms), kept across restarts.
+    /** @type {Record<string, { s: string | null, since?: number | null, at: number }>} */
     this.changed = readLocal("changed", {});
   }
 
@@ -149,6 +158,8 @@ export default class Agents extends View {
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
   // finished agent turns done into idle, and looking isn't the agent doing anything.
+  // A marked agent that worked since it was last seen was answered: it turned working, or, missed by the 1s check
+  //  or while the app was closed, its `since` moved on and it now asks or has finished. A dismissed question (idle) keeps the mark.
   /**
    * @param {Agent[]} list
    * @param {number} now
@@ -157,12 +168,18 @@ export default class Agents extends View {
     let dirty = false;
     // As the tab has it: a list that is not drawn (its sidebar hidden) would take the time it came back.
     const changedAt = new Map(spaces().flatMap((s) => s.tabs ?? []).map((c) => [c.id, c.changed_at]));
+    /** @type {string[]} */
+    const answered = [];
     for (const a of list) {
       const s = a.status === "done" ? "idle" : a.status;
-      if (this.changed[a.address]?.s === s) continue;
-      this.changed[a.address] = { s, at: changedAt.get(a.tab) ?? now };
+      const last = this.changed[a.address];
+      if (last?.s === s && last.since === a.since) continue;
+      const moved = !!last?.since && !!a.since && a.since > last.since && a.status !== "idle";
+      if (last && last.s !== "working" && (s === "working" || moved) && a.address in this.waiting) answered.push(a.address);
+      this.changed[a.address] = { s, since: a.since, at: last?.s === s ? last.at : changedAt.get(a.tab) ?? now };
       dirty = true;
     }
+    if (answered.length) this.setWaiting(answered, false);
     if (!dirty) return;
     // Gone and old: the list alone is empty right after a start.
     const listed = new Set(list.map((a) => a.address));
@@ -175,6 +192,24 @@ export default class Agents extends View {
     setShared("agents.pins", pins);
   }
 
+  get waiting() {
+    return /** @type {Record<string, number>} */ (shared(WAITING) ?? {});
+  }
+
+  // Marks agents as waiting on a reply (`on`), or clears the mark.
+  /**
+   * @param {string[]} addresses
+   * @param {boolean} on
+   */
+  setWaiting(addresses, on) {
+    const next = { ...this.waiting };
+    for (const a of addresses) {
+      if (on) next[a] = Date.now();
+      else delete next[a];
+    }
+    setShared(WAITING, next);
+  }
+
   // Drops pins and fold choices of agents that ended. Only for machines the list has heard from:
   // right after a start, or while a machine connects, its agents aren't listed yet.
   /** @param {Terminal[]} all */
@@ -185,8 +220,10 @@ export default class Agents extends View {
     const live = new Set(all.filter((k) => k.state === "live").map((k) => k.address));
     const kept = this.pins.filter((p) => !heard.has(machine(p)) || live.has(p));
     if (kept.length !== this.pins.length) this.setPins(kept);
-    // Group headers (sp-…, sec-…, pinned) fold under the same store; only agents' entries end.
-    const ended = Object.keys(this.folded).filter((k) => !/^(sp-|sec-|pinned$)/.test(k) && heard.has(machine(k)) && !live.has(k));
+    const over = Object.keys(this.waiting).filter((p) => heard.has(machine(p)) && !live.has(p));
+    if (over.length) this.setWaiting(over, false);
+    // Group headers (sp-…, sec-…, pinned, waiting) fold under the same store; only agents' entries end.
+    const ended = Object.keys(this.folded).filter((k) => !/^(sp-|sec-|pinned$|waiting$)/.test(k) && heard.has(machine(k)) && !live.has(k));
     for (const k of ended) delete this.folded[k];
     if (ended.length) localStorage.setItem("folded", JSON.stringify(this.folded));
   }
@@ -221,6 +258,44 @@ export default class Agents extends View {
         .child(svg(`mods/workspace-chrome/${s.icon}.svg`).size(14).flex_none().text_color(t.muted))
         .child(div().flex_1().child(s.label))
         .when(s.id === on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)))));
+  }
+
+  // An agent's right-click menu: mark it as waiting on a reply, or pin it.
+  /** @param {Theme} t */
+  agentMenu(t) {
+    const { agentMenu: address, overlay } = props();
+    const pinned = this.pins.includes(address), waiting = address in this.waiting;
+    /**
+     * @param {string} key
+     * @param {string} label
+     * @param {string} icon
+     * @param {boolean} checked
+     * @param {() => void} action
+     */
+    const item = (key, label, icon, checked, action) => h_flex()
+      .id(key)
+      .h(30)
+      .px(8)
+      .gap(8)
+      .rounded(8)
+      .items_center()
+      .text_color(t.foreground)
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => {
+        action();
+        closeOverlay(overlay);
+      })
+      .child(svg(icon).size(14).flex_none().text_color(t.muted))
+      .child(div().flex_1().child(label))
+      .when(checked, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)));
+    return v_flex()
+      .w_full()
+      .p(4)
+      .bg(t.popover)
+      .text_size(13)
+      .child(item("agent-waiting", "Waiting for a reply", "mods/agent-list/hourglass.svg", waiting, () => this.setWaiting([address], !waiting)))
+      .child(item("agent-pin", pinned ? "Unpin" : "Pin", `mods/workspace-chrome/${pinned ? "pin-off" : "pin"}.svg`, false,
+        () => this.setPins(pinned ? this.pins.filter((p) => p !== address) : [...this.pins, address])));
   }
 
   /** @param {string} addr */
@@ -299,6 +374,7 @@ export default class Agents extends View {
   draw(cx) {
     const t = /** @type {Theme} */ (theme());
     if (props()?.sortMenu) return this.sortMenu(t);
+    if (props()?.agentMenu) return this.agentMenu(t);
     const sort = sortOf();
     let list = agents();
     this.listed = new Map(list.map((a) => [a.address, a.status]));
@@ -306,10 +382,10 @@ export default class Agents extends View {
     const shown = focused()?.agent;
     const now = Date.now();
     this.track(list, now);
-    // A kept sub-agent (one with a pane) is in agents() too: under its parent it gets no row of its own, unless pinned.
+    // A kept sub-agent (one with a pane) is in agents() too: under its parent it gets no row of its own, unless pinned or marked waiting.
     const nested = new Set(list.flatMap((a) => descendants(all, a.address).map((k) => k.address)));
     const every = list;
-    list = list.filter((a) => this.pins.includes(a.address) || !nested.has(a.address));
+    list = list.filter((a) => this.pins.includes(a.address) || a.address in this.waiting || !nested.has(a.address));
     const byPriority = sort.id === "priority";
     const under = subAgents(every, all);
     const kidsOf = new Map(list.map((a) => [a.address, under(a.address)]));
@@ -330,9 +406,14 @@ export default class Agents extends View {
     const rankOf = (a) => urgency.get(a.address) ?? 0;
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     this.prune(all);
-    const pinned = this.pins.map((p) => list.find((a) => a.address === p)).filter((a) => a !== undefined);
-    const rest = list.filter((a) => !this.pins.includes(a.address));
-    list = [...pinned, ...rest];
+    // Waiting wins over a pin: a mark set to put the agent out of the way.
+    const waits = this.waiting;
+    /** @param {Agent} a */
+    const parked = (a) => a.address in waits;
+    const pinned = this.pins.map((p) => list.find((a) => a.address === p)).filter((a) => a !== undefined).filter((a) => !parked(a));
+    const rest = list.filter((a) => !this.pins.includes(a.address) && !parked(a));
+    const waiting = list.filter(parked);
+    list = [...pinned, ...rest, ...waiting];
     // Only while this list shows: the inbox (t3-inbox) sets its own.
     /** @type {(n: LayoutNode | undefined) => LayoutNode | undefined} */
     const find = (n) => n?.id === "sidebar-lists" ? n : (n?.children ?? []).map(find).find(Boolean);
@@ -429,12 +510,13 @@ export default class Agents extends View {
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(14).flex_none().text_color(lit(`pin-${a.address}`)));
       // A row leads with what the agent is on; an automatic tab number says nothing.
       // Without a space header above (priority, pinned) the space follows, dim, and gives way first.
-      const full = byPriority || isPinned;
+      const full = byPriority || isPinned || parked(a);
       const name = full ? more ?? (a.space_name || label(a)) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       const where = full && more && a.space_name && a.space_name !== more ? a.space_name : "";
       // Its sub-agents' word, when it isn't its own, is marked as theirs.
       const fromKid = st !== own(a);
-      const when = this.since(a);
+      // Waiting, the time says how long since it was marked.
+      const when = parked(a) ? waits[a.address] : this.since(a);
       return h_flex()
         .id(`ag-${a.address}`)
         .relative()
@@ -455,6 +537,12 @@ export default class Agents extends View {
         })
         // agent.focus, not pane.focus: in tabs it focuses the pane, and it picks what the agent view shows.
         .on_click(() => run("agent.focus", { terminal: a.address }))
+        .on_mouse_down("right", (_e, cx) => {
+          // Its pick can move the row without a pointer-leave event, as the pin button's click does.
+          this.hovered = this.hot = null;
+          cx.notify();
+          openOverlay({ mod: "agent-list", kind: "popup", width: 220, height: 76, props: { agentMenu: a.address } });
+        })
         .child(h_flex().id(`agent-fold-${a.address}`).size(18).flex_none().items_center().justify_center()
           .when(subs.length > 0, el => el.accessibility_label(this.isFolded(a.address) ? "Expand sub-agents" : "Collapse sub-agents").on_click((_e, cx) => {
             cx.stop_propagation();
@@ -488,6 +576,7 @@ export default class Agents extends View {
       if (last?.id === id) last.members.push(a);
       else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a] });
     }
+    if (waiting.length) groups.push({ id: "waiting", label: "Waiting", status: null, members: waiting });
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
     // The first group sits right under the heading, as Spaces' first row does; later ones keep 8px above.
@@ -496,9 +585,11 @@ export default class Agents extends View {
      * @param {number} i
      */
     const header = (g, i) => {
-      const initial = g.id === "sec-1";
+      const initial = foldedAtFirst(g.id);
       const open = !this.isFolded(g.id, initial);
-      const top = g.members.map(shownStatus).reduce((m, s) => ((RANK[s ?? ""] ?? 0) > (RANK[m ?? ""] ?? 0) ? s : m), /** @type {string | null | undefined} */ (null));
+      // Waiting sets an agent's own state aside, never a sub-agent's question, which still marks the folded header.
+      const top = g.id === "waiting" ? (g.members.some((a) => (kidsOf.get(a.address) ?? []).includes("blocked")) ? "blocked" : null)
+        : g.members.map(shownStatus).reduce((m, s) => ((RANK[s ?? ""] ?? 0) > (RANK[m ?? ""] ?? 0) ? s : m), /** @type {string | null | undefined} */ (null));
       return h_flex()
         .id(g.id)
         .px(8)
@@ -511,13 +602,13 @@ export default class Agents extends View {
         .font_medium()
         .on_click((_e, cx) => this.toggleFold(g.id, cx, initial))
         .child(div().min_w(0).truncate().text_color(g.status ? t[g.status] : t.dim).child(g.label))
-        .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
+        .when(byPriority || !open || g.id === "waiting", (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el
-          .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top })))
+          .when((!byPriority || g.id === "waiting") && top && top !== "idle", (el) => el.child(this.status(t, { status: top })))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(12).flex_none().text_color(t.dim)));
     };
-    const rows = groups.flatMap((g, i) => [header(g, i), ...(this.isFolded(g.id, g.id === "sec-1") ? [] : g.members.flatMap(withKids))]);
+    const rows = groups.flatMap((g, i) => [header(g, i), ...(this.isFolded(g.id, foldedAtFirst(g.id)) ? [] : g.members.flatMap(withKids))]);
 
     return v_flex()
       .id("agent-list-root")
