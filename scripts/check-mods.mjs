@@ -1454,6 +1454,54 @@ const CASES = {
     const { found, home } = await agentUnder((home) => `bash -c 'f() ( exec env -i PATH="$PATH" NOTE="$(printf "x\\nCLAUDE_CONFIG_DIR=/spoof")" CLAUDE_CONFIG_DIR="$0/acct" sleep 30 ); f' '${home}'`, "acct");
     expect("The agent's own CLAUDE_CONFIG_DIR is read, not a line inside another value", [found?.session, found?.env], ["chat-1", { CLAUDE_CONFIG_DIR: `${home}/acct` }]);
   },
+
+  async "sort-inner"() {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    /**
+     * @param {string} address
+     * @param {string} space
+     * @param {string} status
+     * @param {number} seq
+     */
+    const agent = (address, space, status, seq) => ({ address, space, space_name: space, tab: address, status, seq, app: "x", program: { key: "x", name: "X" }, title: "", focused: false });
+    host.agents = [agent("a1", "s1", "idle", 1), agent("a2", "s1", "working", 2), agent("a3", "s1", "blocked", 3), agent("a4", "s1", "idle", 4), agent("b1", "s2", "idle", 5), agent("b2", "s2", "done", 6)];
+    host.terminals = host.agents.map((a) => ({ address: a.address, state: "live", labels: {} }));
+    const list = Object.create(Agents.prototype);
+    // a4 changed state after a1, so it comes first among the idle ones.
+    const changed = Object.fromEntries(host.agents.map((a) => [a.address, { s: a.status, at: a.address === "a4" ? 2000 : 1000 }]));
+    Object.assign(list, { listed: new Map(), hot: null, hovered: null, background: {}, workflows: {}, folded: {}, changed });
+    const order = () => [...gpui.walk(list.draw(gpui.context()))].map((el) => el.props?.id ?? "").filter((id) => /^(ag-[ab][0-9]$|sp-|fo-)/.test(id)).map((id) => id.replace(/^ag-/, "")).join(" ");
+    sharedState.set("agents.sort", "grouped");
+    const off = order();
+    sharedState.set("agents.sort.inner", "priority");
+    expect("Grouped by space keeps each space's section and orders its agents by priority only with the switch on", [off, order()], ["sp-s1 a1 a2 a3 a4 sp-s2 b1 b2", "sp-s1 a3 a2 a4 a1 sp-s2 b2 b1"]);
+    sharedState.set("agents.sort", "folder");
+    sharedState.set("space.folders", { order: ["work"], of: { s1: "work", s2: "work" } });
+    const folderOn = order();
+    const walked = host.order.join(" ");
+    sharedState.set("agents.sort.inner", null);
+    expect("Grouped by folder orders a folder's agents across its spaces by priority only with the switch on", [order(), folderOn], ["fo-work a1 a2 a3 a4 b1 b2", "fo-work a3 b2 a2 a4 b1 a1"]);
+    expect("The next and previous agent keys walk the folder view in the order it draws", walked, "a3 b2 a2 a4 b1 a1");
+
+    host.props = { sortMenu: true, overlay: "o" };
+    const row = () => gpui.byId(list.draw(gpui.context()), "sort-inner");
+    const marked = () => [...gpui.walk(row())].some((el) => el.props?.icon === "mods/workspace-chrome/check.svg");
+    sharedState.set("agents.sort.inner", null);
+    click(list.draw(gpui.context()), "sort-inner");
+    const on = sharedState.get("agents.sort.inner");
+    const said = row().props.accessibility_label;
+    const markedOn = marked();
+    click(list.draw(gpui.context()), "sort-inner");
+    const markedOff = marked();
+    sharedState.set("agents.sort", "priority");
+    expect("The switch shows its check mark only while it is on", [markedOn, markedOff], [true, false]);
+    expect("The switch turns on and off and keeps the popup open; under Priority it is dim and does nothing", [on, sharedState.get("agents.sort.inner"), closed, row().props.text_color, Boolean(row().handlers.on_click)], ["priority", null, [], "theme.dim", false]);
+    expect("A screen reader hears whether the switch is on", [said, row().props.accessibility_label], ["Priority inside groups: on", "Priority inside groups: off"]);
+    sharedState.set("agents.sort.inner", "priority");
+    const mark = [...gpui.walk(row())].find((el) => el.props?.icon === "mods/workspace-chrome/check.svg");
+    expect("Under Priority the check mark is dim too", mark?.props.text_color, "theme.dim");
+  },
 };
 
 const only = process.argv[2];
