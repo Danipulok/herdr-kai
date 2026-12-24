@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { run, closeOverlay, exec, theme, pickFolder, home } from "herdr";
-import { agents, expand, fillVars, folders, homes, isFolder, key, localId, paintSpace, panes, pathVars, pin, saveFolders, shared, sidebarJob, spaces, unknownVar } from "./store.js";
+import { agents, expand, fillVars, folders, homes, isFile, isFolder, key, localId, paintSpace, panes, pathVars, pin, saveFolders, shared, sidebarJob, spaces, unknownVar } from "./store.js";
 import { MODE_NAME } from "./restore.js";
 import { HEX, MARK, fillOf, hexHsl, hslHex } from "./colors.js";
 import { agentStartFolder, place } from "./rules.js";
@@ -15,7 +15,7 @@ import { forget } from "./archive.js";
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("gpui-kit").NativeElement} NativeElement */
 /** @typedef {import("gpui-base").InputState} TextState */
-/** @typedef {"name" | "path" | "match" | "hex"} Field */
+/** @typedef {"name" | "path" | "match" | "env" | "hex"} Field */
 /**
  * @typedef {{ id?: string, space?: string, archived?: string, machine: string | null, fresh?: boolean,
  *   overlay: string }} Editing
@@ -28,7 +28,7 @@ import { forget } from "./archive.js";
 const NEW_FOLDER = "New folder";
 // The edit dialog's fields, in the order Tab walks them.
 /** @type {Field[]} */
-const FIELDS = ["name", "path", "match"];
+const FIELDS = ["name", "path", "match", "env"];
 
 // A path under the home of `machine` written from "~", as the folder picker writes it; `expand` reads it back.
 /**
@@ -55,7 +55,7 @@ const shortPath = (path) => {
   return best ? `{${best.name}}${path.slice(best.dir.length)}` : homeAsTilde(null, path);
 };
 
-// The help under a folder field names the path variables only on a machine whose folders file names one.
+// The help under a path field names the path variables only on a machine whose folders file names one.
 /** @param {string | null} machine */
 const typeVarHint = (machine) => (Object.keys(pathVars(folders(machine))).length > 1 ? " Type { for a path variable." : "");
 
@@ -147,6 +147,8 @@ export class EditDialog {
     this.path = InputState.new({ value: f.path ?? "", placeholder: "e.g. ~/Documents/github.com/owner/repo" });
     /** @type {TextState} */
     this.match = InputState.new({ value: f.match ?? "", placeholder: "e.g. web, ~/code/client-*" });
+    /** @type {TextState} */
+    this.env = InputState.new({ value: f.env ?? "", placeholder: "e.g. ~/.config/herdr-kai/acme.env" });
     /** @type {string | null} */
     this.chosenMode = f.restore ?? null;
     this.colorState(f.color ?? null, /** @type {Theme} */ (theme()).dim);
@@ -490,40 +492,44 @@ export class EditDialog {
         .child(button("archived-save", "Save", true, () => this.saveArchived())));
   }
 
-  // A start folder is one folder that is there: `space.new` starts no terminal anywhere else.
+  // A start folder is one folder that is there: `space.new` starts no terminal anywhere else. An environment file is a
+  //  readable file named by its full path, its variables filled in, since `.` looks a bare name up on the `PATH`.
   /** @param {Context} cx */
   saveFolder(cx) {
     const { id, machine, fresh, overlay } = this.editing;
     if (!id) return closeOverlay(overlay);
 
     const name = this.name.value().trim(), path = this.path.value().trim() || null, match = this.match.value().trim() || null;
+    const env = this.env.value().trim() || null;
     const save = () => {
       // A folder deleted while its dialog was open isn't made again; a new one is made now.
       saveFolders(machine, (f) => {
         const list = fresh && !f.list.some((x) => x.id === id) ? [...f.list, { id, name: NEW_FOLDER, folded: false }] : f.list;
-        return { ...f, list: list.map((x) => x.id === id ? { ...x, name: name || x.name, path, match, color: this.color, restore: this.chosenMode } : x) };
+        return { ...f, list: list.map((x) => x.id === id ? { ...x, name: name || x.name, path, match, env, color: this.color, restore: this.chosenMode } : x) };
       });
       closeOverlay(overlay);
     };
+    /**
+     * @param {string} problem
+     * @param {Context} cx
+     */
+    const refuse = (problem, cx) => { this.problem = problem; cx.notify(); };
     // Only rules typed now are checked, and not those following the start folder, which is checked with it, so rules
     //  naming a folder whose own name holds "{name}" still save.
     const stored = folders(machine).list.find((x) => x.id === id)?.match ?? null;
     const unknown = match && match !== path && match !== stored && unknownVar(match, machine);
-    if (unknown) {
-      this.problem = unknown;
-      cx.notify();
-      return;
+    if (unknown) return refuse(unknown, cx);
+    if (path && /[*?[]/.test(path)) return refuse("Start new spaces in takes one folder, not a pattern: patterns go in Collect spaces from.", cx);
+    if (env && !/^[~/]/.test(fillVars(env, pathVars(folders(machine))))) {
+      return refuse(unknownVar(env, machine) ?? "Environment file takes a full path, starting with /, ~ or a path variable.", cx);
     }
-    if (!path) return save();
-    if (/[*?[]/.test(path)) {
-      this.problem = "Start new spaces in takes one folder, not a pattern: patterns go in Collect spaces from.";
-      cx.notify();
-      return;
-    }
+    if (!path && !env) return save();
+
     cx.spawn(async (cx) => {
-      if (await isFolder(machine, await expand(machine, path).catch(() => null))) return save();
-      this.problem = unknownVar(path, machine) ?? `${path} is not a folder${machine ? ` on ${machine}` : ""}.`;
-      cx.notify();
+      const on = machine ? ` on ${machine}` : "";
+      if (path && !(await isFolder(machine, await expand(machine, path).catch(() => null)))) return refuse(unknownVar(path, machine) ?? `${path} is not a folder${on}.`, cx);
+      if (env && !(await isFile(machine, await expand(machine, env).catch(() => null)))) return refuse(unknownVar(env, machine) ?? `${env} is not a readable file${on}.`, cx);
+      save();
     });
   }
 
@@ -538,8 +544,8 @@ export class EditDialog {
     if (this.nameMirror && part && part !== this.name.value()) this.name.set_value(part);
   }
 
-  // A field's text completed: the start folder from the folder's machine; the
-  // rules' last part the same, or as a bare name from the folders the open
+  // A field's text completed: the start folder from the folder's machine, the
+  // environment file the same with files too; the rules' last part the same, or as a bare name from the folders the open
   // spaces there work in. A part opening a "{" lists the path variables; a
   // path after one completes as written, variable kept.
   // A slower answer to an older value is dropped.
@@ -568,7 +574,8 @@ export class EditDialog {
     cx.spawn(async (cx) => {
       // A string in, a string out: `expand` passes a path with no variable and no leading "~" through.
       const full = /** @type {string} */ (await expand(machine, part));
-      const r = await exec("sh", ["-c", 'ls -d -- "$1"*/ 2>/dev/null | head -8', "sh", full], { on: machine }).catch(() => null);
+      const list = field === "env" ? 'ls -d -- "$1"*' : 'ls -d -- "$1"*/';
+      const r = await exec("sh", ["-c", `${list} 2>/dev/null | head -8`, "sh", full], { on: machine }).catch(() => null);
       if (seq !== this.hintSeq) return;
       // Each hint keeps what was typed in front ("~", "{PROJECTS_DIR}") and adds the rest of the folder found.
       /** @param {string} d */
@@ -658,6 +665,9 @@ export class EditDialog {
       .child(field("Collect spaces from", this.match,
         "Spaces working in these folders join this one. Comma-separated: a folder name like web, or a path like ~/code/client-*."))
       .when(this.hintFor === "match" && this.hints.length > 0, (el) => el.child(this.hintList("match", t)))
+      .child(field("Environment file", this.env,
+        `Agents restored here, and the first shell of a space the folder's + or New space here opens, read its KEY=value lines first, such as ANTHROPIC_API_KEY. Only the path is saved.${typeVar}`))
+      .when(this.hintFor === "env" && this.hints.length > 0, (el) => el.child(this.hintList("env", t)))
       .child(this.colorPart(t, { fill: t.dim, label: "Grey", mark: null }, true))
       .children(this.restoreChoices(choice, "As in Mod settings"))
       .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])

@@ -4,7 +4,7 @@
 //  against the copies of `providers/` that `just _providers` makes.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, failures } from "./gate.mjs";
 
@@ -199,6 +199,47 @@ async function sidebar(settings) {
   const bar = Object.create(Sidebar.prototype);
   Object.assign(bar, { pressed: null, moving: null, overMove: null, overFolder: null, hovered: null, foldedRepos: new Set() });
   return bar;
+}
+
+// The shell Herdr starts argvs through in the `env-file-` cases, and whether a new space was already marked for its
+//  folder when the machine was asked for it.
+let envShell = "bash";
+let markedBeforeShell = false;
+
+// A folder `f1` whose environment file holds `text` at `~/<dir>/acme.env` (no file for null), in a home of its own
+//  holding a `claude` and a stand-in login shell that print what they were given; `test` runs for real.
+/**
+ * @param {string | null} text
+ * @param {string} dir
+ */
+async function envFolder(text, dir) {
+  const scratch = fileURLToPath(new URL("../node_modules/.cache/check-mods/", import.meta.url));
+  mkdirSync(scratch, { recursive: true });
+  const home = mkdtempSync(scratch);
+  mkdirSync(`${home}/${dir}`, { recursive: true });
+  mkdirSync(`${home}/bin`);
+  const file = `${home}/${dir}/acme.env`;
+  if (text !== null) writeFileSync(file, text);
+  writeFileSync(`${home}/bin/claude`, '#!/bin/sh\necho "binary ${CLAUDE_CONFIG_DIR-unset} ${KEY_A-unset} $*"\n', { mode: 0o755 });
+  writeFileSync(`${home}/bin/fake-shell`, '#!/bin/sh\necho "fake shell ${KEY_A-unset} $*"\n', { mode: 0o755 });
+  hooks.exec = (command, args) => {
+    if (command === "test") return { code: spawnSync(command, args).status ?? 1, stdout: "", stderr: "" };
+    if (command === "sh" && args[1].includes("SHELL##")) {
+      markedBeforeShell = sharedState.has("space-folders.new");
+      return { code: 0, stdout: envShell, stderr: "" };
+    }
+    if (command === "sh" && args[1].includes('"$HOME"')) return { code: 0, stdout: home, stderr: "" };
+    if (command === "sh" && args[1].startsWith("ls ")) return { code: 0, stdout: spawnSync(command, args, { encoding: "utf8" }).stdout, stderr: "" };
+    return null;
+  };
+
+  const data = { list: [{ id: "f1", name: "acme", folded: false, path: home, env: `~/${dir}/acme.env` }], of: {}, archive: [], colors: {}, at: 1, version: 3 };
+  const store = await import(FOLDERS + "store.js");
+  // `expand` keeps the home it asked for first, so a second folder in one case would point into the first home.
+  store.homes[store.key(null)] = home;
+  sharedState.set("space-folders", { [store.key(null)]: data });
+  files.set(herdr.FOLDERS_FILE, JSON.stringify(data));
+  return { home, file, folder: "f1" };
 }
 
 /** @type {Record<string, () => Promise<void>>} */
@@ -1374,6 +1415,181 @@ const CASES = {
     // Another variable whose value holds a line starting with `CLAUDE_CONFIG_DIR=`, placed before the real one.
     const { found, home } = await agentUnder((home) => `bash -c 'f() ( exec env -i PATH="$PATH" NOTE="$(printf "x\\nCLAUDE_CONFIG_DIR=/spoof")" CLAUDE_CONFIG_DIR="$0/acct" sleep 30 ); f' '${home}'`, "acct");
     expect("The agent's own CLAUDE_CONFIG_DIR is read, not a line inside another value", [found?.session, found?.env], ["chat-1", { CLAUDE_CONFIG_DIR: `${home}/acct` }]);
+  },
+  async "env-file-restore"() {
+    const { home, file, folder } = await envFolder('KEY_A="from file"\nCLAUDE_CONFIG_DIR=/file-acct\n', "a b");
+    const { restore } = await import(FOLDERS + "restore.js");
+    /**
+     * @param {string} shell
+     * @param {Record<string, string | null>} env
+     * @param {string} mode
+     */
+    const started = async (shell, env, mode) => {
+      envShell = shell;
+      await restore(null, { id: "a1", name: null, label: "s", folder, at: 0, restore: null, color: null, pin: null, tabs: [{ name: null, cwd: "/", live: "/", agent: "claude", session: "chat-1", env }] }, mode);
+      const argv = /** @type {any} */ (actions.at(-1)?.[1]).argv;
+      // Herdr's `bash -ic '"$@"; exec "$0" -i' bash <argv>`, with a function of the agent's name from `~/.bashrc`, and a
+      //  `claude` on the `PATH` for the shells that start it past any function.
+      const script = 'claude() { echo "function ${CLAUDE_CONFIG_DIR-unset} ${KEY_A-unset} $*"; }; "$@"; echo "after ${KEY_A-unset}"';
+      const reply = spawnSync("bash", ["-c", script, "bash", ...argv], { encoding: "utf8", env: { ...process.env, PATH: `${home}/bin:${process.env.PATH}`, CLAUDE_CONFIG_DIR: "/herdr" } });
+      return [argv, reply.stdout.trim()];
+    };
+    const read = `set -a && . '${file}' && set +a`;
+    expect("Restore reads the folder's file first; a resumed chat keeps its own account, a new one takes the file's", [
+      await started("bash", { CLAUDE_CONFIG_DIR: "/acct c" }, "resume"), await started("bash", { CLAUDE_CONFIG_DIR: null }, "resume"), await started("bash", { CLAUDE_CONFIG_DIR: null }, "new"),
+    ], [
+      [["eval", `(${read} && CLAUDE_CONFIG_DIR='/acct c' claude --resume chat-1)`], "function /acct c from file --resume chat-1\nafter unset"],
+      [["eval", `(${read} && (unset CLAUDE_CONFIG_DIR; claude --resume chat-1))`], "function unset from file --resume chat-1\nafter unset"],
+      [["eval", `(unset CLAUDE_CONFIG_DIR; ${read} && claude)`], "function /file-acct from file \nafter unset"],
+    ]);
+    const sourced = ["sh", "-c", 'set -a && . "$1" && set +a && shift && exec "$@"', "sh", file];
+    expect("fish starts it through sh, the chat's values inside the file's for a resume and outside for a new chat", [
+      await started("fish", { CLAUDE_CONFIG_DIR: "/acct c" }, "resume"), await started("fish", { CLAUDE_CONFIG_DIR: "/acct c" }, "new"),
+    ], [
+      [[...sourced, "env", "CLAUDE_CONFIG_DIR=/acct c", "claude", "--resume", "chat-1"], "binary /acct c from file --resume chat-1\nafter unset"],
+      [["env", "CLAUDE_CONFIG_DIR=/acct c", ...sourced, "claude"], "binary /file-acct from file \nafter unset"],
+    ]);
+    // Qwen Code has no `continue`, so its tab with no chat starts a new one, which takes the file's account.
+    writeFileSync(file, "QWEN_HOME=/file-acct\n");
+    writeFileSync(`${home}/bin/qwen`, '#!/bin/sh\necho "qwen ${QWEN_HOME-unset} $*"\n', { mode: 0o755 });
+    envShell = "bash";
+    await restore(null, { id: "a1", name: null, label: "s", folder, at: 0, restore: null, color: null, pin: null, tabs: [{ name: null, cwd: "/", live: "/", agent: "qwen", session: null, env: { QWEN_HOME: null } }] }, "resume");
+    const qwen = /** @type {any} */ (actions.at(-1)?.[1]).argv;
+    const ran = spawnSync("bash", ["-c", '"$@"', "bash", ...qwen], { encoding: "utf8", env: { ...process.env, PATH: `${home}/bin:${process.env.PATH}` } });
+    expect("A tab with no chat to go back to starts a new one, on the file's account", ran.stdout.trim(), "qwen /file-acct");
+    writeFileSync(file, 'KEY_A="from file"\n');
+    expect("A new chat whose tab stored an account keeps it when the file sets none", await started("bash", { CLAUDE_CONFIG_DIR: "/acct c" }, "new"), [
+      ["eval", `(export CLAUDE_CONFIG_DIR='/acct c'; ${read} && claude)`], "function /acct c from file \nafter unset",
+    ]);
+    rmSync(home, { recursive: true, force: true });
+  },
+
+  async "env-file-quote"() {
+    const { home, file, folder } = await envFolder("KEY_A=quoted\n", "it's");
+    const { restore } = await import(FOLDERS + "restore.js");
+    await restore(null, { id: "a1", name: null, label: "s", folder, at: 0, restore: null, color: null, pin: null, tabs: [{ name: null, cwd: "/", live: "/", agent: "claude", session: "chat-1", env: {} }] }, "resume");
+    const argv = /** @type {any} */ (actions.at(-1)?.[1]).argv;
+    const reply = spawnSync(argv[0], argv.slice(1), { encoding: "utf8", env: { ...process.env, PATH: `${home}/bin:${process.env.PATH}` } });
+    expect("A file whose path holds a quote is read through sh, even under bash", [argv[0], reply.stdout.trim()], ["sh", "binary unset quoted --resume chat-1"]);
+    const { newSpaceIn } = await import(FOLDERS + "rules.js");
+    await newSpaceIn(null, folder);
+    const space = /** @type {any} */ (actions.at(-1)?.[1]).argv;
+    const shell = spawnSync("bash", ["-c", '"$@"', "bash", ...space], { encoding: "utf8", env: { ...process.env, SHELL: `${home}/bin/fake-shell` } });
+    expect("A new space's file whose path holds a quote is read through sh, even under bash", [space[0], shell.stdout.trim()], ["sh", "fake shell quoted -i"]);
+    rmSync(home, { recursive: true, force: true });
+  },
+
+  async "env-file-space"() {
+    const { home, file, folder } = await envFolder('KEY_A="from file"\n', "a b");
+    const { newSpaceIn } = await import(FOLDERS + "rules.js");
+    /** @param {string} shell */
+    const opened = async (shell) => {
+      envShell = shell;
+      sharedState.delete("space-folders.new");
+      await newSpaceIn(null, folder);
+      const args = /** @type {any} */ (actions.at(-1)?.[1]);
+      // Herdr's wrapper, its `exec "$0" -i` standing for the shell the tab shows, here with no startup files, which
+      //  would win over the file (see `shellArgv`).
+      const script = '"$@"; exec "$0" -c \'echo "shell ${KEY_A-unset}"\'';
+      const reply = spawnSync("bash", ["-c", script, "bash", ...args.argv], { encoding: "utf8", env: { ...process.env, SHELL: `${home}/bin/fake-shell` } });
+      return [args.folder, args.argv, reply.stdout.trim()];
+    };
+    expect("A new space's first shell keeps the file's values, in bash after Herdr's exec and elsewhere in a shell under sh", [await opened("bash"), await opened("fish")], [
+      [home, ["eval", `set -a && . '${file}' && set +a`], "shell from file"],
+      [home, ["sh", "-c", 'set -a && . "$1" && set +a && exec "${SHELL:-/bin/sh}" -i', "sh", file], "fake shell from file -i\nshell unset"],
+    ]);
+    expect("The machine is asked for its shell before the new space is marked for the folder", markedBeforeShell, false);
+    rmSync(home, { recursive: true, force: true });
+  },
+
+  async "env-file-missing"() {
+    const { home, folder } = await envFolder(null, "gone");
+    const { restore } = await import(FOLDERS + "restore.js");
+    const { newSpaceIn } = await import(FOLDERS + "rules.js");
+    /** @param {string | null} agent */
+    const entry = (agent) => ({ id: "a1", name: null, label: "s", folder, at: 0, restore: null, color: null, pin: null, tabs: [{ name: null, cwd: "/", live: "/", agent, session: agent && "chat-1" }] });
+    const stopped = [await restore(null, entry("claude"), "resume"), actions.length];
+    await newSpaceIn(null, folder);
+    expect("A missing file stops a restore and a new space, each with a toast naming it", [...stopped, actions.length, notified.map((/** @type {any} */ toast) => toast.body)], [
+      false, 0, 0, Array(2).fill("~/gone/acme.env is not a readable file. Fix it in Edit folder."),
+    ]);
+    expect("A space with no agent restores without reading it", [await restore(null, entry(null), "resume"), actions.length], [true, 1]);
+    rmSync(home, { recursive: true, force: true });
+
+    const locked = await envFolder("KEY_A=1\n", "locked");
+    chmodSync(locked.file, 0);
+    expect("A file with no read permission stops a restore too", [await restore(null, entry("claude"), "resume"), notified.at(-1)?.body], [false, "~/locked/acme.env is not a readable file. Fix it in Edit folder."]);
+    rmSync(locked.home, { recursive: true, force: true });
+  },
+
+  async "env-file-dialog"() {
+    const { home, folder } = await envFolder("KEY_A=1\n", "a b");
+    const store = await import(FOLDERS + "store.js");
+    const { EditDialog } = await import(FOLDERS + "dialogs.js");
+    const cx = gpui.context();
+    const dialog = new EditDialog({ edit: folder, machine: null, fresh: false, overlay: "e" }, cx);
+    /** @param {string} value */
+    const saved = async (value) => {
+      dialog.problem = null;
+      dialog.env.set_value(value);
+      dialog.saveFolder(cx);
+      await cx.settle();
+      return [dialog.problem, store.folders(null).list[0].env];
+    };
+    expect("Edit folder refuses a bare name and a path that is no file, and saves a readable file", [await saved("acme.env"), await saved(`${home}/none.env`), await saved(`${home}/a b`), await saved("~/a b/acme.env"), await saved("")], [
+      ["Environment file takes a full path, starting with /, ~ or a path variable.", "~/a b/acme.env"], [`${home}/none.env is not a readable file.`, "~/a b/acme.env"],
+      [`${home}/a b is not a readable file.`, "~/a b/acme.env"], [null, "~/a b/acme.env"], [null, null],
+    ]);
+    expect("Edit folder shows the field", gpui.text(dialog.view(t)).includes("Environment file"), true);
+    await saved("~/a b/acme.env");
+    const again = new EditDialog({ edit: folder, machine: null, fresh: false, overlay: "e" }, cx);
+    expect("Edit folder opens with the stored file", again.env.value(), "~/a b/acme.env");
+    dialog.path.set_value("");
+    expect("A folder with no start folder still has its file checked", await saved(`${home}/none.env`), [`${home}/none.env is not a readable file.`, "~/a b/acme.env"]);
+    dialog.focused = "match";
+    dialog.editKey({ key: "tab", modifiers: { shift: false } }, cx);
+    dialog.env.type("~/a b/ac", cx);
+    await cx.settle();
+    expect("Tab reaches the field, and typing in it offers the file", [dialog.focused, dialog.hints, gpui.text(dialog.view(t)).includes("~/a b/acme.env")], ["env", ["~/a b/acme.env"], true]);
+    rmSync(home, { recursive: true, force: true });
+  },
+
+  async "env-file-vars"() {
+    const { home, folder } = await envFolder("KEY_A=1\n", "a b");
+    const store = await import(FOLDERS + "store.js");
+    const { envFile } = await import(FOLDERS + "rules.js");
+    const { EditDialog } = await import(FOLDERS + "dialogs.js");
+    // Saving reads the file back, so the variable goes into the file as well as the shared state.
+    const data = { ...store.folders(null), path_vars: { ACME: "~/a b" } };
+    sharedState.set("space-folders", { [store.key(null)]: data });
+    files.set(herdr.FOLDERS_FILE, JSON.stringify(data));
+    const cx = gpui.context();
+    const dialog = new EditDialog({ edit: folder, machine: null, fresh: false, overlay: "e" }, cx);
+    /** @param {string} value */
+    const saved = async (value) => {
+      dialog.problem = null;
+      dialog.env.set_value(value);
+      dialog.saveFolder(cx);
+      await cx.settle();
+      return [dialog.problem, store.folders(null).list[0].env];
+    };
+    expect("Edit folder saves a file named from a path variable, and names a variable that is not there", [await saved("{NOPE}/acme.env"), await saved("{ACME}/none.env"), await saved("{ACME}/acme.env")], [
+      ['{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-space-folders.json.', "~/a b/acme.env"],
+      ["{ACME}/none.env is not a readable file.", "~/a b/acme.env"], [null, "{ACME}/acme.env"],
+    ]);
+    expect("A variable that is not there is named inside a full path too", (await saved("~/{NOPE}/acme.env"))[0],
+      '{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-space-folders.json.');
+    expect("Restore and a new space read the file through the variable", await envFile(null, folder), `${home}/a b/acme.env`);
+    store.folders(null).path_vars = {};
+    expect("A variable dropped from path_vars later is named in the toast", [await envFile(null, folder), notified.at(-1)?.body],
+      [false, '{ACME} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-space-folders.json. Fix it in Edit folder.']);
+    store.folders(null).path_vars = { ACME: "~/a b" };
+    dialog.env.emit("focus", cx);
+    dialog.env.type("{ACME}/ac", cx);
+    await cx.settle();
+    expect("Typing after a variable offers the file, variable kept, and the help names the variables",
+      [dialog.hints, gpui.text(dialog.view(t)).includes("Only the path is saved. Type { for a path variable.")], [["{ACME}/acme.env"], true]);
+    rmSync(home, { recursive: true, force: true });
   },
 };
 

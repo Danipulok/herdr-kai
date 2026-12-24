@@ -3,7 +3,7 @@
 //  them field by field (and `find` key by key), and `null` removes an agent or a field. The user's file is read again at
 //  most every few seconds, so an edit needs no restart.
 
-import { appHome, home, notify, readTextFile } from "herdr";
+import { appHome, exec, home, notify, readTextFile } from "herdr";
 import { object, valid } from "./agent-shape.js";
 import { STOCK } from "./providers/index.js";
 import { moved } from "./handoff.js";
@@ -193,17 +193,52 @@ export function shellLine(shell, argv, env, names) {
   return unset.length ? `(unset ${unset.join(" ")}; ${line})` : line;
 }
 
+// What reads a folder's environment file in `sh`: each of its `KEY=value` lines is exported.
+const SOURCE = 'set -a && . "$1" && set +a';
+
+// The shell Herdr starts each argv through on `machine`.
+/** @param {string | null} machine */
+export const shellOf = async (machine) => (await exec("sh", ["-c", 'printf %s "${SHELL##*/}"'], { on: machine }).catch(() => null))?.stdout ?? "";
+
 // `argv` run with the values a chat's agent had of its `env` names, under Herdr's `shell`, so a second account's chat
-//  comes back on that account.
+//  comes back on that account. A folder's environment `file` is read first: a resumed chat keeps its values on top of
+//  the file's, since its chat lives only where they point, and a `fresh` chat takes the file's on top of them.
 /**
  * @param {string} shell
  * @param {string[]} argv
  * @param {Record<string, string | null> | undefined} env
  * @param {string[]} names
+ * @param {{ file?: string | null, fresh?: boolean }} [folder]
  */
-export function startArgv(shell, argv, env, names) {
+export function startArgv(shell, argv, env, names, { file = null, fresh = false } = {}) {
   const args = envArgs(env, names);
-  if (!args.length) return argv;
+  const typed = posix(shell) && ![...args, ...argv, file ?? ""].some((part) => UNSAFE.test(part));
+  if (!file) {
+    if (!args.length) return argv;
 
-  return posix(shell) && ![...args, ...argv].some((part) => UNSAFE.test(part)) ? ["eval", shellLine(shell, argv, env, names)] : ["env", ...args, ...argv];
+    return typed ? ["eval", shellLine(shell, argv, env, names)] : ["env", ...args, ...argv];
+  }
+
+  const sourced = `set -a && . ${word(file)} && set +a`;
+  if (typed && !fresh) return ["eval", `(${sourced} && ${shellLine(shell, argv, env, names)})`];
+  if (typed) {
+    const [unset, pairs] = split(env, names);
+    const before = [...(unset.length ? [`unset ${unset.join(" ")}`] : []), ...pairs.map(([name, value]) => `export ${name}=${word(value)}`)];
+    return ["eval", `(${[...before, `${sourced} && ${argv.map(word).join(" ")}`].join("; ")})`];
+  }
+
+  const read = ["sh", "-c", `${SOURCE} && shift && exec "$@"`, "sh", file];
+  const values = args.length ? ["env", ...args] : [];
+  return fresh ? [...values, ...read, ...argv] : [...read, ...values, ...argv];
 }
+
+// The first shell of a new space with a folder's environment `file` read. In a POSIX shell the file is sourced by the
+//  shell Herdr starts, whose own `exec "$0" -i` passes the values on to the one shell the tab shows; elsewhere the
+//  shell starts again under `sh`. Either way that last shell reads its startup files after, so a name they set wins.
+/**
+ * @param {string} shell
+ * @param {string} file
+ */
+export const shellArgv = (shell, file) => (posix(shell) && !UNSAFE.test(file)
+  ? ["eval", `set -a && . ${word(file)} && set +a`]
+  : ["sh", "-c", `${SOURCE} && exec "\${SHELL:-/bin/sh}" -i`, "sh", file]);

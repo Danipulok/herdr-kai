@@ -27,6 +27,7 @@ _LINKS: Final[tuple[tuple[str, str], ...]] = (
     ("(#configuration)", "(configuration.md)"),
     ("(#agent-commands)", "(configuration.md#agent-commands)"),
     ("(#settings)", "(configuration.md#settings)"),
+    ("(#environment-files)", "(configuration.md#environment-files)"),
     ("(RECIPE.md)", "(recipe.md)"),
 )
 
