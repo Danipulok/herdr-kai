@@ -80,6 +80,11 @@ export default class Agents extends View {
     this.hot = null;
     /** @type {string | null} */
     this.hovered = null;
+    // The pinned agent a drag started on, and the row it is over: a pinned one, else `null`.
+    /** @type {string | null} */
+    this.dragPin = null;
+    /** @type {string | null} */
+    this.overPin = null;
     if (props()?.sortMenu) return;
     /** @type {Record<string, string>} */
     this.background = {};
@@ -173,6 +178,26 @@ export default class Agents extends View {
   /** @param {string[]} pins */
   setPins(pins) {
     setShared("agents.pins", pins);
+  }
+
+  // A pinned agent dragged onto another takes its place: after it when moved down,
+  // before it when moved up. The order is the pins' own, so the inbox shows it too.
+  /**
+   * @param {string} from
+   * @param {string} to
+   */
+  movePin(from, to) {
+    const pins = this.pins, i = pins.indexOf(from), j = pins.indexOf(to);
+    if (i < 0 || j < 0 || i === j) return;
+    const next = pins.filter((p) => p !== from);
+    next.splice(next.indexOf(to) + (i < j ? 1 : 0), 0, from);
+    this.setPins(next);
+  }
+
+  // Ends a pin drag: on a release over the list, or on the next move anywhere in the window after a release elsewhere.
+  endPinDrag() {
+    this.dragPin = null;
+    this.overPin = null;
   }
 
   // Drops pins and fold choices of agents that ended. Only for machines the list has heard from:
@@ -382,6 +407,8 @@ export default class Agents extends View {
         .role("button").accessibility_label(open ? "Collapse sub-agents" : "Expand sub-agents")
         .text_color(lit(id))
         .on_hover(glow(id))
+        // A press on a button inside the row starts no pin drag.
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => {
           cx.stop_propagation();
           this.toggleFold(a.address, cx);
@@ -413,12 +440,17 @@ export default class Agents extends View {
       const st = shownStatus(a);
       const idle = st === "idle" && !a.focused;
       const isPinned = this.pins.includes(a.address);
+      // A pinned agent being dragged over this pinned row: a line where it would go, as for spaces and folders.
+      const dragging = this.dragPin, aimed = dragging && dragging !== a.address && this.overPin === a.address;
+      const down = aimed && this.pins.indexOf(dragging) < this.pins.indexOf(a.address);
       // Shown on hover in the time's slot, as in the shipped list; the status stays.
       const pin = div().id(`pin-${a.address}`).role("button")
         .size(20).flex_none().flex().items_center().justify_center()
         .rounded(4)
         .accessibility_label(isPinned ? "Unpin" : "Pin")
         .on_hover(glow(`pin-${a.address}`))
+        // A press on a button inside the row starts no pin drag.
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => {
           cx.stop_propagation();
           // Reordering can move the row without a pointer-leave event.
@@ -451,12 +483,35 @@ export default class Agents extends View {
         .on_hover((on, cx) => {
           if (on) this.hovered = a.address;
           else if (this.hovered === a.address) this.hovered = null;
+          // Headers and sub-agent rows have no move handler, so leaving a row is what takes its line away.
+          if (!on && this.overPin === a.address) this.overPin = null;
+          cx.notify();
+        })
+        .when(dragging === a.address && this.overPin !== a.address, (el) => el.opacity(0.5))
+        .when(Boolean(aimed), (el) => el.child(div().absolute().left(0).right(0).h(2).bg(t.accent)
+          .when(down, (line) => line.bottom(0)).when(!down, (line) => line.top(0))))
+        // Pinned rows drag to reorder the Pinned group; any other row is no place to drop one.
+        .when(isPinned, (el) => el.on_mouse_down("left", () => {
+          this.dragPin = a.address;
+          this.overPin = a.address;
+        }))
+        .on_mouse_move((_e, cx) => {
+          const over = isPinned ? a.address : null;
+          if (this.dragPin && this.overPin !== over) {
+            this.overPin = over;
+            cx.notify();
+          }
+        })
+        .on_mouse_up("left", (_e, cx) => {
+          const from = this.dragPin;
+          this.endPinDrag();
+          if (from) this.movePin(from, a.address);
           cx.notify();
         })
         // agent.focus, not pane.focus: in tabs it focuses the pane, and it picks what the agent view shows.
         .on_click(() => run("agent.focus", { terminal: a.address }))
         .child(h_flex().id(`agent-fold-${a.address}`).size(18).flex_none().items_center().justify_center()
-          .when(subs.length > 0, el => el.accessibility_label(this.isFolded(a.address) ? "Expand sub-agents" : "Collapse sub-agents").on_click((_e, cx) => {
+          .when(subs.length > 0, el => el.accessibility_label(this.isFolded(a.address) ? "Expand sub-agents" : "Collapse sub-agents").on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => {
             cx.stop_propagation();
             this.toggleFold(a.address, cx);
           })).children(pic ? [pic] : []))
@@ -551,6 +606,21 @@ export default class Agents extends View {
       .when(list.length === 0, (el) =>
         el.child(div().px(16).text_size(12).text_color(t.dim).child("No agents yet.")),
       )
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(8).overflow_y_scroll().children(rows));
+      .child(v_flex().id("ag-list").flex_1().min_h(0).px(8).overflow_y_scroll()
+        // Released anywhere but on a pinned row: the drag ends where it started.
+        .on_mouse_up("left", (_e, cx) => {
+          if (!this.dragPin) return;
+          this.endPinDrag();
+          cx.notify();
+        })
+        // A release outside the list reaches no handler here, so the next move without the button ends the drag,
+        //  as Herdr's own tab strip does.
+        .on_window_mouse_move((e, cx) => {
+          if (!this.dragPin || e.pressed_button === "left") return;
+
+          this.endPinDrag();
+          cx.notify();
+        })
+        .children(rows));
   }
 }

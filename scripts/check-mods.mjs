@@ -1171,6 +1171,104 @@ const CASES = {
     hooks.exec = exec;
   },
 
+  async "pin-drag"() {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    host.agents = ["t1", "t2", "t3", "t4"].map((address) => ({ address, space: "s1", space_name: address, status: "working", app: "claude-code" }));
+    const list = Object.create(Agents.prototype);
+    Object.assign(list, { listed: new Map(), hot: null, hovered: null, dragPin: null, overPin: null, background: {}, workflows: {}, folded: {}, changed: {} });
+    const cx = gpui.context();
+    /**
+     * @param {string} from
+     * @param {string} to
+     */
+    const drag = (from, to) => {
+      gpui.byId(list.draw(cx), `ag-${from}`).handlers["on_mouse_down:left"]({}, cx);
+      const target = gpui.byId(list.draw(cx), `ag-${to}`);
+      target.handlers.on_mouse_move({ pressed_button: "left" }, cx);
+      gpui.byId(list.draw(cx), "ag-list").handlers.on_window_mouse_move({ pressed_button: "left" }, cx);
+      const view = list.draw(cx);
+      const lines = [...gpui.walk(view)].filter((el) => el.props?.bg === "theme.accent").map((el) => ("top" in el.props ? "top" : "bottom"));
+      const dimmed = gpui.byId(view, `ag-${from}`).props.opacity ?? 1;
+      gpui.byId(list.draw(cx), `ag-${to}`).handlers["on_mouse_up:left"]({}, cx);
+      return { lines, dimmed };
+    };
+    sharedState.set("agents.pins", ["t1", "t2", "t3"]);
+    const down = drag("t1", "t3");
+    const afterDown = sharedState.get("agents.pins");
+    const up = drag("t1", "t3");
+    expect("A pinned row dragged onto another lands after it going down and before it going up, dimmed, with a line on the side it goes", [down, afterDown, up, sharedState.get("agents.pins")], [
+      { lines: ["bottom"], dimmed: 0.5 }, ["t2", "t3", "t1"], { lines: ["top"], dimmed: 0.5 }, ["t2", "t1", "t3"],
+    ]);
+
+    gpui.byId(list.draw(cx), "ag-t1").handlers["on_mouse_down:left"]({}, cx);
+    gpui.byId(list.draw(cx), "ag-list").handlers["on_mouse_up:left"]({}, cx);
+    expect("A release over the list but on no row ends the drag and moves nothing", [list.dragPin, sharedState.get("agents.pins")], [null, ["t2", "t1", "t3"]]);
+
+    gpui.byId(list.draw(cx), "ag-t2").handlers["on_mouse_down:left"]({}, cx);
+    const pressed = list.draw(cx);
+    const pressedLook = [[...gpui.walk(pressed)].filter((el) => el.props?.bg === "theme.accent").length, gpui.byId(pressed, "ag-t2").props.opacity ?? 1];
+    gpui.byId(list.draw(cx), "ag-t2").handlers["on_mouse_up:left"]({}, cx);
+    expect("A click on a pinned row draws no line, dims nothing and keeps the order", [pressedLook, sharedState.get("agents.pins")], [[0, 1], ["t2", "t1", "t3"]]);
+
+    gpui.byId(list.draw(cx), "ag-t2").handlers["on_mouse_down:left"]({}, cx);
+    sharedState.set("agents.pins", ["t1", "t3"]);
+    gpui.byId(list.draw(cx), "ag-t3").handlers["on_mouse_up:left"]({}, cx);
+    expect("An agent unpinned while it is dragged is not pinned again by the drop", sharedState.get("agents.pins"), ["t1", "t3"]);
+    sharedState.set("agents.pins", ["t2", "t1", "t3"]);
+
+    gpui.byId(list.draw(cx), "ag-t4").handlers["on_mouse_down:left"]?.({}, cx);
+    expect("An unpinned row starts no drag", list.dragPin, null);
+
+    gpui.byId(list.draw(cx), "ag-t1").handlers["on_mouse_down:left"]({}, cx);
+    gpui.byId(list.draw(cx), "ag-t3").handlers.on_mouse_move({ pressed_button: "left" }, cx);
+    gpui.byId(list.draw(cx), "ag-t3").handlers.on_hover(false, cx);
+    const left = [...gpui.walk(list.draw(cx))].filter((el) => el.props?.bg === "theme.accent").length;
+    list.endPinDrag();
+    expect("Leaving a pinned row for a header takes its line away", left, 0);
+
+    gpui.byId(list.draw(cx), "ag-t1").handlers["on_mouse_down:left"]({}, cx);
+    gpui.byId(list.draw(cx), "ag-list").handlers.on_window_mouse_move({}, cx);
+    expect("A drag released outside the list ends on the next move without the button", [list.dragPin, list.overPin], [null, null]);
+
+    // A press goes from the element under the pointer out to the list, until a handler stops it.
+    /**
+     * @param {any} root
+     * @param {string} id
+     * @returns {any[]}
+     */
+    const pathTo = (root, id) => {
+      if (root?.props?.id === id) return [root];
+      for (const kid of root?.kids ?? []) {
+        const found = pathTo(kid, id);
+        if (found.length) return [...found, root];
+      }
+      return [];
+    };
+    /** @param {string} id */
+    const pressOn = (id) => {
+      let stopped = false;
+      const press = { ...cx, stop_propagation: () => { stopped = true; } };
+      for (const el of pathTo(list.draw(cx), id)) {
+        el.handlers["on_mouse_down:left"]?.({}, press);
+        if (stopped) break;
+      }
+    };
+    list.hovered = "t1";
+    pressOn("pin-t1");
+    expect("A press on a pinned row's Unpin button starts no drag", list.dragPin, null);
+    list.hovered = null;
+    host.terminals = [...host.agents, { address: "k1", parent: "t1", status: "working" }].map((k) => ({ ...k, state: "live" }));
+    for (const id of ["fold-t1", "agent-fold-t1"]) {
+      pressOn(id);
+      expect(`A press on ${id} starts no drag`, [pathTo(list.draw(cx), id).length > 0, list.dragPin], [true, null]);
+      list.endPinDrag();
+    }
+    host.terminals = [];
+
+    expect("A drop on an unpinned row changes no pin", [drag("t2", "t4"), sharedState.get("agents.pins"), list.dragPin], [{ lines: [], dimmed: 0.5 }, ["t2", "t1", "t3"], null]);
+  },
+
   async "busy-claude-only"() {
     const { default: Agents } = await import("../mods/agent-list/main.js");
     host.agents = [{ address: "t1", space: "s1", status: "idle", app: "opencode" }];

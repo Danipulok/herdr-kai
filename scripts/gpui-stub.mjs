@@ -1,8 +1,8 @@
 // A stand-in for Herdr's `gpui-kit` and `gpui-base`, for `check-mods.mjs`: an element records its id, colours, handlers
 //  and children, and every other builder call returns it unchanged, so a case reads a view as a tree.
 
-const RECORDED = new Set(["id", "text_color", "bg", "tooltip", "anchor"]);
-const HANDLERS = new Set(["on_click", "on_key_down", "on_mouse_down_out", "on_hover", "on_mouse_move"]);
+const RECORDED = new Set(["id", "text_color", "bg", "tooltip", "anchor", "opacity", "top", "bottom"]);
+const HANDLERS = new Set(["on_click", "on_key_down", "on_mouse_down_out", "on_hover", "on_mouse_move", "on_window_mouse_move"]);
 
 export class Element {
   constructor(kind) {
