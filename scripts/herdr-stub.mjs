@@ -9,24 +9,29 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { fileURLToPath } from "node:url";
 
 export const HOME = "/home/user";
-export const FOLDERS_FILE = `${HOME}/.config/herdr-space-folders.json`;
+export const FOLDERS_FILE = `${HOME}/.config/herdr-kai/folders.json`;
 
 /** @type {Map<string, string>} */
 export const files = new Map();
 // Another machine's folders file, by machine name.
 /** @type {Map<string, string>} */
 export const remoteFiles = new Map();
+// Each machine's folders file at the path the mods used before, which the read moves.
+/** @type {Map<string, string>} */
+export const oldRemoteFiles = new Map();
 // `afterRead` runs after a folders file read has taken its text and before it returns, so a case can write in
-//  between; `exec` and `hc` answer first when a case sets them, and a null answer leaves the command to the stand-in.
+//  between; `beforeSh` gets a machine's scratch home before its script runs, so a case can lay out what files alone
+//  cannot; `exec` and `hc` answer first when a case sets them, and a null answer leaves the command to the stand-in.
 /** @typedef {{ code: number, stdout: string, stderr: string }} Reply */
 /**
  * @type {{
  *   afterRead: (() => Promise<void> | void) | null,
+ *   beforeSh: ((home: string) => void) | null,
  *   exec: ((command: string, args: string[]) => Reply | Promise<Reply> | null) | null,
  *   hc: ((args: string[]) => Reply | null) | null,
  * }}
  */
-export const hooks = { afterRead: null, exec: null, hc: null };
+export const hooks = { afterRead: null, beforeSh: null, exec: null, hc: null };
 /** @type {Map<string, unknown>} */
 export const sharedState = new Map();
 /** @type {string[]} */
@@ -89,7 +94,7 @@ export async function exec(command, args, options = {}) {
   if (command !== "sh") throw new Error(`the stand-in herdr cannot run ${command} ${args.join(" ")}`);
 
   const script = args[1], machine = options.on ?? null;
-  const reading = script.startsWith("[ -e ") && script.includes("cat ");
+  const reading = /cat \S+folders\.json$/.test(script);
   if (reading && !machine) {
     const text = files.get(FOLDERS_FILE);
     await hooks.afterRead?.();
@@ -152,26 +157,34 @@ export const nextCommand = () => host.commands.length ? Promise.resolve(host.com
 export const theme = () => new Proxy({}, { get: (_target, name) => `theme.${String(name)}` });
 
 const HOMES = fileURLToPath(new URL("../node_modules/.cache/herdr-stub/", import.meta.url));
+/** @param {string} machine */
+export const machineHome = (machine) => `${HOMES}${machine}`;
 
-// Runs `sh args` with HOME at `machine`'s scratch home, its folders file written from `remoteFiles` first and read back
-//  after.
+// Runs `sh args` with HOME at `machine`'s scratch home, its folders files written from `remoteFiles` and
+//  `oldRemoteFiles` first and read back after.
 /**
  * @param {string} machine
  * @param {string[]} args
  */
 function onMachine(machine, args) {
-  const machineHome = `${HOMES}${machine}`;
-  const file = `${machineHome}/.config/herdr-space-folders.json`;
-  rmSync(machineHome, { recursive: true, force: true });
-  mkdirSync(machineHome, { recursive: true });
+  const at = machineHome(machine);
+  const file = `${at}/.config/herdr-kai/folders.json`, old = `${at}/.config/herdr-space-folders.json`;
+  rmSync(at, { recursive: true, force: true });
+  mkdirSync(`${at}/.config`, { recursive: true });
   const text = remoteFiles.get(machine);
   if (text !== undefined) {
-    mkdirSync(`${machineHome}/.config`);
+    mkdirSync(`${at}/.config/herdr-kai`);
     writeFileSync(file, text);
   }
 
-  const ran = spawnSync("sh", args, { env: { HOME: machineHome, PATH: process.env.PATH }, encoding: "utf8" });
+  const oldText = oldRemoteFiles.get(machine);
+  if (oldText !== undefined) writeFileSync(old, oldText);
+
+  hooks.beforeSh?.(at);
+  const ran = spawnSync("sh", args, { env: { HOME: at, PATH: process.env.PATH }, encoding: "utf8" });
   if (existsSync(file)) remoteFiles.set(machine, readFileSync(file, "utf8"));
   else remoteFiles.delete(machine);
+  if (existsSync(old)) oldRemoteFiles.set(machine, readFileSync(old, "utf8"));
+  else oldRemoteFiles.delete(machine);
   return { code: ran.status ?? -1, stdout: ran.stdout, stderr: ran.stderr };
 }

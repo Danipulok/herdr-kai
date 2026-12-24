@@ -5,6 +5,7 @@ import * as herdr from "herdr";
 import { checking, exec, home, run } from "herdr";
 import { object } from "./agent-shape.js";
 import { report } from "./agents.js";
+import { moved } from "./handoff.js";
 import { currentVersion, message, migrate, versionOf, writeFile } from "./migrations.js";
 
 /** @typedef {import("./types.js").Folders} Folders */
@@ -60,7 +61,8 @@ export const setShared = (name, value) => {
 // folderId }, archive, at }, with space ids as that machine knows them. While this runs,
 // shared state holds them per machine ("" is this computer), so the sidebar, a
 // folder's menu and its edit dialog see a change at once.
-const FILE = "~/.config/herdr-space-folders.json";
+export const FILE = "~/.config/herdr-kai/folders.json";
+const DIR = "~/.config/herdr-kai";
 /** @param {string | null | undefined} machine */
 export const key = (machine) => machine ?? "";
 /** @param {string | null} machine */
@@ -78,7 +80,17 @@ const seen = {};
 
 // The read exits with MISSING when there is no file, so any other failure is a file that could not be read.
 const MISSING = 3;
-const READ = `[ -e ${FILE} ] || exit ${MISSING}; cat ${FILE}`;
+// The file used to be the one herdr-space-folders keeps, `~/.config/herdr-space-folders.json`. It moves on its
+//  first read, never over a file already at the new path, and never under `herdr-app check`, which `just lint`
+//  runs on the real home. A link is copied, not moved, since `mv` would break a relative one: the file it
+//  points to stays as it was. The copy is put in place with `ln`, which refuses a file another read and a save
+//  put there meanwhile. A move that fails stops the read rather than reading as no file, unless another read
+//  moved it first.
+const OLD = "~/.config/herdr-space-folders.json";
+const MOVE = `[ -e ${FILE} ] || { [ ! -e ${OLD} ] && [ ! -L ${OLD} ]; } || { mkdir -p ${DIR} && if [ -L ${OLD} ];`
+  + ` then { cp ${OLD} ${FILE}.$$ && ln ${FILE}.$$ ${FILE}; made=$?; rm -f ${FILE}.$$; [ $made = 0 ]; }; else mv ${OLD} ${FILE}; fi || [ -e ${FILE} ] || exit 1; }; `;
+// A link at the new path whose file is missing stops the read, so nothing is moved over it.
+const readScript = () => `{ [ ! -L ${FILE} ] || [ -e ${FILE} ]; } || { echo ${FILE} is a link to a missing file >&2; exit 1; }; ${checking() ? "" : MOVE}[ -e ${FILE} ] || exit ${MISSING}; cat ${FILE}`;
 
 // A file that does not parse or holds the wrong shape; `readFolders` has raised its toast.
 class Broken extends Error {}
@@ -110,8 +122,18 @@ function wrongShape(data) {
  * @returns {Promise<Folders | null>}
  */
 export async function readFolders(machine) {
-  const r = await exec("sh", ["-c", READ], { on: machine }).catch((error) => ({ code: -1, stdout: "", stderr: message(error) }));
-  if (r.code !== 0 && r.code !== MISSING) throw new Error(`it could not be read: ${r.stderr.trim() || `sh exited with ${r.code}`}`);
+  // This `mkdir` would otherwise get in front of this computer's `herdr-mods` rename.
+  if (machine === null) await moved;
+  const r = await exec("sh", ["-c", readScript()], { on: machine }).catch((error) => ({ code: -1, stdout: "", stderr: message(error) }));
+  if (r.code !== 0 && r.code !== MISSING) {
+    const why = `it could not be read: ${r.stderr.trim() || `sh exited with ${r.code}`}`;
+    if (machine === null) {
+      report(`folders ${key(machine)}`, "Folders not saved", `${where(machine)}: ${why}. Until it is fixed, changes made here are not saved.`);
+      throw new Broken(why);
+    }
+
+    throw new Error(why);
+  }
 
   const text = r.code === MISSING ? null : r.stdout;
   if (!text?.trim()) {
@@ -332,7 +354,7 @@ async function store(machine, queue, batch) {
 const CHANGED = 75;
 const WRITE = `f="$HOME${FILE.slice(1)}"
 if [ "$3" = 1 ]; then printf '%s' "$2" | cmp -s - "$f" || exit ${CHANGED}; elif [ -e "$f" ]; then exit ${CHANGED}; fi
-mkdir -p "$HOME/.config" && printf '%s' "$1" > "$f.tmp" && mv "$f.tmp" "$f"`;
+mkdir -p "$HOME${DIR.slice(1)}" && printf '%s' "$1" > "$f.tmp" && mv "$f.tmp" "$f"`;
 /**
  * @param {string | null} machine
  * @param {string} text

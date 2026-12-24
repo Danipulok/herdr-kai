@@ -4,14 +4,34 @@
 //  what `AGENTS.md` asks of stored data. It also fails when a remote agent is looked up by an address other than the
 //  one Herdr gave it.
 
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, lstatSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { expect, failures } from "./gate.mjs";
 
-const { FOLDERS_FILE, HOME, asked, files, hooks, logged, notified, remoteFiles, setChecking, sharedState } = await import("herdr");
-const { MIGRATIONS, migrate, unusable, upgradeFiles, writeJson } = await import("../mods/folders/migrations.js");
+const { FOLDERS_FILE, HOME, asked, files, hooks, logged, machineHome, notified, oldRemoteFiles, remoteFiles, setChecking, sharedState } = await import("herdr");
+// The `herdr-mods` rename runs as the mods load; it is held back here until this computer's first folders read has
+//  had its chance to start.
+/** @type {string[]} */
+const order = [];
+/** @type {() => void} */
+let release = () => {};
+const held = new Promise((resolve) => { release = () => resolve(null); });
+hooks.exec = (command, args) => {
+  if (!args[1]?.includes("herdr-mods")) return null;
+  return held.then(() => { order.push("rename"); return { code: 0, stdout: "", stderr: "" }; });
+};
+const { MIGRATIONS, message, migrate, unusable, upgradeFiles, writeJson } = await import("../mods/folders/migrations.js");
 const { readFolders, readSettled, saveFolders } = await import("../mods/folders/store.js");
 const { readSettings, settingsProblem } = await import("../mods/folders/handoff.js");
 const { STATE, checkUpdate } = await import("../mods/folders/update.js");
 const { agentSession } = await import("../mods/folders/sessions.js");
+
+const firstRead = readFolders(null).then(() => order.push("read"));
+await new Promise((resolve) => setTimeout(resolve, 20));
+release();
+await firstRead;
+hooks.exec = null;
+expect("this computer's first folders read waits for the herdr-mods rename", order, ["rename", "read"]);
 
 const SETTINGS = `${HOME}/.config/herdr-kai/settings.json`;
 const OLD_FOLDERS = {
@@ -26,8 +46,10 @@ const OLD_FOLDERS = {
 function reset(start) {
   files.clear();
   remoteFiles.clear();
+  oldRemoteFiles.clear();
   sharedState.clear();
   hooks.afterRead = null;
+  hooks.beforeSh = null;
   notified.length = 0;
   for (const [path, text] of Object.entries(start)) files.set(path, text);
 }
@@ -94,7 +116,7 @@ expect("the same typo again after a fix: a second toast", notified.length, 2);
 
 reset({ [FOLDERS_FILE]: JSON.stringify({ list: [], of: {}, archive: { a1: {} }, at: 5, version: 3 }) });
 await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
-expect("a folders file of the wrong shape: left as it was, a toast names the key", [stored()?.pins, notified.map((/** @type {any} */ toast) => toast.body)], [undefined, ["~/.config/herdr-space-folders.json: its \"archive\" is not a list. Until it is fixed, changes made here are not saved."]]);
+expect("a folders file of the wrong shape: left as it was, a toast names the key", [stored()?.pins, notified.map((/** @type {any} */ toast) => toast.body)], [undefined, ["~/.config/herdr-kai/folders.json: its \"archive\" is not a list. Until it is fixed, changes made here are not saved."]]);
 
 /** @type {[string, unknown, string][]} */
 const WRONG = [
@@ -110,7 +132,7 @@ for (const [name, data, why] of WRONG) {
   await readFolders(null);
   reset({ [FOLDERS_FILE]: JSON.stringify(data) });
   await saveFolders(null, (folders) => ({ ...folders, pins: { s1: "/w" } }));
-  expect(`${name}: left as it was, a toast says why`, [files.get(FOLDERS_FILE), notified.map((/** @type {any} */ toast) => toast.body)], [JSON.stringify(data), [`~/.config/herdr-space-folders.json: ${why}. Until it is fixed, changes made here are not saved.`]]);
+  expect(`${name}: left as it was, a toast says why`, [files.get(FOLDERS_FILE), notified.map((/** @type {any} */ toast) => toast.body)], [JSON.stringify(data), [`~/.config/herdr-kai/folders.json: ${why}. Until it is fixed, changes made here are not saved.`]]);
 }
 
 reset({ [FOLDERS_FILE]: JSON.stringify({ list: [{ id: "f1", name: "work" }], of: {}, archive: [], at: 5, version: 3 }) });
@@ -119,7 +141,7 @@ await saveFolders(null, (folders) => {
   if (folders.list.length) throw new Error("a change that cannot apply");
   return folders;
 });
-expect("a change that throws on the file as read: a toast names the file", notified.map((/** @type {any} */ toast) => toast.body), ["~/.config/herdr-space-folders.json: a change that cannot apply"]);
+expect("a change that throws on the file as read: a toast names the file", notified.map((/** @type {any} */ toast) => toast.body), ["~/.config/herdr-kai/folders.json: a change that cannot apply"]);
 
 reset({});
 hooks.afterRead = () => {
@@ -201,6 +223,91 @@ hooks.afterRead = () => {
 };
 await saveFolders("box", (data) => ({ ...data, pins: { s1: "/w" } }));
 expect("a machine that does not answer: its file stays, a toast says so", [box(), notified.length], [SAVED, 1]);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+expect("a file at the old path: moved, then read", [(await readFolders("box"))?.list, box(), oldRemoteFiles.has("box")], [SAVED.list, SAVED, false]);
+
+reset({});
+remoteFiles.set("box", JSON.stringify(SAVED));
+oldRemoteFiles.set("box", JSON.stringify(OLD_FOLDERS));
+expect("a file at both paths: the new one read, the old one left", [(await readFolders("box"))?.list, box(), oldRemoteFiles.get("box")], [SAVED.list, SAVED, JSON.stringify(OLD_FOLDERS)]);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+setChecking(true);
+const checked = await readFolders("box");
+setChecking(false);
+expect("under herdr-app check: a file at the old path is not moved", [checked?.list, remoteFiles.has("box"), oldRemoteFiles.get("box")], [[], false, JSON.stringify(SAVED)]);
+
+reset({});
+hooks.beforeSh = (at) => {
+  mkdirSync(`${at}/dotfiles`);
+  writeFileSync(`${at}/dotfiles/folders.json`, JSON.stringify(SAVED));
+  symlinkSync("../dotfiles/folders.json", `${at}/.config/herdr-space-folders.json`);
+};
+const linked = (await readFolders("box"))?.list;
+const dotfile = readFileSync(`${machineHome("box")}/dotfiles/folders.json`, "utf8");
+const link = lstatSync(`${machineHome("box")}/.config/herdr-space-folders.json`, { throwIfNoEntry: false })?.isSymbolicLink();
+expect("an old path that is a link: its content copied to the new path, the link and its file left", [linked, box(), dotfile, link], [SAVED.list, SAVED, JSON.stringify(SAVED), true]);
+
+reset({});
+hooks.beforeSh = (at) => symlinkSync("../dotfiles/gone.json", `${at}/.config/herdr-space-folders.json`);
+const dangling = await readFolders("box").then(() => "read", message);
+expect("an old path that is a dangling link: the read fails, never reads as no file", dangling.startsWith("it could not be read"), true);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+hooks.beforeSh = (at) => {
+  mkdirSync(`${at}/.config/herdr-kai`);
+  symlinkSync("../../dotfiles/folders.json", `${at}/.config/herdr-kai/folders.json`);
+};
+const pointed = await readFolders("box").then(() => "read", message);
+const kept = lstatSync(`${machineHome("box")}/.config/herdr-kai/folders.json`, { throwIfNoEntry: false })?.isSymbolicLink();
+expect("a new path that is a dangling link: the read fails and says so, nothing is moved over it", [pointed.startsWith("it could not be read"), pointed.includes("is a link to a missing file"), kept, oldRemoteFiles.get("box")], [true, true, true, JSON.stringify(SAVED)]);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+hooks.beforeSh = (at) => chmodSync(`${at}/.config`, 0o555);
+const refused = await readFolders("box").then(() => "read", message);
+chmodSync(`${machineHome("box")}/.config`, 0o755);
+expect("a move that fails: the read fails with the reason, never reads as no file", [refused.startsWith("it could not be read"), oldRemoteFiles.get("box")], [true, JSON.stringify(SAVED)]);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+const realMv = spawnSync("sh", ["-c", "command -v mv"], { encoding: "utf8" }).stdout.trim();
+const path = process.env.PATH;
+hooks.beforeSh = (at) => {
+  mkdirSync(`${at}/bin`);
+  writeFileSync(`${at}/bin/mv`, `#!/bin/sh\n${realMv} "$@"\nexit 1\n`, { mode: 0o755 });
+};
+process.env.PATH = `${machineHome("box")}/bin:${path}`;
+const raced = await readFolders("box").then((data) => data?.list, message);
+process.env.PATH = path;
+expect("a move another read finished first: the read goes on with the moved file", [raced, box()], [SAVED.list, SAVED]);
+
+reset({});
+const LATER = { ...SAVED, list: [{ id: "f9", name: "saved meanwhile" }] };
+const realCp = spawnSync("sh", ["-c", "command -v cp"], { encoding: "utf8" }).stdout.trim();
+hooks.beforeSh = (at) => {
+  mkdirSync(`${at}/dotfiles`);
+  writeFileSync(`${at}/dotfiles/folders.json`, JSON.stringify(SAVED));
+  symlinkSync("../dotfiles/folders.json", `${at}/.config/herdr-space-folders.json`);
+  mkdirSync(`${at}/bin`);
+  writeFileSync(`${at}/bin/cp`, `#!/bin/sh\n${realCp} "$@"\nprintf '%s' '${JSON.stringify(LATER)}' > "$HOME/.config/herdr-kai/folders.json"\n`, { mode: 0o755 });
+};
+process.env.PATH = `${machineHome("box")}/bin:${path}`;
+const overtaken = await readFolders("box").then((data) => data?.list, message);
+process.env.PATH = path;
+const left = readdirSync(`${machineHome("box")}/.config/herdr-kai`);
+expect("a linked old path another read and a save overtook: the saved file stays, no copy is left", [overtaken, box(), left], [LATER.list, LATER, ["folders.json"]]);
+
+reset({});
+hooks.exec = () => ({ code: 1, stdout: "", stderr: "Permission denied" });
+const unread = await readFolders(null).then(() => "read", message);
+await saveFolders(null, (data) => data);
+hooks.exec = null;
+expect("this computer's folders file that cannot be read: the read fails and one toast says changes are not saved", [unread.startsWith("it could not be read"), notified.length], [true, 1]);
 
 reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
 await readSettled(null);

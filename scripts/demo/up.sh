@@ -14,7 +14,7 @@ for tool in xvfb-run herdr-app hc jq git just; do
 done
 [ -e "$demo" ] && { echo "up.sh: $demo already exists, run just demo-down first" >&2; exit 1; }
 
-mkdir -p "$demo/run" "$demo/home/.config" "$demo/remotes"
+mkdir -p "$demo/run" "$demo/home/.config/herdr-kai" "$demo/remotes"
 chmod 700 "$demo/run"
 code="$demo/home/code"
 for repository in acme-api acme-web blog dotfiles; do
@@ -48,7 +48,7 @@ jq -n --arg code "$code" --argjson now "$now" '{
          tabs: [{name: null, cwd: "\($code)/acme-web", terminal: null, session: null}]}
     ],
     colors: {}, pins: {}, at: 1
-}' > "$demo/home/.config/herdr-space-folders.json"
+}' > "$demo/home/.config/herdr-kai/folders.json"
 printf '%s\n' "PS1='\\w \\$ '" > "$demo/home/.bashrc"
 
 app="$demo/home/.config/herdr-app"
@@ -84,7 +84,7 @@ for repository in acme-api acme-web blog dotfiles; do
     sandbox herdr-app "do" space.new --name "$repository" --folder "$code/$repository" > /dev/null
 done
 
-folders="$demo/home/.config/herdr-space-folders.json"
+folders="$demo/home/.config/herdr-kai/folders.json"
 spaces=$(sandbox herdr-app ls | jq -c '[.spaces[] | select(.name | IN("acme-api", "acme-web", "blog", "dotfiles"))
     | {key: .id, value: (if .name | startswith("acme-") then "f1" else "f2" end)}] | from_entries')
 jq --argjson of "$spaces" --argjson at "$(date +%s%3N)" '.of = $of | .at = $at' "$folders" > "$folders.tmp" && mv "$folders.tmp" "$folders"

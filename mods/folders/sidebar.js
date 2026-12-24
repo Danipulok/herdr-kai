@@ -14,7 +14,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, openOverlay, hc, terminals, watchFolder, home, nextCommand } from "herdr";
-import { JOB, agents, folders, key, layout, localId, machines, panes, pin, readSettled, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
+import { FILE, JOB, agents, folders, key, layout, localId, machines, panes, pin, readSettled, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
 import { archive, forget } from "./archive.js";
 import { keepChats } from "./recovery.js";
 import { Repos, pull } from "./git.js";
@@ -189,6 +189,7 @@ export class Sidebar {
     //  would replace one the file holds.
     /** @type {Set<string>} */
     this.loaded = new Set();
+    this.watching = false;
     cx.timer.every(1000, (cx) => readingOnce(() => this.pinAgentSpaces(spaces(), cx)));
     cx.timer.every(1000, () => readingOnce(() => this.keepChats()));
     this.refreshMachines(cx);
@@ -214,7 +215,10 @@ export class Sidebar {
       await checkUpdate();
     });
     cx.timer.every(60 * 60 * 1000, (cx) => cx.spawn(async () => checkUpdate()));
-    cx.timer.every(15000, cx => this.loadFolders(cx));
+    cx.timer.every(15000, (cx) => {
+      this.loadFolders(cx);
+      this.watchFolders(cx);
+    });
     this.watchFolders(cx);
     // Refresh only when the refs could have changed (see `Repos.due` in `git.js`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
@@ -372,16 +376,21 @@ export class Sidebar {
   // ---- folders ----
 
   // This computer's file at once when another program changes it; a batch
-  //  naming the folder itself means anything in it may have changed.
+  //  naming the folder itself means anything in it may have changed. A watch that
+  //  fails, as on a folder not made yet, is started again by the 15s timer.
   /** @param {Context} cx */
   watchFolders(cx) {
-    const dir = `${home()}/.config`, file = `${dir}/herdr-space-folders.json`;
+    if (this.watching) return;
+    const file = `${home()}${FILE.slice(1)}`, dir = file.replace(/\/[^/]*$/, "");
+    this.watching = true;
     cx.spawn(async (cx) => {
       for (;;) {
         const changed = await watchFolder(dir).catch(() => null);
-        if (changed === null) return;
+        if (changed === null) break;
         if (changed.some((path) => path === file || path === dir)) this.loadFolders(cx);
       }
+
+      this.watching = false;
     });
   }
 

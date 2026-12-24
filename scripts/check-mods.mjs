@@ -1279,7 +1279,7 @@ const CASES = {
     expect("A key that is no variable name, or whose value is no text, is not offered",
       Object.keys(pathVars({ path_vars: /** @type {any} */ ({ "PROJECTS-DIR": "~/Projects", OK: "/srv", N: 1 }) })), ["OK", "HOME_DIR"]);
     expect("A variable another machine lacks is named with that machine's file", unknownVar("{PROJECTS_DIR}/x", "box"),
-      '{PROJECTS_DIR} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-space-folders.json on box.');
+      '{PROJECTS_DIR} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-kai/folders.json on box.');
     expect("A value ending in / fills in without a doubled slash", rule("{P}/web", pathVars({ path_vars: { P: "~/Projects/" } }))?.test("/home/me/Projects/web"), true);
 
     hooks.exec = (command, args) => {
@@ -1313,8 +1313,8 @@ const CASES = {
     dialog.saveFolder(cx);
     await cx.settle();
     expect("Save refuses a variable that is not named, or that uses itself, and says which", [unknown, dialog.problem, closed], [
-      '{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-space-folders.json.',
-      '{LOOP} uses itself in "path_vars" of ~/.config/herdr-space-folders.json, so it has no folder.',
+      '{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-kai/folders.json.',
+      '{LOOP} uses itself in "path_vars" of ~/.config/herdr-kai/folders.json, so it has no folder.',
       [],
     ]);
 
@@ -1322,7 +1322,7 @@ const CASES = {
     dialog.match.type("{NOPE}/web", cx);
     dialog.saveFolder(cx);
     expect("Rules of their own are refused at once when they name an unknown variable", [dialog.problem, closed],
-      ['{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-space-folders.json.', []]);
+      ['{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-kai/folders.json.', []]);
     dialog.match.type("", cx);
 
     const template = `${HOME}/tpl/{{name}}`;

@@ -65,7 +65,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
   - Restoring an agent's chat from the archive: as in Mod settings, resume it, or start a new one.
   - Tab and Shift+Tab move between fields; Up, Down and Tab pick a completion.
 - Delete a folder and its spaces go where the other folders' rules put them.
-- The folders live in the file [herdr-space-folders](https://github.com/jankeesvw/herdr-space-folders) uses, so folders made with that mod show up here; its path is under [Configuration](#configuration).
+- The folders live in `~/.config/herdr-kai/folders.json`, on each machine its own; a file at the old path `~/.config/herdr-space-folders.json` is moved there the first time the mods read it. If the old path is a link (to a dotfiles repo, say), its content is copied instead and the link is left alone, so point your link at the new path.
 
 </details>
 
@@ -227,7 +227,7 @@ A space dragged into a folder by hand stays there, whatever the rules say. A fol
 
 ### Path variables
 
-As in an IDE, a path can start from a named directory instead of the root: `{PROJECTS_DIR}/acme` in Start new spaces in, in Collect spaces from, and in a space's Folder. `{HOME_DIR}` is always home; name your own under `path_vars` in that machine's `~/.config/herdr-space-folders.json`:
+As in an IDE, a path can start from a named directory instead of the root: `{PROJECTS_DIR}/acme` in Start new spaces in, in Collect spaces from, and in a space's Folder. `{HOME_DIR}` is always home; name your own under `path_vars` in that machine's `~/.config/herdr-kai/folders.json`:
 
 ```json
 {
@@ -319,7 +319,7 @@ How often, or 0 for never, is Update check in [Mod settings](#settings). See Upd
 
 | Path | Holds |
 | --- | --- |
-| `~/.config/herdr-space-folders.json` | Folders, rules, colors, restore choices, archived spaces and path variables (`path_vars`); re-read every 15 seconds and on change; a change made by hand or by another program wins, and deleting it while Herdr runs starts over with no folders; one that does not parse or holds the wrong shape is left as it is, with a toast that changes are not saved until it is fixed |
+| `~/.config/herdr-kai/folders.json` | Folders, rules, colors, restore choices, archived spaces and path variables (`path_vars`); re-read every 15 seconds and on change; a change made by hand or by another program wins, and deleting it while Herdr runs, with no file left at the old path `~/.config/herdr-space-folders.json`, starts over with no folders; one that does not parse or holds the wrong shape is left as it is, with a toast that changes are not saved until it is fixed |
 | `~/.config/herdr-app/` (or `$XDG_CONFIG_HOME/herdr-app`) | The deployed mods and layout, `keys.json`, `settings.json` |
 | `~/.local/state/herdr-kai/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-kai`) | The notification log, one JSON line each, the newest 2000 to 2400 kept. See Agents. |
 | `~/.cache/herdr-kai/<version>` (or `$XDG_CACHE_HOME/herdr-kai`) | Releases Update downloaded |
@@ -374,7 +374,7 @@ Coming from 2.x, whose layout was `my-t3` on top of the herdr-t3 mods, `just dep
    jq 'del(.sounds.done)' ~/.config/herdr-app/settings.json > settings.tmp && mv settings.tmp ~/.config/herdr-app/settings.json
    ```
 
-What the mods kept stays: your folders in `~/.config/herdr-space-folders.json`, your settings and agents in `~/.config/herdr-kai/`, the notification log in `~/.local/state/herdr-kai/`, downloaded releases in `~/.cache/herdr-kai/`, the inbox's saved state in `~/.config/herdr-app/data/inbox/` and the sizes and theme you set on the layout in `~/.config/herdr-app/layouts/.state/herdr-kai.json`. Delete them too if you want them gone, the folders file only if no other mod uses it. A move from `my-t3` also leaves `layouts/my-t3.json`, the `layout:my-t3` keys and the `t3-*` mods, the way back to 2.x.
+What the mods kept stays: your folders, settings and agents in `~/.config/herdr-kai/`, the notification log in `~/.local/state/herdr-kai/`, downloaded releases in `~/.cache/herdr-kai/`, the inbox's saved state in `~/.config/herdr-app/data/inbox/` and the sizes and theme you set on the layout in `~/.config/herdr-app/layouts/.state/herdr-kai.json`. Delete them too if you want them gone. A move from `my-t3` also leaves `layouts/my-t3.json`, the `layout:my-t3` keys and the `t3-*` mods. Going back to 2.x shows no folders, since 2.x reads the folders file only at its old path `~/.config/herdr-space-folders.json`.
 
 ## Where the code comes from
 
