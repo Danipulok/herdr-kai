@@ -1,5 +1,5 @@
 // The sidebar's footer, one row of two buttons: Settings, opening Herdr's own settings window, with a dot while a Herdr update is ready to
-//  install, as `t3-chrome`'s footer drew it; and Mod settings, opening the mods' Settings dialog.
+//  install; and Mod settings, opening the mods' Settings dialog.
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";

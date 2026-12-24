@@ -129,7 +129,7 @@ export default class Agents extends View {
     });
   }
 
-  // Shared with the inbox (t3-inbox): one set of pins.
+  // Shared with the inbox (`inbox`): one set of pins.
   get pins() {
     return /** @type {string[]} */ (shared("agents.pins") ?? []);
   }
@@ -358,7 +358,7 @@ export default class Agents extends View {
     const folderGroups = sort.id === "folder" ? this.byFolder(rest) : null;
     if (folderGroups) rest = folderGroups.flatMap((g) => g.members);
     list = [...pinned, ...rest];
-    // Only while this list shows: the inbox (t3-inbox) sets its own.
+    // Only while this list shows: the inbox (`inbox`) sets its own.
     /** @type {(n: LayoutNode | undefined) => LayoutNode | undefined} */
     const find = (n) => n?.id === "sidebar-lists" ? n : (n?.children ?? []).map(find).find(Boolean);
     if (find(/** @type {LayoutNode} */ (layout()))?.active !== "inbox") setAgentOrder(list.map((a) => a.address));
