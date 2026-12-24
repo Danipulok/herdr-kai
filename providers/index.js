@@ -28,7 +28,7 @@ import letta from "./letta.js";
 import aider from "./aider.js";
 
 /**
- * @typedef {{ run: string, session: string, folder?: string, title?: string, titlePrefix?: string,
+ * @typedef {{ run: string, session: string, folder?: string, title?: string, title_prefix?: string,
  *   pick?: "title", where?: Record<string, unknown> }} Find
  * @typedef {{ background: string, workflows: string[][] }} Background
  * @typedef {{ match?: string[], fresh: string[], resume?: string[], continue?: string[], env?: string[], find?: Find,

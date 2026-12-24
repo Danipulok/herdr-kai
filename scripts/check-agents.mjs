@@ -7,7 +7,7 @@ import { valid } from "../mods/folders/agent-shape.js";
 import { PROVIDERS, STOCK } from "../providers/index.js";
 
 const KEYS = ["match", "fresh", "resume", "continue", "env", "find", "background", "title", "sessionLabel"];
-const FIND_KEYS = ["run", "session", "folder", "title", "titlePrefix", "pick", "where"];
+const FIND_KEYS = ["run", "session", "folder", "title", "title_prefix", "pick", "where"];
 
 /** @param {Record<string, any>} provider */
 const unknown = (provider) => [

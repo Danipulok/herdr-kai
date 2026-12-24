@@ -31,13 +31,13 @@ export async function archive(s, folder) {
 
   const spaceId = localId(s), kept = folders(machine);
   const entry = {
-    id: `a${Date.now().toString(36)}`, name: s.named ? s.name : null, label: s.name, folder, at: Date.now(),
+    id: `a${Date.now().toString(36)}`, name: s.named ? s.name : null, label: s.name, folder, archived_at: Date.now(),
     restore: kept.restores?.[spaceId] ?? null, color: kept.colors?.[spaceId] ?? null, pin: kept.pins?.[spaceId] ?? null, tabs,
   };
   saveFolders(machine, (f) => {
-    const { [spaceId]: _, ...of } = f.of, { [spaceId]: _mode, ...restores } = f.restores ?? {};
+    const { [spaceId]: _, ...folderBySpace } = f.folder_by_space, { [spaceId]: _mode, ...restores } = f.restores ?? {};
     const { [spaceId]: _color, ...colors } = f.colors ?? {}, { [spaceId]: _pin, ...pins } = f.pins ?? {};
-    return { ...f, of, restores, colors, pins, archive: [...(f.archive ?? []), entry] };
+    return { ...f, folder_by_space: folderBySpace, restores, colors, pins, archive: [...(f.archive ?? []), entry] };
   });
   run("space.close", { id: s.id, confirmed: true });
 }

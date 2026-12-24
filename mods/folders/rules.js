@@ -61,11 +61,11 @@ function deepest(list, score) {
 // the folder whose rules reach deepest into the folder it works in.
 /**
  * @param {Space} s
- * @param {{ list: Folder[], of: Record<string, string>, path_vars?: Record<string, string> }} data
+ * @param {{ list: Folder[], folder_by_space: Record<string, string>, path_vars?: Record<string, string> }} data
  * @param {Pane[]} ps
  */
 export function folderOf(s, data, ps) {
-  const { list, of } = data, id = of[localId(s)];
+  const { list, folder_by_space: folderBySpace } = data, id = folderBySpace[localId(s)];
   if (id !== undefined) return list.some((f) => f.id === id) ? id : null;
   const vars = pathVars(data);
   return deepest(list, (f) => reach(f, place(s, ps), vars));

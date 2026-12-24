@@ -446,11 +446,11 @@ export class Sidebar {
     const s = spaces()[index], machine = s?.machine ?? null, f = folders(machine);
     if (!s || (id && !f.list.some((x) => x.id === id))) return;
     saveFolders(machine, (data) => {
-      const of = { ...data.of };
-      if (id) of[localId(s)] = id;
-      else if (folderOf(s, data, panes())) of[localId(s)] = "";
-      else delete of[localId(s)];
-      return { ...data, of };
+      const folderBySpace = { ...data.folder_by_space };
+      if (id) folderBySpace[localId(s)] = id;
+      else if (folderOf(s, data, panes())) folderBySpace[localId(s)] = "";
+      else delete folderBySpace[localId(s)];
+      return { ...data, folder_by_space: folderBySpace };
     });
   }
 
@@ -479,7 +479,7 @@ export class Sidebar {
 
     saveFolders(want.machine, (data) => ({
       ...data,
-      ...(inFolder && want.id ? { of: { ...data.of, [spaceId]: want.id } } : {}),
+      ...(inFolder && want.id ? { folder_by_space: { ...data.folder_by_space, [spaceId]: want.id } } : {}),
       ...Object.fromEntries(own.map(([map, value]) => [map, { ...data[map], [spaceId]: value }])),
     }));
     return fresh.id;
@@ -523,8 +523,8 @@ export class Sidebar {
    */
   settle(sp, s, from) {
     const f = folders(from.machine), folder = from.folder;
-    if (folder && f.of[localId(s)] === undefined && f.list.some((x) => x.id === folder)) {
-      saveFolders(from.machine, (data) => ({ ...data, of: { ...data.of, [localId(s)]: folder } }));
+    if (folder && f.folder_by_space[localId(s)] === undefined && f.list.some((x) => x.id === folder)) {
+      saveFolders(from.machine, (data) => ({ ...data, folder_by_space: { ...data.folder_by_space, [localId(s)]: folder } }));
     }
     const i = sp.findIndex((w) => w.id === from.id), j = sp.findIndex((w) => w.id === s.id);
     if (i >= 0 && j >= 0 && j !== i + 1) run("space.move", { id: s.id, index: j > i ? i + 2 : i + 1 });
@@ -975,7 +975,7 @@ export class Sidebar {
         .child(initial(e.label)))
       .child(div().flex_1().min_w(0).truncate().child(e.label))
       .child(this.hovered === e.id ? this.restoreTool(machine, e, t)
-        : div().flex_none().text_size(11).text_color(t.dim).child(ago(e.at)));
+        : div().flex_none().text_size(11).text_color(t.dim).child(ago(e.archived_at)));
   }
 
   // Restores the way the entry's folder says; with Shift, the other way.

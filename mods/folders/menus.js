@@ -40,7 +40,7 @@ export function deleteFolder(machine, id) {
   saveFolders(machine, (f) => ({
     ...f,
     list: f.list.filter((x) => x.id !== id),
-    of: Object.fromEntries(Object.entries(f.of).filter(([, v]) => v !== id)),
+    folder_by_space: Object.fromEntries(Object.entries(f.folder_by_space).filter(([, v]) => v !== id)),
     archive: (f.archive ?? []).map((e) => e.folder === id ? { ...e, folder: null } : e),
   }));
 }

@@ -40,14 +40,14 @@ jq -n --arg code "$code" --argjson now "$now" '{
         {id: "f1", name: "acme", folded: false, path: "~/code", match: "~/code/acme-*", color: "ansi4"},
         {id: "f2", name: "personal", folded: false, path: "~/code", match: "~/code/blog, ~/code/dotfiles", color: "ansi3"}
     ],
-    of: {},
+    folder_by_space: {},
     archive: [
-        {id: "a1", name: "acme-billing", label: "acme-billing", folder: "f1", at: ($now - 3 * 86400000), color: "ansi5",
+        {id: "a1", name: "acme-billing", label: "acme-billing", folder: "f1", archived_at: ($now - 3 * 86400000), color: "ansi5",
          tabs: [{name: null, cwd: "\($code)/acme-api", terminal: null, session: null}]},
-        {id: "a2", name: "acme-onboarding", label: "acme-onboarding", folder: "f1", at: ($now - 5 * 3600000),
+        {id: "a2", name: "acme-onboarding", label: "acme-onboarding", folder: "f1", archived_at: ($now - 5 * 3600000),
          tabs: [{name: null, cwd: "\($code)/acme-web", terminal: null, session: null}]}
     ],
-    colors: {}, pins: {}, at: 1
+    colors: {}, pins: {}, version: 4
 }' > "$demo/home/.config/herdr-kai/folders.json"
 printf '%s\n' "PS1='\\w \\$ '" > "$demo/home/.bashrc"
 
@@ -87,7 +87,7 @@ done
 folders="$demo/home/.config/herdr-kai/folders.json"
 spaces=$(sandbox herdr-app ls | jq -c '[.spaces[] | select(.name | IN("acme-api", "acme-web", "blog", "dotfiles"))
     | {key: .id, value: (if .name | startswith("acme-") then "f1" else "f2" end)}] | from_entries')
-jq --argjson of "$spaces" --argjson at "$(date +%s%3N)" '.of = $of | .at = $at' "$folders" > "$folders.tmp" && mv "$folders.tmp" "$folders"
+jq --argjson spaces "$spaces" '.folder_by_space = $spaces' "$folders" > "$folders.tmp" && mv "$folders.tmp" "$folders"
 
 # Three agents through OSC 7501, Herdr's status protocol: working in acme-api, waiting for you in acme-web, done in blog.
 #  https://github.com/herdrdev/herdr-core/blob/b63ecbd1e6b6a7d63fb7bcf40f268930417723ba/README.md?plain=1#L101

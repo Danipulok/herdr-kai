@@ -9,16 +9,16 @@
  *   match?: string | null, restore?: string | null }} Folder
  * @typedef {{ name: string | null, cwd: string | null, live: string | null, agent: string | null,
  *   session: string | null, env?: Record<string, string | null> }} ArchivedTab
- * @typedef {{ id: string, name: string | null, label: string, folder: string | null, at: number,
+ * @typedef {{ id: string, name: string | null, label: string, folder: string | null, archived_at: number,
  *   restore: string | null, color: string | null, pin: string | null, tabs: ArchivedTab[] }} Archived
- * @typedef {{ list: Folder[], of: Record<string, string>, archive: Archived[], colors?: Record<string, string>,
- *   pins?: Record<string, string>, restores?: Record<string, string>, path_vars?: Record<string, string>, at: number,
+ * @typedef {{ list: Folder[], folder_by_space: Record<string, string>, archive: Archived[], colors?: Record<string, string>,
+ *   pins?: Record<string, string>, restores?: Record<string, string>, path_vars?: Record<string, string>,
  *   version?: number }} Folders
  */
 
 // An agent entry, from `providers/` or the user's `agents.json`, as Agent commands in the README describes it.
 /**
- * @typedef {{ run: string | string[], session: string, folder?: string, title?: string, titlePrefix?: string,
+ * @typedef {{ run: string | string[], session: string, folder?: string, title?: string, title_prefix?: string,
  *   pick?: "title", where?: Record<string, unknown> }} AgentFind
  * @typedef {{ type?: string, match?: string[], fresh: string[], resume?: string[], continue?: string[],
  *   env?: string[], find?: AgentFind }} Agent

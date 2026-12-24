@@ -98,7 +98,7 @@ async function chats(machine, find, { shell, folder, title }, { pid, names, env 
 }
 
 // The chat `find` is sure of: the first one `run` prints, or with `pick` "title" the only one of the terminal's folder
-//  whose title the terminal shows after `titlePrefix`; null with none.
+//  whose title the terminal shows after `title_prefix`; null with none.
 /**
  * @param {string | null} machine
  * @param {AgentFind} find
@@ -108,7 +108,7 @@ async function chats(machine, find, { shell, folder, title }, { pid, names, env 
 async function lookup(machine, find, where, agent) {
   const found = await chats(machine, find, where, agent);
 
-  const prefix = find.titlePrefix ?? "";
+  const prefix = find.title_prefix ?? "";
   const shown = where.title?.startsWith(prefix) ? where.title.slice(prefix.length) : where.title;
   /** @param {unknown} item */
   const here = (item) => !find.folder || field(item, find.folder) === where.folder;

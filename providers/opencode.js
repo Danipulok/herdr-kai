@@ -11,7 +11,7 @@ export default {
     session: "id",
     folder: "directory",
     title: "title",
-    titlePrefix: "OC | ",
+    title_prefix: "OC | ",
     pick: "title",
   },
   // OpenCode's title is "OC | <session>".
