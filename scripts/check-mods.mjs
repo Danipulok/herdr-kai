@@ -1,4 +1,4 @@
-// Fails when a dialog, a menu, a pane header, the finish alerts or the chat lookup stops doing what a review once found broken by
+// Fails when a dialog, a menu, the new tab menu, a pane header, the finish alerts or the chat lookup stops doing what a review once found broken by
 //  hand: each case loads the mods in its own Node process, so the module state one case leaves (the settings read, the
 //  folders copy, the finish list) never decides the next. `node scripts/check-mods.mjs <case>` runs one case
 //  against the copies of `providers/` that `just _providers` makes.
@@ -288,6 +288,46 @@ const CASES = {
 
     host.props = { pane: "missing" };
     expect("A pane that is gone draws nothing", gpui.byId(head.render(), "pane-head-p2"), null);
+  },
+
+  async "new-tab"() {
+    const { default: NewTab } = await import("../mods/new-tab/main.js");
+    host.spaces = [
+      { id: "s1", name: "web", folder: "/w/web", machine: null, active: false, tabs: [] },
+      { id: "s2", name: "api", folder: "/w/api", machine: null, active: true, tabs: [] },
+    ];
+    host.props = { overlay: "ov" };
+    host.layout = { id: "root", children: [{ id: "view", active: "agent" }] };
+    const menu = new NewTab();
+    menu.init();
+    const cx = gpui.context();
+    herdr.sharedState.set("space.colors", { s1: "ansi3" });
+    /** @param {string} id */
+    const fills = (id) => [...gpui.walk(gpui.byId(menu.render(), id))].map((el) => el.props?.bg).filter(Boolean);
+    expect("Each space's avatar takes its own colour, the default where it has none", [fills("space-s1").includes("#e3814f"), fills("space-s2").includes("#22a99a")], [true, true]);
+    herdr.sharedState.delete("space.colors");
+    expect("The shown space comes first, then New space, then the rest", gpui.text(menu.render()).split(" | ").filter((s) => ["api", "web", "New space"].includes(s)), ["api", "New space", "web"]);
+
+    click(menu.render(), "space-s1");
+    expect("A space picked closes the menu, leaves the agent view and opens a tab there", [closed.splice(0), actions.splice(0)],
+      [["ov"], [["layout.select", { stack: "view", child: "main" }], ["tab.new", { space: "s1" }]]]);
+
+    host.layout = {};
+    menu.input.type("new", cx);
+    menu.input.emit("submit", cx);
+    expect("Typing filters the rows, and Enter takes the first left", actions.splice(0), [["space.new", undefined]]);
+
+    menu.input.type("", cx);
+    menu.render().handlers.on_key_down({ key: "2", modifiers: { platform: true } }, cx);
+    expect("⌘2 takes the second space, New space aside", actions.splice(0), [["tab.new", { space: "s1" }]]);
+
+    menu.render().handlers.on_key_down({ key: "up", modifiers: {} }, cx);
+    menu.input.emit("submit", cx);
+    expect("Up from the top wraps to the last row", actions.splice(0), [["tab.new", { space: "s1" }]]);
+
+    host.spaces = Array.from({ length: 10 }, (_, i) => ({ id: `n${i + 1}`, name: `space ${i + 1}`, folder: "/w", machine: null, active: false, tabs: [] }));
+    const marks = gpui.text(menu.render()).split(" | ").filter((s) => s.startsWith("⌘"));
+    expect("The first nine spaces show ⌘1 to ⌘9, the tenth none", [marks.length, marks.at(-1)], [9, "⌘9"]);
   },
 
   async "footer"() {

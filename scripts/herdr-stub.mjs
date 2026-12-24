@@ -137,6 +137,7 @@ export const terminals = () => host.terminals;
 export const layout = () => host.layout;
 export const focused = () => null;
 export const settings = () => ({});
+export const keys = () => [];
 export const updates = () => host.updates;
 export const pickFolder = async () => null;
 export const playSound = () => null;
