@@ -16,3 +16,4 @@ jsconfig.json
 /mods/*/providers/
 /mods/*/name.js
 /mods/*/tree.js
+/mods/*/colors.js

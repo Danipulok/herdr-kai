@@ -40,10 +40,10 @@ _load: _providers
     cmp mods/toast-filter/handoff.js mods/folders/handoff.js
 
 # A mod loads only files inside its own folder, so each mod that knows the agents gets its own copy of `providers/`,
-#  and each that names agents or reads their sub-agents its own copy of `shared/`.
+#  and each that names agents, reads their sub-agents or draws space colours its own copy of `shared/`.
 _providers:
     for mod in mods/folders mods/agent-list mods/tab-bar mods/pane-head; do rm -rf "$mod/providers" && cp -r providers "$mod/providers"; done
-    for mod in mods/agent-list mods/tab-bar mods/pane-head; do cp shared/*.js "$mod/"; done
+    for mod in mods/folders mods/agent-list mods/tab-bar mods/pane-head; do cp shared/*.js "$mod/"; done
 
 [group("docs")]
 [doc("Build the docs site into site/, failing on any warning")]
