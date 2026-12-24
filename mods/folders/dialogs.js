@@ -153,7 +153,6 @@ export class EditDialog {
     // The rules follow the start folder until they're given rules of their own.
     /** @type {boolean} */
     this.mirror = !f.match || f.match === f.path;
-    this.path.on("change", (_e, cx) => { if (this.mirror) { this.match.set_value(this.path.value()); cx.notify(); } });
     this.match.on("change", () => { this.mirror = this.match.value() === this.path.value(); });
     // The name follows the start folder's last part while it's still the default
     // (or already that part); typing a name of its own stops that.
@@ -161,7 +160,7 @@ export class EditDialog {
     const named = (n) => !n || n === NEW_FOLDER || n === this.pathName();
     /** @type {boolean} */
     this.nameMirror = named(this.name.value());
-    this.path.on("change", (_e, cx) => { this.follow(); cx.notify(); });
+    this.path.on("change", (_e, cx) => { this.followPath(); cx.notify(); });
     this.name.on("change", () => { this.nameMirror = named(this.name.value()); });
     this.name.set_selected_range({ start: 0, end: this.name.value().length });
     this.dialogFields("name", (cx) => this.saveFolder(cx), cx);
@@ -532,6 +531,15 @@ export class EditDialog {
     return lastPart(fillVars(this.path.value(), pathVars(folders(this.editing.machine))));
   }
 
+  // The rules, while they follow the start folder, and the name follow it here. Typing runs this through "change";
+  //  a hint taken or a folder chosen runs it directly, since `set_value` sends no "change". Without that call,
+  //  Tab on a hint left the rules at what had been typed before it.
+  //  https://github.com/herdrdev/herdr-app/blob/8fbd830d97137177d53f3383130c37193491cdd6/vendor/gpui-kit/crates/base/src/input/base/state.rs#L1331-L1333
+  followPath() {
+    if (this.mirror) this.match.set_value(this.path.value());
+    this.follow();
+  }
+
   // The name, while it follows the start folder, set to that folder's last part.
   follow() {
     const part = this.pathName();
@@ -590,6 +598,8 @@ export class EditDialog {
     parts[parts.length - 1] = (parts.length > 1 ? " " : "") + hint;
     const next = parts.join(",");
     input.set_value(next);
+    if (field === "path") this.followPath();
+    else this.mirror = next === this.path.value();
     input.set_selected_range({ start: next.length, end: next.length });
     input.focus();
     this.suggest(field, cx);
@@ -637,8 +647,7 @@ export class EditDialog {
       const picked = await pickFolder({ prompt: "Start new spaces in" });
       if (!picked) return;
       this.path.set_value(shortPath(picked));
-      if (this.mirror) this.match.set_value(this.path.value());
-      this.follow();
+      this.followPath();
       cx.notify();
     });
   }

@@ -113,10 +113,10 @@ export async function exec(command, args, options = {}) {
 /**
  * @type {{
  *   platform: string, active: boolean, props: Record<string, any>, agents: Record<string, any>[], terminals: Record<string, any>[],
- *   known: { key: string, name: string, installed: boolean }[], updates: { app: { ready: boolean } },
+ *   known: { key: string, name: string, installed: boolean }[], updates: { app: { ready: boolean } }, picked: string | null,
  * }}
  */
-export const host = { platform: "linux", active: true, props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } } };
+export const host = { platform: "linux", active: true, props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, picked: null };
 /** @type {unknown[]} */
 export const opened = [];
 /** @type {string[]} */
@@ -137,7 +137,7 @@ export const layout = () => ({});
 export const focused = () => null;
 export const settings = () => ({});
 export const updates = () => host.updates;
-export const pickFolder = async () => null;
+export const pickFolder = async () => host.picked;
 export const playSound = () => null;
 export const setAgentOrder = () => null;
 // Herdr's watchers never fire in a case.
