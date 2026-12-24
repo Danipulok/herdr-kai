@@ -27,7 +27,7 @@ const menu = (view, state) => ({ view: (t) => view(t, state) });
  * @returns {Screen}
  */
 function screenOf(cx) {
-  const { footer, update, settings, deleteFolder = null, deleteArchived = null, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
+  const { footer, update, settings, deleteFolder = null, deleteArchived = null, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, parent = null, overlay } = props() ?? {};
   if (footer) return { view: footerView };
   if (settings) return new SettingsDialog(overlay, cx);
   if (deleteFolder || deleteArchived) return new DeleteDialog({ folder: deleteFolder, archived: deleteArchived, machine, overlay });
@@ -36,7 +36,7 @@ function screenOf(cx) {
   if (archivedMenu) return menu(archivedMenuView, { id: archivedMenu, machine, overlay });
   if (archiveMenu) return menu(archiveMenuView, { folder, machine, overlay });
   if (spaceMenu) return menu(spaceMenuView, { id: spaceMenu, machine, git, folder, overlay });
-  if (edit || editSpace || editArchived) return new EditDialog({ edit, editSpace, editArchived, machine, fresh, overlay }, cx);
+  if (edit || editSpace || editArchived) return new EditDialog({ edit, editSpace, editArchived, machine, fresh, parent, overlay }, cx);
   return new Sidebar(cx);
 }
 

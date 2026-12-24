@@ -8,6 +8,7 @@ import { report } from "./agents.js";
 import { currentVersion, message, migrate, versionOf, writeFile } from "./migrations.js";
 
 /** @typedef {import("./types.js").Folders} Folders */
+/** @typedef {import("./types.js").Folder} Folder */
 
 // Each host read copies its value out of Herdr, and a render read the folders 61 times, spaces and
 //  panes once per section and the colors once per row: on a loaded machine that took a render past
@@ -56,8 +57,9 @@ export const setShared = (name, value) => {
 };
 
 // A machine's folders live in a file in its home, so every screen showing its
-// spaces shows the same folders: { list: [{ id, name, folded }], of: { spaceId:
-// folderId }, archive, at }, with space ids as that machine knows them. While this runs,
+// spaces shows the same folders: { list: [{ id, name, folded, parent }], of: { spaceId:
+// folderId }, archive, at }, with space ids as that machine knows them; `parent` is
+// the folder one sits in, left out at the top. While this runs,
 // shared state holds them per machine ("" is this computer), so the sidebar, a
 // folder's menu and its edit dialog see a change at once.
 const FILE = "~/.config/herdr-space-folders.json";
@@ -68,6 +70,85 @@ const where = (machine) => (machine ? `${FILE} on ${machine}` : FILE);
 export const all = () => /** @type {Record<string, Folders>} */ (shared("space-folders") ?? {});
 /** @param {string | null | undefined} machine */
 export const folders = (machine) => all()[key(machine)] ?? { list: [], of: {}, archive: [], colors: {}, at: 0 };
+// Folders in folders: three levels at most, so a 256px sidebar keeps room for the names.
+export const DEPTH = 3;
+/**
+ * @param {Folder} x
+ * @param {string | null | undefined} parent
+ * @returns {Folder}
+ */
+export const withParent = (x, parent) => {
+  const { parent: _, ...rest } = x;
+  return parent ? { ...rest, parent } : rest;
+};
+
+// Each folder's place: the folder it sits in (`up`, null at the top), how deep, what is in it. A parent that is gone,
+//  or a chain that loops back (written by hand, or by two screens at once), leaves it at the top.
+/** @param {Folder[]} list */
+export function nesting(list) {
+  const byId = new Map(list.map((x) => [x.id, x]));
+  /** @type {Map<string, string | null>} */
+  const up = new Map();
+  for (const f of list) {
+    const visited = new Set([f.id]);
+    let loops = false;
+    for (let at = byId.get(f.parent ?? ""); at; at = byId.get(at.parent ?? "")) {
+      if (visited.has(at.id)) { loops = true; break; }
+      visited.add(at.id);
+    }
+    up.set(f.id, !loops && f.parent && byId.has(f.parent) ? f.parent : null);
+  }
+  /** @param {string} id */
+  const depth = (id) => { let n = 0; for (let p = up.get(id); p; p = up.get(p)) n++; return n; };
+  /** @param {string} id */
+  const kids = (id) => list.filter((x) => up.get(x.id) === id);
+  /** @type {(id: string) => number} */
+  const height = (id) => 1 + Math.max(0, ...kids(id).map((x) => height(x.id)));
+  /**
+   * @param {string} id
+   * @param {string} top
+   */
+  const within = (id, top) => {
+    for (let p = /** @type {string | null | undefined} */ (id); p; p = up.get(p)) if (p === top) return true;
+    return false;
+  };
+  // The folders `id` can go in: not itself nor one inside it, with room under the cap for the folders in it.
+  /** @param {string} id */
+  const homesFor = (id) => list.filter((x) => !within(x.id, id) && depth(x.id) + 1 + height(id) <= DEPTH);
+  // Whether folder `from`, dragged onto `to`, may go next to it: into the folder `to` sits in, if any.
+  /**
+   * @param {string} from
+   * @param {string} to
+   */
+  const fitsBeside = (from, to) => {
+    const parent = up.get(to) ?? null;
+    return from !== to && (!parent || homesFor(from).some((x) => x.id === parent));
+  };
+  // A folder's name after the names of the folders it sits in, so two folders of one name tell apart.
+  /** @param {string} id */
+  const path = (id) => {
+    const names = [];
+    for (let p = /** @type {string | null | undefined} */ (id); p; p = up.get(p)) names.unshift(byId.get(p)?.name ?? "");
+    return names.join(" / ");
+  };
+  return { up, depth, kids, homesFor, fitsBeside, path };
+}
+
+// A new folder is only made when its dialog is saved; cancelled, nothing's left.
+/**
+ * @param {string | null} machine
+ * @param {string | null} [parent]
+ */
+export const newFolder = (machine, parent = null) =>
+  herdr.openOverlay({ mod: "folders", kind: "dialog", width: 460, props: { edit: `f${Date.now().toString(36)}`, machine, fresh: true, parent } });
+
+// Whether a folder may take a folder in: it sits less than `DEPTH` levels deep.
+/**
+ * @param {string | null} machine
+ * @param {string} id
+ */
+export const roomInside = (machine, id) => nesting(folders(machine).list).depth(id) + 1 < DEPTH;
+
 /** @param {{ id: string, machine?: string | null }} s */
 export const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
 

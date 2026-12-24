@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { run, closeOverlay, exec, theme, pickFolder, home } from "herdr";
-import { agents, expand, fillVars, folders, homes, isFolder, key, localId, paintSpace, panes, pathVars, pin, saveFolders, shared, sidebarJob, spaces, unknownVar } from "./store.js";
+import { agents, expand, fillVars, folders, homes, isFolder, key, localId, nesting, paintSpace, panes, pathVars, pin, saveFolders, shared, sidebarJob, spaces, unknownVar, withParent } from "./store.js";
 import { MODE_NAME } from "./restore.js";
 import { HEX, MARK, fillOf, hexHsl, hslHex } from "./colors.js";
 import { agentStartFolder, place } from "./rules.js";
@@ -129,10 +129,11 @@ export function dialogParts(t) {
 
 export class EditDialog {
   /**
-   * @param {{ edit?: string, editSpace?: string, editArchived?: string, machine: string | null, fresh: boolean, overlay: string }} props
+   * @param {{ edit?: string, editSpace?: string, editArchived?: string, machine: string | null, fresh: boolean,
+   *   parent?: string | null, overlay: string }} props
    * @param {Context} cx
    */
-  constructor({ edit, editSpace, editArchived, machine, fresh, overlay }, cx) {
+  constructor({ edit, editSpace, editArchived, machine, fresh, parent = null, overlay }, cx) {
     if (editSpace) { this.editSpace(editSpace, machine, overlay, cx); return; }
     if (editArchived) { this.editArchived(editArchived, machine, overlay, cx); return; }
     /** @type {Partial<import("./types.js").Folder>} */
@@ -149,6 +150,9 @@ export class EditDialog {
     this.match = InputState.new({ value: f.match ?? "", placeholder: "e.g. web, ~/code/client-*" });
     /** @type {string | null} */
     this.chosenMode = f.restore ?? null;
+    // The folder it sits in, `null` at the top; a new one starts in the folder whose New folder here made it.
+    /** @type {string | null} */
+    this.chosenParent = fresh ? parent : (edit && nesting(folders(machine).list).up.get(edit)) ?? null;
     this.colorState(f.color ?? null, /** @type {Theme} */ (theme()).dim);
     // The rules follow the start folder until they're given rules of their own.
     /** @type {boolean} */
@@ -498,10 +502,13 @@ export class EditDialog {
 
     const name = this.name.value().trim(), path = this.path.value().trim() || null, match = this.match.value().trim() || null;
     const save = () => {
-      // A folder deleted while its dialog was open isn't made again; a new one is made now.
+      // A folder deleted while its dialog was open isn't made again; a new one is made now. A folder it can no longer
+      //  go in (deleted, or moved too deep meanwhile) leaves it where it was.
       saveFolders(machine, (f) => {
         const list = fresh && !f.list.some((x) => x.id === id) ? [...f.list, { id, name: NEW_FOLDER, folded: false }] : f.list;
-        return { ...f, list: list.map((x) => x.id === id ? { ...x, name: name || x.name, path, match, color: this.color, restore: this.chosenMode } : x) };
+        const shape = nesting(list), fits = !this.chosenParent || shape.homesFor(id).some((x) => x.id === this.chosenParent);
+        const parent = fits ? this.chosenParent : shape.up.get(id) ?? null;
+        return { ...f, list: list.map((x) => x.id === id ? withParent({ ...x, name: name || x.name, path, match, color: this.color, restore: this.chosenMode }, parent) : x) };
       });
       closeOverlay(overlay);
     };
@@ -645,9 +652,13 @@ export class EditDialog {
 
   /** @param {Theme} t */
   editView(t) {
-    const { machine, overlay } = this.editing;
+    const { id, machine, overlay } = this.editing;
     const { button, field, choice } = dialogParts(t);
     const typeVar = typeVarHint(machine);
+    const shape = nesting(folders(machine).list);
+    // The folders it can go in, at most three deep with the ones in it.
+    /** @type {[string | null, string][]} */
+    const places = id ? shape.homesFor(id).map((x) => [x.id, shape.path(x.id)]) : [];
     return v_flex().id("folder-edit").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => this.editKey(e, cx))
       .child(div().text_size(15).font_semibold().child(this.editing.fresh ? "New folder" : "Edit folder"))
@@ -658,6 +669,8 @@ export class EditDialog {
       .child(field("Collect spaces from", this.match,
         "Spaces working in these folders join this one. Comma-separated: a folder name like web, or a path like ~/code/client-*."))
       .when(this.hintFor === "match" && this.hints.length > 0, (el) => el.child(this.hintList("match", t)))
+      .when(places.length > 0, (el) => el.child(choice("folder-parent", "Inside folder", [[null, "None"], ...places],
+        this.chosenParent, (parent) => { this.chosenParent = parent; })))
       .child(this.colorPart(t, { fill: t.dim, label: "Grey", mark: null }, true))
       .children(this.restoreChoices(choice, "As in Mod settings"))
       .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])
@@ -686,7 +699,7 @@ export class DeleteDialog {
       keep: "Keep the space", confirm: "Delete space", remove: () => forget(machine, space.id),
     } : folder ? {
       title: `Delete the folder "${folder.name}"?`,
-      body: "Its spaces go where the other folders' rules put them, and its archived spaces stay, in no folder.",
+      body: `Its spaces go where the other folders' rules put them, and its archived spaces stay, in no folder.${nesting(folders(machine).list).kids(folder.id).length ? " The folders in it move up a level." : ""}`,
       keep: "Keep the folder", confirm: "Delete folder", remove: () => deleteFolder(machine, folder.id),
     } : null;
     if (!ask) return div();
