@@ -19,12 +19,13 @@ install:
     pre-commit install --install-hooks
 
 [group("check")]
-[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the providers, the stored data migrations and how the dialogs, menus, finish alerts, chat lookup and inbox behave with Node")]
+[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the providers, the stored data migrations and how the dialogs, menus, finish alerts, chat lookup and inbox behave with Node, and that the layout's mods, keys and icons exist and a my-t3 install moves over")]
 lint: _load typecheck
     node scripts/check-agents.mjs
     node scripts/check-migrations.mjs
     node scripts/check-mods.mjs
     node scripts/check-inbox.cjs
+    node scripts/check-layout.mjs
 
 [group("check")]
 [doc("Type check every mod against the `herdr` and `gpui-kit` declarations of the installed Herdr")]
@@ -61,7 +62,7 @@ docs-banner:
     {{ chrome }} --headless=new --disable-gpu --hide-scrollbars --window-size=1280,640 --force-device-scale-factor=2 --virtual-time-budget=8000 --screenshot="{{ justfile_directory() }}/docs/banner.png" "file://{{ justfile_directory() }}/scripts/banner/banner.html"
 
 [group("deploy")]
-[doc("Copy the mods and the layout into the herdr-app home, merge the layout's keys and, on a Herdr that holds finish alerts, the sound settings")]
+[doc("Copy the mods and the layout into the herdr-app home, move an install off the old `my-t3` layout, merge the layout's keys and, on a Herdr that holds finish alerts, the sound settings")]
 deploy: _load
     #!/usr/bin/env bash
     set -euo pipefail
@@ -71,7 +72,8 @@ deploy: _load
         cp "$mod"*.js "$mod"mod.json "{{ herdr }}/$mod"
         find "$mod" -maxdepth 1 \( -name "*.svg" -o -name "*.mp3" \) -exec cp {} "{{ herdr }}/$mod" \;
     done
-    cp layouts/*.json "{{ herdr }}/layouts/"
+    cp layouts/*.json layouts/*.svg "{{ herdr }}/layouts/"
+    bash scripts/move-from-my-t3.sh "{{ herdr }}"
     merge() {
         local target="{{ herdr }}/$1"
         [ -f "$target" ] || echo '{}' > "$target"

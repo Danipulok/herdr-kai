@@ -5,7 +5,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input } from "gpui-base";
-import { agents, terminals, panes, spaces, focused, run, hc, notify, theme, shared, setShared, setAgentOrder, props, nextCommand, settings, layout } from "herdr";
+import { agents, terminals, panes, spaces, focused, run, hc, notify, theme, shared, setShared, setAgentOrder, nextCommand, settings, layout } from "herdr";
 import { namer } from "./name.js";
 import { MARK } from "./colors.js";
 import { kidStatus, descendants, ownStatus, subAgents, treeStatus } from "./tree.js";
@@ -767,8 +767,7 @@ export default class Inbox extends View {
         .child(div().child("Search")))
       .child(filter)
       .child(tool("inbox-new-space", "New space", "folder-plus", () => run("space.new")))
-      // The layout passes its own menu; docked alone, the shipped one.
-      .child(tool("inbox-new-tab", "New tab", "square-pen", () => run("mod.open", { name: props()?.newMenu ?? "new-menu" })));
+      .child(tool("inbox-new-tab", "New tab", "square-pen", () => run("mod.open", { name: "new-tab" })));
 
     // The lifted row moves only up and down, inside the list and below the Pinned label (T3's clamps).
     const ghost = d && lifted && d.y != null ? div().id("drag-ghost").absolute().left(8).right(8)

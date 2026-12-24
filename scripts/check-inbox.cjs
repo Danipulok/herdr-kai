@@ -260,6 +260,12 @@ test("a plain click on a settled row's undo leaves no sweep behind either", () =
   assert.equal(f.keys, undefined); assert.equal(f.mod.sweep, null);
 });
 
+test("the top row's New tab opens the new tab menu", () => {
+  const f = fixture(); f.render();
+  f.event("inbox-new-tab", "on_click");
+  assert.deepEqual(JSON.parse(JSON.stringify(f.calls.at(-1))), ["mod.open", { name: "new-tab" }]);
+});
+
 test("the Settled shelf lists the last settled first", () => {
   const f = fixture(); f.add("A"); f.add("B"); f.terms[0].labels.settled = "500:0"; f.terms[1].labels.settled = "700:0"; f.mod.open = true;
   f.render();
