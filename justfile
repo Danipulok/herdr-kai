@@ -95,9 +95,9 @@ deploy: _load
     merge settings.json
 
 [group("demo")]
-[doc("Build the screenshot sandbox in .demo/: a second Herdr on Xvfb with made-up folders, spaces and archive, deployed over a herdr-t3 checkout")]
-demo-up t3=env("HERDR_T3", ""):
-    scripts/demo/up.sh "{{ t3 }}"
+[doc("Build the screenshot sandbox in .demo/: a second Herdr on Xvfb with made-up folders, spaces and archive")]
+demo-up:
+    scripts/demo/up.sh
 
 [group("demo")]
 [doc("Move, click or type in the sandbox: click X Y [--button 3], move X Y, key KEYSYM, in window pixels")]
