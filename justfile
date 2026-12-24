@@ -19,11 +19,12 @@ install:
     pre-commit install --install-hooks
 
 [group("check")]
-[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the providers, the stored data migrations and how the dialogs, menus, finish alerts and chat lookup behave with Node")]
+[doc("Load every mod once in a hidden window, check the file the mods share is the same in each, type check the mods, and check the providers, the stored data migrations and how the dialogs, menus, finish alerts, chat lookup and inbox behave with Node")]
 lint: _load typecheck
     node scripts/check-agents.mjs
     node scripts/check-migrations.mjs
     node scripts/check-mods.mjs
+    node scripts/check-inbox.cjs
 
 [group("check")]
 [doc("Type check every mod against the `herdr` and `gpui-kit` declarations of the installed Herdr")]
@@ -42,7 +43,7 @@ _load: _providers
 # A mod loads only files inside its own folder, so each mod that names agents, reads their sub-agents or draws space
 #  colours gets its own copy of `shared/`, and of `providers/`, which `shared/name.js` imports.
 _providers:
-    for mod in mods/folders mods/agent-list mods/tab-bar mods/pane-head mods/new-tab; do rm -rf "$mod/providers" && cp -r providers "$mod/providers" && cp shared/*.js "$mod/"; done
+    for mod in mods/folders mods/agent-list mods/tab-bar mods/pane-head mods/new-tab mods/inbox; do rm -rf "$mod/providers" && cp -r providers "$mod/providers" && cp shared/*.js "$mod/"; done
 
 [group("docs")]
 [doc("Build the docs site into site/, failing on any warning")]

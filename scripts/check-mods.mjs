@@ -290,6 +290,20 @@ const CASES = {
     expect("A pane that is gone draws nothing", gpui.byId(head.render(), "pane-head-p2"), null);
   },
 
+  async "tab-bar"() {
+    const { default: TabBar } = await import("../mods/tab-bar/main.js");
+    host.spaces = [{ id: "s1", name: "web", active: true, tabs: [{ id: "a", active: true }, { id: "b" }] }];
+    host.panes = [];
+    host.agents = [{ address: "t1", tab: "a", status: "done" }, { address: "t2", tab: "b", status: "done" }];
+    host.terminals = [{ address: "t1", labels: { settled: "1:1" } }, { address: "t2", labels: {} }];
+    host.layout = { id: "root", children: [{ id: "sidebar-lists", active: "inbox" }] };
+    const bar = new TabBar();
+    bar.init({}, { spawn() {} });
+    /** @param {string} id */
+    const dot = (id) => [...gpui.walk(gpui.byId(bar.render(), id))].some((el) => el.props?.bg === t.done);
+    expect("With the inbox showing, a settled agent's tab drops its done dot and the others keep theirs", [dot("tab-a"), dot("tab-b")], [false, true]);
+  },
+
   async "new-tab"() {
     const { default: NewTab } = await import("../mods/new-tab/main.js");
     host.spaces = [
@@ -1323,6 +1337,22 @@ const CASES = {
     expect("Grouped by folder draws a section per folder in the Spaces list's order, then No folder, a folded section stays folded, and next and prev walk the agents as drawn",
       [heads, host.order, list.folded], [["pinned", "fo-work", "fo-lab", "fo-home", "fo-dock", "fo-"], ["t7", "t5", "t6", "t4", "t3", "t2", "t1"], { "fo-home": true }]);
     expect("A row grouped by folder names its space", gpui.text(root).includes("s1"), true);
+  },
+
+  async "agent-order"() {
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    host.agents = [{ address: "t1", space: "s1", space_name: "s1", status: "idle", app: "claude-code", tab: "c1", seq: 1 }];
+    host.terminals = [{ address: "t1", state: "live" }];
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    const list = Object.create(Agents.prototype);
+    Object.assign(list, { listed: new Map(), folded: {}, changed: {}, background: {}, workflows: {}, hot: null, hovered: null });
+    host.layout = { id: "root", children: [{ id: "sidebar-lists", active: "inbox" }] };
+    host.order = [];
+    list.draw(gpui.context());
+    const underInbox = host.order;
+    host.layout.children[0].active = "lists";
+    list.draw(gpui.context());
+    expect("The agents list sets the order next and prev walk only while it shows, since the inbox sets its own", [underInbox, host.order], [[], ["t1"]]);
   },
 
   async "busy-claude-only"() {
