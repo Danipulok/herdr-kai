@@ -1,7 +1,7 @@
 # herdr-kai
 
 <!-- --8<-- [start:overview] -->
-<img src="docs/banner.png" alt="herdr-kai: spaces in colored folders, agents sorted by what needs you">
+<img src="docs/banner.png" alt="herdr-kai: spaces in colored folders, agents sorted by what needs you, and the inbox with the agent that needs you">
 
 Mods and a layout that make up a whole window of the [Herdr](https://herdr.dev) desktop app (`herdr-app`): a spaces list with folders, an inbox of the agents that need you, tabs and pane headers, and an agents list that shows what a Claude Code agent still runs in the background and holds its finish alert until it really finished.
 
