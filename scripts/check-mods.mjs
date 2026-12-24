@@ -1375,6 +1375,250 @@ const CASES = {
     const { found, home } = await agentUnder((home) => `bash -c 'f() ( exec env -i PATH="$PATH" NOTE="$(printf "x\\nCLAUDE_CONFIG_DIR=/spoof")" CLAUDE_CONFIG_DIR="$0/acct" sleep 30 ); f' '${home}'`, "acct");
     expect("The agent's own CLAUDE_CONFIG_DIR is read, not a line inside another value", [found?.session, found?.env], ["chat-1", { CLAUDE_CONFIG_DIR: `${home}/acct` }]);
   },
+
+  async "agent-waiting"() {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    const agent = (/** @type {string} */ address, /** @type {string} */ status, /** @type {number} */ seq) => ({ address, space: "s1", space_name: "api", status, app: "claude-code", seq });
+    host.agents = [agent("t1", "blocked", 1), agent("t2", "idle", 2)];
+    host.terminals = host.agents.map(({ address }) => ({ address, state: "live" }));
+    const cx = gpui.context();
+    /** @type {((cx: any) => void)[]} */
+    const every = [];
+    cx.timer.every = (/** @type {number} */ _ms, /** @type {(cx: any) => void} */ fn) => { every.push(fn); return { cancel() {} }; };
+    const list = new Agents();
+    list.init(null, cx);
+    /** @param {any} root */
+    const groups = (root) => ["pinned", "sec-4", "sec-1", "waiting"].filter((id) => gpui.byId(root, id));
+    const row = gpui.byId(list.draw(cx), "ag-t1");
+    row.handlers.on_hover(true, cx);
+    row.handlers["on_mouse_down:right"]({}, cx);
+    host.props = { .../** @type {any} */ (opened[0]).props, overlay: "m" };
+    const menu = new Agents();
+    menu.init(null, cx);
+    click(menu.draw(cx), "agent-waiting", cx);
+    host.props = {};
+    const marked = list.draw(cx);
+    expect("Waiting for a reply moves the agent out of Needs you into a Waiting group, folded at first", [closed, Object.keys(sharedState.get("agents.waiting") ?? {}), groups(marked), Boolean(gpui.byId(marked, "ag-t1"))], [["m"], ["t1"], ["sec-1", "waiting"], false]);
+    click(marked, "waiting", cx);
+    const unfolded = list.draw(cx);
+    expect("The marked row shows its time, not the pin button its hover left behind", [Boolean(gpui.byId(unfolded, "when-t1")), Boolean(gpui.byId(unfolded, "pin-t1"))], [true, false]);
+    click(unfolded, "waiting", cx);
+
+    host.agents = [agent("t1", "working", 1), agent("t2", "idle", 2)];
+    const answered = groups(list.draw(cx));
+    expect("The mark goes once the agent works again", [Object.keys(sharedState.get("agents.waiting") ?? {}), answered], [[], ["sec-1"]]);
+
+    sharedState.set("agents.waiting", { t2: 1 });
+    host.agents = [agent("t1", "working", 1), agent("t2", "working", 2)];
+    for (const run of every) run(cx);
+    expect("An agent answered while the list is not drawn loses its mark too", sharedState.get("agents.waiting"), {});
+
+    /** @param {Record<string, any>[]} terminals */
+    const headerBlocked = (terminals) => {
+      host.terminals = terminals;
+      const header = gpui.byId(list.draw(cx), "waiting");
+      return [...gpui.walk(header)].some((element) => element.props?.text_color === "theme.blocked");
+    };
+    host.agents = [agent("t1", "blocked", 1), agent("t2", "idle", 2)];
+    sharedState.set("agents.waiting", { t1: 1 });
+    const live = [{ address: "t1", state: "live" }, { address: "t2", state: "live" }];
+    expect("The folded Waiting header marks a sub-agent that needs you, never the agent's own question", [headerBlocked(live), headerBlocked([...live, { address: "t3", parent: "t1", state: "live", status: "blocked" }])], [false, true]);
+
+    sharedState.set("agents.waiting", { t2: 1 });
+    host.terminals = [{ address: "t1", state: "live" }, { address: "t2", state: "exited" }];
+    list.draw(cx);
+    expect("An ended agent loses its mark", sharedState.get("agents.waiting"), {});
+
+    host.agents = [agent("t1", "idle", 1), agent("t2", "idle", 2)];
+    host.terminals = live;
+    sharedState.set("agents.pins", ["t1"]);
+    sharedState.set("agents.waiting", { t1: Date.now() - 2 * 3600000, "box/t9": 1 });
+    click(list.draw(cx), "waiting", cx);
+    list.draw(cx);
+    const parked = list.draw(cx);
+    expect("A marked agent leaves Pinned, comes last in the agent order and counts from the mark; its opened group stays open, and a machine not heard from keeps its marks", [groups(parked), herdr.orders.at(-1), gpui.text(gpui.byId(parked, "when-t1")), Object.keys(sharedState.get("agents.waiting") ?? {})], [["sec-1", "waiting"], ["t2", "t1"], "2h", ["t1", "box/t9"]]);
+
+    sharedState.set("agents.sort", "grouped");
+    sharedState.set("agents.pins", []);
+    const bySpace = list.draw(cx);
+    sharedState.set("agents.pins", ["t1"]);
+    host.props = { agentMenu: "t1", overlay: "m" };
+    const menuOf = new Agents();
+    menuOf.init(null, cx);
+    const ticked = [...gpui.walk(menuOf.draw(cx))].some((el) => el.props?.icon === "mods/workspace-chrome/check.svg");
+    host.props = {};
+    sharedState.set("agents.sort", "priority");
+    expect("Grouped by space, the open Waiting group shows its count and the row its space; the menu ticks Waiting for a reply", [gpui.text(gpui.byId(bySpace, "waiting")), gpui.text(gpui.byId(bySpace, "ag-t1")), ticked], ["Waiting | 1", "t1 | api | 2h", true]);
+
+    /** @param {string} id */
+    const pick = (id) => {
+      host.props = { agentMenu: "t1", overlay: "m" };
+      const popup = new Agents();
+      popup.init(null, cx);
+      click(popup.draw(cx), id, cx);
+      host.props = {};
+      return [sharedState.get("agents.pins"), Object.keys(sharedState.get("agents.waiting") ?? {})];
+    };
+    expect("The menu unpins, pins and clears the mark", [pick("agent-pin"), pick("agent-pin"), pick("agent-waiting")], [[[], ["t1", "box/t9"]], [["t1"], ["t1", "box/t9"]], [["t1"], ["box/t9"]]]);
+
+    host.agents = [agent("t1", "idle", 1), agent("k", "blocked", 3)];
+    host.terminals = [{ address: "t1", state: "live" }, { address: "k", parent: "t1", state: "live", status: "blocked" }];
+    sharedState.set("agents.pins", ["k"]);
+    sharedState.set("agents.waiting", { k: 1 });
+    const pinnedAndMarked = groups(list.draw(cx));
+    sharedState.set("agents.pins", []);
+    expect("A marked sub-agent keeps its row in Waiting once unpinned", [pinnedAndMarked, groups(list.draw(cx))], [["sec-4", "waiting"], ["sec-4", "waiting"]]);
+    /** @param {[string, string, number][]} states */
+    const seen = (states) => list.track(states.map(([address, status, since], i) => ({ ...agent(address, status, 10 + i), since })), Date.now());
+    sharedState.set("agents.waiting", {});
+    seen([["w1", "blocked", 100], ["w2", "blocked", 100], ["w3", "idle", 100], ["w4", "working", 100], ["w5", "idle", 100]]);
+    sharedState.set("agents.waiting", { w1: 1, w2: 1, w3: 1, w4: 1, w5: 1 });
+    seen([["w1", "blocked", 300], ["w2", "idle", 300], ["w3", "done", 300], ["w4", "done", 300], ["w5", "idle", 100]]);
+    expect("Unseen work clears a mark (a new question, a new finish); a dismissed question, a turn already running and no change keep it", Object.keys(sharedState.get("agents.waiting") ?? {}), ["w2", "w4", "w5"]);
+
+    sharedState.set("agents.waiting", {});
+    host.agents = [{ ...agent("t1", "blocked", 1), since: 100 }];
+    host.terminals = [{ address: "t1", state: "live" }];
+    list.changed = { t1: { s: "blocked", at: Date.now() - 5 * 3600000 } };
+    expect("An entry stored before `since` was kept keeps its time on the row", gpui.text(gpui.byId(list.draw(cx), "when-t1")), "5h");
+  },
+
+  async "agent-recent"() {
+    const noon = new Date(2026, 5, 15, 12).getTime();
+    Date.now = () => noon;
+    const minute = 60000;
+    /** @type {Record<string, string>} */
+    const stored = {
+      changed: JSON.stringify({ t2: { s: "idle", at: noon - 10 * minute }, t3: { s: "blocked", at: noon - 2 * 1440 * minute }, t4: { s: "idle", at: noon - 2 * 1440 * minute }, t5: { s: "idle", at: noon - 120 * minute } }),
+      folded: JSON.stringify({ "rec-older": false }),
+    };
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (/** @type {string} */ key) => stored[key] ?? null, setItem: (/** @type {string} */ key, /** @type {string} */ value) => { stored[key] = value; } } });
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    const agent = (/** @type {string} */ address, /** @type {string} */ status, /** @type {number} */ seq) => ({ address, space: `s${seq}`, space_name: `api${seq}`, status, app: "claude-code", seq });
+    host.agents = [agent("t4", "idle", 1), agent("t1", "working", 2), agent("t2", "idle", 3), agent("t3", "blocked", 4), agent("t5", "idle", 5)];
+    host.terminals = host.agents.map(({ address }) => ({ address, state: "live" }));
+    sharedState.set("agents.busy", ["t3"]);
+    const cx = gpui.context();
+    // The 1s checks that run while the list is not drawn.
+    /** @type {(() => void)[]} */
+    const everySecond = [];
+    cx.timer.every = (/** @type {number} */ ms, /** @type {() => void} */ fn) => {
+      if (ms === 1000) everySecond.push(fn);
+      return { cancel() {} };
+    };
+    host.props = { sortMenu: true, overlay: "s" };
+    const menu = new Agents();
+    menu.init(null, cx);
+    const sortMenu = menu.draw(cx);
+    const icon = [...gpui.walk(gpui.byId(sortMenu, "sort-recent"))].find((element) => element.kind === "svg")?.props.icon;
+    click(sortMenu, "sort-recent", cx);
+    host.props = {};
+    expect("The sort menu offers Recent activity with its own icon, and picks it", [sharedState.get("agents.sort"), closed, icon], ["recent", ["s"], "mods/agent-list/history.svg"]);
+
+    // With no fold stored, Earlier starts folded.
+    const { folded } = stored;
+    delete stored.folded;
+    const fresh = new Agents();
+    fresh.init(null, gpui.context());
+    const freshIds = [...gpui.walk(fresh.draw(cx))].map((element) => element.props?.id);
+    stored.folded = folded;
+    expect("Earlier starts folded", [freshIds.includes("rec-older"), freshIds.includes("ag-t4")], [true, false]);
+
+    const list = new Agents();
+    list.init(null, cx);
+    const root = list.draw(cx);
+    const ids = [...gpui.walk(root)].map((element) => element.props?.id).filter((id) => /^(rec-|ag-t)/.test(id ?? ""));
+    expect("Recent activity puts working and busy agents first, newest first, then by last change, in Active now, Last hour, Today and Earlier, whose opened fold is kept", [ids, JSON.parse(stored.folded)], [["rec-now", "ag-t3", "ag-t1", "rec-hour", "ag-t2", "rec-today", "ag-t5", "rec-older", "ag-t4"], { "rec-older": false }]);
+    expect("Its rows name their space and its section heads their count", [gpui.text(gpui.byId(root, "ag-t2")).includes("api3"), gpui.text(gpui.byId(root, "rec-now"))], [true, "Active now | 2"]);
+    click(root, "ag-sort", cx);
+    const buttonIcon = [...gpui.walk(gpui.byId(root, "ag-sort"))].find((element) => element.kind === "svg")?.props.icon;
+    const nowColor = gpui.byId(root, "rec-now").kids[0].props.text_color;
+    expect("The sort button shows Recent activity's icon and opens a menu tall enough for three sorts; Active now is in the working color", [buttonIcon, /** @type {any} */ (opened.at(-1)).height, nowColor], ["mods/agent-list/history.svg", 106, "theme.working"]);
+
+    // The section an agent's row is drawn under, and the section heads in order.
+    const sectionOf = (/** @type {any} */ view, /** @type {string} */ address) => {
+      let section = null;
+      for (const element of gpui.walk(view)) {
+        const id = element.props?.id ?? "";
+        if (id.startsWith("rec-")) section = id;
+        if (id === `ag-${address}`) return section;
+      }
+      return null;
+    };
+    const heads = (/** @type {any} */ view) => [...gpui.walk(view)].map((element) => element.props?.id ?? "").filter((id) => id.startsWith("rec-"));
+    sharedState.set("agents.busy", []);
+    const ended = list.draw(cx);
+    // t3's `since` moves with no change of state, which rewrites its stored entry.
+    host.agents = [agent("t4", "working", 1), { ...agent("t3", "blocked", 2), since: 7 }, agent("t2", "done", 3), agent("t1", "working", 4), agent("t5", "idle", 5)];
+    host.terminals = [...host.agents.map(({ address }) => ({ address, state: "live" })), { address: "t6", parent: "t4", state: "live", status: "blocked" }, { address: "t7", parent: "t2", state: "live", status: "working" }];
+    const kids = list.draw(cx);
+    expect("An agent whose shell just ended moves to Last hour, not by its older stop, and stays there when its entry is rewritten; a working agent whose sub-agent asks, and a finished one whose sub-agent works, stay in Active now; no section is drawn twice", [sectionOf(ended, "t3"), sectionOf(kids, "t3"), sectionOf(kids, "t4"), sectionOf(kids, "t2"), heads(kids)], ["rec-hour", "rec-hour", "rec-now", "rec-now", ["rec-now", "rec-hour", "rec-today"]]);
+    expect("Past Active now, a row shows the time since it was last active, not since its older stop", gpui.text(gpui.byId(ended, "ag-t3")).includes("<1m"), true);
+
+    sharedState.set("agents.sort", "priority");
+    expect("By priority, the same row still shows the time in its state", gpui.text(gpui.byId(list.draw(cx), "when-t3")), "2d");
+    sharedState.set("agents.sort", "recent");
+    list.changed.t5 = { s: "idle", at: noon + 5000 };
+    expect("A change stamped ahead of this clock (another machine's) splits no section", heads(list.draw(cx)), ["rec-now", "rec-hour"]);
+
+    // Two agents finish 10 minutes apart while the list is not drawn (the inbox shows) and a third keeps working; it is drawn again 2 hours later.
+    host.agents = [agent("t4", "working", 1), agent("t1", "working", 4), agent("t5", "working", 5)];
+    host.terminals = host.agents.map(({ address }) => ({ address, state: "live" }));
+    list.draw(cx);
+    const offScreen = (/** @type {number} */ at, /** @type {string} */ address) => {
+      Date.now = () => at;
+      host.agents = host.agents.map((a) => (a.address === address ? { ...a, status: "idle" } : a));
+      for (const fn of everySecond) fn();
+    };
+    offScreen(noon + 10 * minute, "t1");
+    offScreen(noon + 20 * minute, "t4");
+    Date.now = () => noon + 120 * minute;
+    const back = list.draw(cx);
+    const order = [...gpui.walk(back)].map((element) => element.props?.id ?? "").filter((id) => /^(rec-|ag-t)/.test(id));
+    expect("Agents that finished while the list was not drawn keep when they finished, latest first; one in Active now shows the time in its state", [order, gpui.text(gpui.byId(back, "ag-t1")).includes("1h"), gpui.text(gpui.byId(back, "ag-t5")).includes("2h")], [["rec-now", "ag-t5", "rec-today", "ag-t4", "ag-t1"], true, true]);
+
+    // t1's shell ends while the list is not drawn, then Herdr restarts; t4's state changed after its stamp.
+    host.agents = [agent("t4", "idle", 1), agent("t1", "idle", 4)];
+    host.terminals = host.agents.map(({ address }) => ({ address, state: "live" }));
+    sharedState.set("agents.busy", ["t1"]);
+    Date.now = () => noon + 130 * minute;
+    for (const fn of everySecond) fn();
+    sharedState.set("agents.busy", []);
+    Date.now = () => noon + 140 * minute;
+    for (const fn of everySecond) fn();
+    const restarted = new Agents();
+    restarted.init(null, gpui.context());
+    restarted.changed.t4.at = noon + 145 * minute;
+    Date.now = () => noon + 150 * minute;
+    const afterRestart = [...gpui.walk(restarted.draw(cx))].map((element) => element.props?.id ?? "").filter((id) => /^(rec-|ag-t)/.test(id));
+    expect("When an activity ended is kept across a restart, and a later change of state wins over it", afterRestart, ["rec-hour", "ag-t4", "ag-t1"]);
+
+    // t1's shell ends while Herdr is closed: the stored busy list still names it until the first read of the footers.
+    stored.changed = JSON.stringify({ t1: { s: "idle", at: noon - 2 * 1440 * minute } });
+    sharedState.set("agents.busy", ["t1"]);
+    hooks.hc = () => ({ code: 0, stdout: "", stderr: "" });
+    host.agents = [agent("t1", "idle", 4)];
+    host.terminals = [{ address: "t1", state: "live" }];
+    const reopened = new Agents();
+    reopened.init(null, gpui.context());
+    reopened.draw(cx);
+    const readFooters = async () => {
+      /** @type {Promise<void>[]} */
+      const reads = [];
+      reopened.readBackground(/** @type {any} */ ({ spawn: (/** @type {any} */ job) => reads.push(job(cx)) }));
+      await Promise.all(reads);
+    };
+    await readFooters();
+    const afterReopen = heads(reopened.draw(cx));
+    // Then a shell starts and ends after the start: that end is still dated.
+    hooks.hc = () => ({ code: 0, stdout: `> done\n${"─".repeat(20)}\n⏵⏵ auto mode on · 1 shell\n`, stderr: "" });
+    await readFooters();
+    reopened.draw(cx);
+    hooks.hc = () => ({ code: 0, stdout: "", stderr: "" });
+    await readFooters();
+    expect("A shell that ended while Herdr was closed is not dated as ending now; one that ends after the start is", [afterReopen, heads(reopened.draw(cx))], [["rec-older"], ["rec-hour"]]);
+  },
 };
 
 const only = process.argv[2];

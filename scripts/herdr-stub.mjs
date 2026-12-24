@@ -139,7 +139,11 @@ export const settings = () => ({});
 export const updates = () => host.updates;
 export const pickFolder = async () => null;
 export const playSound = () => null;
-export const setAgentOrder = () => null;
+// Every agent order a mod set, last one last.
+/** @type {string[][]} */
+export const orders = [];
+/** @param {string[]} order */
+export const setAgentOrder = (order) => { orders.push(order); return null; };
 // Herdr's watchers never fire in a case.
 export const watchFolder = () => new Promise(() => {});
 export const nextCommand = () => new Promise(() => {});
