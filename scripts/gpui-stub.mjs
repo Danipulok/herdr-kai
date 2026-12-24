@@ -2,7 +2,7 @@
 //  and children, and every other builder call returns it unchanged, so a case reads a view as a tree.
 
 const RECORDED = new Set(["id", "text_color", "bg", "tooltip", "anchor"]);
-const HANDLERS = new Set(["on_click", "on_key_down", "on_mouse_down_out", "on_hover", "on_mouse_move"]);
+const HANDLERS = new Set(["on_click", "on_key_down", "on_mouse_down_out", "on_hover", "on_mouse_move", "on_scroll_wheel"]);
 
 export class Element {
   constructor(kind) {
