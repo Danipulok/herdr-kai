@@ -1171,6 +1171,85 @@ const CASES = {
     hooks.exec = exec;
   },
 
+  async "space-folders"() {
+    const bar = await sidebar({});
+    Object.assign(bar, { machines: [{ name: "vm", state: "connected" }], folded: new Set(), seen: [] });
+    const store = await import(FOLDERS + "store.js");
+    sharedState.set("space-folders", {
+      [store.key(null)]: { list: [{ id: "f1", name: "work" }, { id: "f2", name: "home" }], of: { s1: "f2", s2: "f1" }, archive: [] },
+      [store.key("vm")]: { list: [{ id: "v1", name: "lab" }], of: { "r2": "v1" }, archive: [] },
+    });
+    /** @param {string} id @param {Partial<Record<string, any>>} more */
+    const row = (id, more = {}) => ({ w: { id, name: id, status: "idle", tabs: [], active: false }, i: 0, g: null, tree: null, kids: 0, ...more });
+    /** @type {{ order: string[], of: Record<string, string> }} */
+    const named = { order: [], of: {} };
+    // s1 in home with its worktree s4 drawn under it and s5 folded away; s3 in no folder; the machine vm housed in work.
+    bar.foldered([row("s1", { kids: 2, under: ["s5"] }), row("s4", { tree: "└─" }), row("s2"), row("s3")], null, t, false, {
+      guests: [{ m: "vm", rows: [row("vm/r1", { w: { id: "vm/r1", machine: "vm", name: "r1", tabs: [] } }), row("vm/r2", { w: { id: "vm/r2", machine: "vm", name: "r2", tabs: [] } })], folder: "f1" }],
+      named,
+    });
+    expect("The sidebar shares its folders in the order it draws them, a housed machine's inside the folder taking it in, and the folder each space is drawn in: a worktree, folded or not, its checkout's, another machine's space its own folder, else the folder taking the machine in",
+      named, { order: ["work", "lab", "home"], of: { s1: "home", s5: "home", s4: "home", s2: "work", s3: "", "vm/r1": "work", "vm/r2": "lab" } });
+  },
+
+  async "folder-groups"() {
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    sharedState.set("space.folders", { order: ["work", "lab", "home"], of: { s1: "home", s2: "work", s3: "", s5: "home", "vm/r2": "lab" } });
+    const list = Object.create(Agents.prototype);
+    const groups = list.byFolder([{ address: "t1", space: "s1" }, { address: "t2", space: "s3" }, { address: "t3", space: "s2" }, { address: "t4", space: "s5" }, { address: "t5", space: "vm/r2" }, { address: "t6", space: "s9" }]);
+    /** @param {any} g */
+    const shown = (g) => [g.label, g.members.map((/** @type {any} */ a) => a.address)];
+    expect("Grouped by folder follows the folders list's order, gathers a folder's spaces, and ends with No folder, a space not shared yet included",
+      groups.map(shown), [["work", ["t3"]], ["lab", ["t5"]], ["home", ["t1", "t4"]], ["No folder", ["t2", "t6"]]]);
+  },
+
+  async "folder-groups-drawn"() {
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    const store = await import(FOLDERS + "store.js");
+    /** @param {string} id @param {Partial<Record<string, any>>} more */
+    const space = (id, more = {}) => ({ id, name: id, status: "idle", tabs: [], active: false, folder: `/w/${id}`, ...more });
+    // s1 in work with its worktree w1 folded away, s2 in home, s3 in none; vm housed in work by its name, then box on its own.
+    host.spaces = [space("s1"), space("w1"), space("s2"), space("s3"), space("vm/r1", { machine: "vm" })];
+    sharedState.set("space-folders", {
+      [store.key(null)]: { list: [{ id: "f1", name: "work", match: "vm" }, { id: "f2", name: "home" }], of: { s1: "f1", s2: "f2" }, archive: [] },
+      [store.key("vm")]: { list: [{ id: "v1", name: "lab" }], of: { r1: "v1" }, archive: [] },
+      [store.key("box")]: { list: [{ id: "b1", name: "dock" }], of: { r1: "b1" }, archive: [] },
+    });
+    const bar = await sidebar({});
+    const repo = '[null,"/r"]';
+    Object.assign(bar, {
+      machines: [{ name: "vm", state: "connected" }], folded: new Set(), openArchives: new Set(), seen: [], born: {},
+      shown: new Set(host.spaces.map((s) => s.id)), foldedRepos: new Set([repo]),
+      repos: { git: { '[null,"/w/s1"]': { name: "r", branch: "main", ahead: 0, behind: 0, repo, linked: false }, '[null,"/w/w1"]': { name: "r", branch: "b", ahead: 0, behind: 0, repo, linked: true } } },
+    });
+    bar.view(t);
+    expect("With every other machine housed, the list shares its folders", sharedState.get("space.folders")?.order, ["work", "lab", "home"]);
+    host.spaces = [...host.spaces, space("box/r1", { machine: "box" })];
+    bar.machines = [...bar.machines, { name: "box", state: "connected" }];
+    bar.shown.add("box/r1");
+    bar.view(t);
+    expect("The Spaces list shares its folders in drawn order, a housed machine's inside the folder taking it in, and each space's folder, a folded worktree's included",
+      sharedState.get("space.folders"), { order: ["work", "lab", "home", "dock"], of: { s1: "work", w1: "work", s2: "home", s3: "", "vm/r1": "lab", "box/r1": "dock" } });
+    const written = sharedState.get("space.folders");
+    bar.view(t);
+    expect("An unchanged list is not shared again", sharedState.get("space.folders") === written, true);
+
+    /** @param {string} address @param {string} space */
+    const agent = (address, space) => ({ address, space, space_name: space, status: "idle", app: "claude-code", tab: `c-${address}`, seq: 1 });
+    host.agents = [agent("t1", "s3"), agent("t2", "box/r1"), agent("t3", "s2"), agent("t4", "vm/r1"), agent("t5", "w1"), agent("t6", "s1"), agent("t7", "s2")];
+    host.terminals = host.agents.map((a) => ({ address: a.address, state: "live" }));
+    sharedState.set("agents.sort", "folder");
+    sharedState.set("agents.pins", ["t7"]);
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    const list = Object.create(Agents.prototype);
+    Object.assign(list, { listed: new Map(), folded: { "fo-home": true, gone: true }, changed: {}, background: {}, workflows: {}, hot: null, hovered: null });
+    const root = list.draw(gpui.context());
+    const heads = [...gpui.walk(root)].map((el) => el.props?.id).filter((id) => /^(fo-|pinned$)/.test(id ?? ""));
+    expect("Grouped by folder draws a section per folder in the Spaces list's order, then No folder, a folded section stays folded, and next and prev walk the agents as drawn",
+      [heads, host.order, list.folded], [["pinned", "fo-work", "fo-lab", "fo-home", "fo-dock", "fo-"], ["t7", "t5", "t6", "t4", "t3", "t2", "t1"], { "fo-home": true }]);
+    expect("A row grouped by folder names its space", gpui.text(root).includes("s1"), true);
+  },
+
   async "busy-claude-only"() {
     const { default: Agents } = await import("../mods/agent-list/main.js");
     host.agents = [{ address: "t1", space: "s1", status: "idle", app: "opencode" }];

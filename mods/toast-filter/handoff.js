@@ -13,6 +13,12 @@ export const finishes = () => /** @type {{ id: string, at: number, wait: number,
 export const BUSY = "agents.busy";
 export const busyAgents = () => /** @type {string[]} */ (shared(BUSY) ?? []);
 
+// The folders as the Spaces list draws them: their names in its order, and by space id the name of the one it is
+//  drawn in, empty for none. The agent list groups its agents by them.
+/** @typedef {{ order: string[], of: Record<string, string> }} SpaceFolders */
+export const SPACE_FOLDERS = "space.folders";
+export const spaceFolders = () => /** @type {SpaceFolders} */ (shared(SPACE_FOLDERS) ?? { order: [], of: {} });
+
 // Every setting of the mods, as the folders mod's Settings dialog shows it under its `section` and `SETTINGS_FILE` keeps the user's values.
 //  A setting with a `unit` takes any number from `min` up, its `choices` being presets; without, only one of its choices.
 /**

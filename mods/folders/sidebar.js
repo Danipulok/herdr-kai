@@ -21,7 +21,7 @@ import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor, fillOf } from "./colors.js";
 import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
-import { SETTINGS, SETTINGS_FILE, busyAgents, readSettings, setting, settingsProblem } from "./handoff.js";
+import { SETTINGS, SETTINGS_FILE, SPACE_FOLDERS, busyAgents, readSettings, setting, settingsProblem, spaceFolders } from "./handoff.js";
 import { report } from "./agents.js";
 import { upgradeFiles } from "./migrations.js";
 import { UPDATE, announceInstalled, checkUpdate } from "./update.js";
@@ -36,12 +36,13 @@ import { UPDATE, announceInstalled, checkUpdate } from "./update.js";
 // A space as the list draws it: `i` its place in Herdr's order, `tree` its worktree line, `kids` its worktrees.
 /**
  * @typedef {{ w: Space, i: number, g: Git | null, tree: string | null, kids: number, folder?: string | null,
- *   nested?: boolean }} Row
+ *   nested?: boolean, under?: string[] }} Row
  * @typedef {{ id: string, shown: boolean, folder: string | null }} Seen
+ * @typedef {import("./handoff.js").SpaceFolders} Named
  * @typedef {{ m: string, rows: Row[], folder: string | null }} Guest
  * @typedef {{ name: string, state: string, temporary?: boolean }} Machine
  * @typedef {{ id: string, machine: string | null, folder: string | null, near: string | null }} Front
- * @typedef {{ guests?: Guest[], nested?: boolean, hidden?: boolean, seen?: Seen[] }} Placing
+ * @typedef {{ guests?: Guest[], nested?: boolean, hidden?: boolean, seen?: Seen[], named?: Named, host?: string }} Placing
  */
 // `layout()` in `herdr.d.ts` is `unknown`; these are the fields of its nodes the sidebar reads.
 /** @typedef {{ id?: string, active?: string, size?: { px?: number }, children?: LayoutNode[] }} LayoutNode */
@@ -543,7 +544,9 @@ export class Sidebar {
   // A machine's folders, each with its spaces and the machines it takes in,
   // then the spaces in none. A worktree goes where its checkout's space goes.
   // Every space goes in `seen` in this order, folded away (`hidden`) or not,
-  // for the keys that step through the list.
+  // for the keys that step through the list. `named` takes, for the agents list, the
+  // folders in this order and the one each space is drawn in, a folded worktree's included:
+  // its own machine's folder, else the folder here that takes the machine in (`host`).
   /**
    * @param {Row[]} rows
    * @param {string | null} machine
@@ -552,7 +555,7 @@ export class Sidebar {
    * @param {Placing} placing
    * @returns {NativeElement[]}
    */
-  foldered(rows, machine, t, collapsed, { guests = [], nested = false, hidden = false, seen = [] } = {}) {
+  foldered(rows, machine, t, collapsed, { guests = [], nested = false, hidden = false, seen = [], named = { order: [], of: {} }, host = "" } = {}) {
     /**
      * @param {Row & { folder: string | null }} r
      * @param {boolean} away
@@ -568,16 +571,21 @@ export class Sidebar {
       if (!r.tree) parent = folderOf(r.w, f, ps);
       return { ...r, folder: parent, nested };
     });
+    for (const r of placed) {
+      const name = list.find((x) => x.id === r.folder)?.name ?? host;
+      for (const id of [r.w.id, ...(r.under ?? [])]) named.of[id] = name;
+    }
     return [
       ...list.flatMap((f, n) => {
         const inside = placed.filter((r) => r.folder === f.id);
         const visitors = guests.filter((g) => g.folder === f.id);
         const counted = [...inside, ...visitors.flatMap((g) => g.rows)];
         const away = hidden || f.folded;
+        named.order.push(f.name);
         return [
           ...(hidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed)]),
           ...inside.flatMap((r) => draw(r, away)),
-          ...visitors.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { nested: true, hidden: away, seen })),
+          ...visitors.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { nested: true, hidden: away, seen, named, host: f.name })),
           ...(away || collapsed ? [] : this.archived(machine, f.id, list, t, nested)),
         ];
       }),
@@ -661,7 +669,10 @@ export class Sidebar {
       placed.add(repo);
       const kids = list.filter((k) => nested(k) && k.g?.repo === repo);
       top.kids = kids.length;
-      if (this.foldedRepos.has(repo)) continue;
+      if (this.foldedRepos.has(repo)) {
+        top.under = kids.map((k) => k.w.id);
+        continue;
+      }
       kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─", kids: 0 }));
     }
     return out;
@@ -695,7 +706,7 @@ export class Sidebar {
    * @param {Placing} placing
    * @returns {NativeElement[]}
    */
-  machineSection(m, mine, t, collapsed, { nested = false, guests = [], hidden = false, seen = [] } = {}) {
+  machineSection(m, mine, t, collapsed, { nested = false, guests = [], hidden = false, seen = [], named = { order: [], of: {} }, host = "" } = {}) {
     const machine = this.machines.find(k => k.name === m);
     const connected = !m || machine?.state === "connected";
     const folded = this.folded.has(m);
@@ -716,20 +727,21 @@ export class Sidebar {
       .text_size(13).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_click(() => newSpaceIn(m, null))
       .child(svg("mods/workspace-chrome/plus.svg").size(12)).when(!collapsed, el => el.child("New space there"));
-    const body = mine.length || guests.length ? this.foldered(mine, m, t, collapsed, { guests, nested, hidden: hidden || folded, seen })
+    const body = mine.length || guests.length ? this.foldered(mine, m, t, collapsed, { guests, nested, hidden: hidden || folded, seen, named, host })
       : [this.machineLoading(m) ? this.loadingRow(m, t, collapsed) : empty];
     return hidden ? [] : [head, ...(folded ? [] : body)];
   }
 
   // The rows, under a header per machine once one isn't this computer. A
   // machine a folder here takes in shows in that folder instead. `seen`
-  // collects the spaces in this order (see foldered).
+  // collects the spaces in this order, `named` their folders (see foldered).
   /**
    * @param {Theme} t
    * @param {boolean} collapsed
    * @param {Seen[]} seen
+   * @param {Named} named
    */
-  grouped(t, collapsed, seen = []) {
+  grouped(t, collapsed, seen = [], named = { order: [], of: {} }) {
     const rows = this.ordered(), ps = panes();
     const remote = [...new Set([...rows.flatMap(r => (r.w.machine ? [r.w.machine] : [])), ...this.machines.map(m => m.name)])].sort();
     /** @type {Guest[]} */
@@ -741,11 +753,11 @@ export class Sidebar {
     const loose = guests.filter((g) => !g.folder);
     const local = rows.filter((r) => !r.w.machine);
     if (!loose.length) {
-      return this.machineLoading(null) && !local.length && !housed.length ? [this.loadingRow(null, t, collapsed)] : this.foldered(local, null, t, collapsed, { guests: housed, seen });
+      return this.machineLoading(null) && !local.length && !housed.length ? [this.loadingRow(null, t, collapsed)] : this.foldered(local, null, t, collapsed, { guests: housed, seen, named });
     }
     return [
-      ...this.machineSection(null, local, t, collapsed, { guests: housed, seen }),
-      ...loose.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { seen })),
+      ...this.machineSection(null, local, t, collapsed, { guests: housed, seen, named }),
+      ...loose.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { seen, named })),
     ];
   }
 
@@ -1019,8 +1031,11 @@ export class Sidebar {
       .role("button").accessibility_label(label).hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14));
     /** @type {Seen[]} */
     const seen = [];
-    const rows = this.grouped(t, collapsed, seen);
+    /** @type {Named} */
+    const named = { order: [], of: {} };
+    const rows = this.grouped(t, collapsed, seen, named);
     this.seen = seen;
+    if (JSON.stringify(named) !== JSON.stringify(spaceFolders())) setShared(SPACE_FOLDERS, named);
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .child(h_flex().id("spaces-heading").h(32).flex_none().pl(16).pr(10).items_center().justify_between().text_size(12).font_medium().text_color(t.dim)
         .when(!collapsed, el => el.child(div().text_color(t.muted).child("Spaces")))

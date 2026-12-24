@@ -56,7 +56,7 @@ export const run = (name, args) => { actions.push([name, args]); return null; };
 export const asked = [];
 /** @param {string[]} args */
 export const hc = async (args) => { asked.push(args); return hooks.hc?.(args) ?? { code: 1, stdout: "", stderr: "" }; };
-export const spaces = () => [];
+export const spaces = () => host.spaces;
 /** @param {string} key */
 export const shared = (key) => sharedState.get(key);
 /**
@@ -113,10 +113,11 @@ export async function exec(command, args, options = {}) {
 /**
  * @type {{
  *   platform: string, active: boolean, props: Record<string, any>, agents: Record<string, any>[], terminals: Record<string, any>[],
- *   known: { key: string, name: string, installed: boolean }[], updates: { app: { ready: boolean } },
+ *   known: { key: string, name: string, installed: boolean }[], updates: { app: { ready: boolean } }, spaces: Record<string, any>[],
+ *   order: string[],
  * }}
  */
-export const host = { platform: "linux", active: true, props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } } };
+export const host = { platform: "linux", active: true, props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, spaces: [], order: [] };
 /** @type {unknown[]} */
 export const opened = [];
 /** @type {string[]} */
@@ -139,7 +140,9 @@ export const settings = () => ({});
 export const updates = () => host.updates;
 export const pickFolder = async () => null;
 export const playSound = () => null;
-export const setAgentOrder = () => null;
+// The agents next and prev step through, as the agents list last set them.
+/** @param {string[]} order */
+export const setAgentOrder = (order) => { host.order = order; return null; };
 // Herdr's watchers never fire in a case.
 export const watchFolder = () => new Promise(() => {});
 export const nextCommand = () => new Promise(() => {});

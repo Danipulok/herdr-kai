@@ -7,7 +7,7 @@ import { FinishAlerts } from "./finish.js";
 import { providerOf } from "./providers/index.js";
 import { namer } from "./name.js";
 import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
-import { BUSY, busyAgents, recordFailures } from "./handoff.js";
+import { BUSY, busyAgents, recordFailures, spaceFolders } from "./handoff.js";
 import { alpha } from "./color.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -16,12 +16,14 @@ import { alpha } from "./color.js";
 /** @typedef {import("./tree.js").Terminal} Terminal */
 /** @typedef {ReturnType<typeof kidTree>[number]} Sub */
 /** @typedef {{ id?: string, active?: string, children?: LayoutNode[] }} LayoutNode */
+/** @typedef {{ id: string, label: string, status: string | null, members: Agent[] }} Group */
 
 /** @type {Record<string, number>} */
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
   { id: "grouped", label: "Grouped by space", icon: "layers" },
+  { id: "folder", label: "Grouped by folder", icon: "folder" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 // Off the whole numbers, so each stored `sec-<rank>` fold stays on its section.
@@ -185,8 +187,8 @@ export default class Agents extends View {
     const live = new Set(all.filter((k) => k.state === "live").map((k) => k.address));
     const kept = this.pins.filter((p) => !heard.has(machine(p)) || live.has(p));
     if (kept.length !== this.pins.length) this.setPins(kept);
-    // Group headers (sp-…, sec-…, pinned) fold under the same store; only agents' entries end.
-    const ended = Object.keys(this.folded).filter((k) => !/^(sp-|sec-|pinned$)/.test(k) && heard.has(machine(k)) && !live.has(k));
+    // Group headers (sp-…, fo-…, sec-…, pinned) fold under the same store; only agents' entries end.
+    const ended = Object.keys(this.folded).filter((k) => !/^(sp-|fo-|sec-|pinned$)/.test(k) && heard.has(machine(k)) && !live.has(k));
     for (const k of ended) delete this.folded[k];
     if (ended.length) localStorage.setItem("folded", JSON.stringify(this.folded));
   }
@@ -221,6 +223,26 @@ export default class Agents extends View {
         .child(svg(`mods/workspace-chrome/${s.icon}.svg`).size(14).flex_none().text_color(t.muted))
         .child(div().flex_1().child(s.label))
         .when(s.id === on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)))));
+  }
+
+  // One group per folder, the one the Spaces list draws each agent's space in. A folder's agents sit in several
+  // spaces, so they're gathered by name, not by neighbours. Folders come in the Spaces list's order, and agents
+  // with no folder, or none shared yet, last.
+  /** @param {Agent[]} list */
+  byFolder(list) {
+    const { order, of } = spaceFolders();
+    /** @type {Map<string, Group>} */
+    const groups = new Map();
+    for (const a of list) {
+      const name = of[a.space] ?? "";
+      /** @type {Group} */
+      const group = groups.get(name) ?? { id: `fo-${name}`, label: name || "No folder", status: null, members: [] };
+      groups.set(name, group);
+      group.members.push(a);
+    }
+    /** @param {string} name */
+    const place = (name) => (name === "" ? Infinity : order.indexOf(name));
+    return [...groups.entries()].sort(([x], [y]) => place(x) - place(y)).map(([, g]) => g);
   }
 
   /** @param {string} addr */
@@ -310,7 +332,7 @@ export default class Agents extends View {
     const nested = new Set(list.flatMap((a) => descendants(all, a.address).map((k) => k.address)));
     const every = list;
     list = list.filter((a) => this.pins.includes(a.address) || !nested.has(a.address));
-    const byPriority = sort.id === "priority";
+    const byPriority = sort.id === "priority", bySpace = sort.id === "grouped";
     const under = subAgents(every, all);
     const kidsOf = new Map(list.map((a) => [a.address, under(a.address)]));
     // As shown: its own word with its sub-agents'.
@@ -331,7 +353,10 @@ export default class Agents extends View {
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     this.prune(all);
     const pinned = this.pins.map((p) => list.find((a) => a.address === p)).filter((a) => a !== undefined);
-    const rest = list.filter((a) => !this.pins.includes(a.address));
+    let rest = list.filter((a) => !this.pins.includes(a.address));
+    // By folder the groups reorder the agents, so the order next and prev walk is taken after them.
+    const folderGroups = sort.id === "folder" ? this.byFolder(rest) : null;
+    if (folderGroups) rest = folderGroups.flatMap((g) => g.members);
     list = [...pinned, ...rest];
     // Only while this list shows: the inbox (t3-inbox) sets its own.
     /** @type {(n: LayoutNode | undefined) => LayoutNode | undefined} */
@@ -428,8 +453,8 @@ export default class Agents extends View {
         })
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(14).flex_none().text_color(lit(`pin-${a.address}`)));
       // A row leads with what the agent is on; an automatic tab number says nothing.
-      // Without a space header above (priority, pinned) the space follows, dim, and gives way first.
-      const full = byPriority || isPinned;
+      // Without a space header above (priority, folder, pinned) the space follows, dim, and gives way first.
+      const full = !bySpace || isPinned;
       const name = full ? more ?? (a.space_name || label(a)) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       const where = full && more && a.space_name && a.space_name !== more ? a.space_name : "";
       // Its sub-agents' word, when it isn't its own, is marked as theirs.
@@ -477,11 +502,12 @@ export default class Agents extends View {
           .child(this.status(t, { status: st }, fromKid ? " (sub-agent)" : "").id(`status-${a.address}`)));
     };
 
-    // Groups in list order: spaces (grouped) or priority sections. Agents of a
+    // Groups in list order: spaces (grouped), folders (byFolder) or priority sections. Agents of a
     // space are next to each other in agents(), so neighbours make a group.
-    /** @type {{ id: string, label: string, status: string | null, members: Agent[] }[]} */
+    /** @type {Group[]} */
     const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
-    for (const a of rest) {
+    if (folderGroups) groups.push(...folderGroups);
+    else for (const a of rest) {
       const r = rankOf(a) || RANK.idle;
       const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
       const last = groups.at(-1);
@@ -544,7 +570,7 @@ export default class Agents extends View {
                 .text_size(11)
                 .text_color(t.dim)
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "agent-list", kind: "popup", width: 200, height: 76, props: { sortMenu: true } }))
+                .on_click(() => openOverlay({ mod: "agent-list", kind: "popup", width: 200, height: 106, props: { sortMenu: true } }))
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
             ),
       )
