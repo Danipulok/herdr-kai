@@ -1,5 +1,48 @@
 # Changelog
 
+## [3.0.0](https://github.com/Danipulok/herdr-kai/compare/v2.0.0...v3.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **folders:** move the folders file to `~/.config/herdr-kai/folders.json` and store every key in `snake_case` ([#58](https://github.com/Danipulok/herdr-kai/issues/58))
+* **folders:** the folders file and `agents.json` are rewritten with the new keys, which an older version of herdr-kai does not read: it shows no spaces in their folders, no archive, and no title rule for the agent. Update herdr-kai on every machine at once. Any other program that reads these files must use the new keys.
+* **folders:** the folders file moves from `~/.config/herdr-space-folders.json` to `~/.config/herdr-kai/folders.json` the first time the mods read it, so the herdr-space-folders mod no longer sees these folders. If the old path is a link, its content is copied and the link is left alone, so point the link at the new path. Update herdr-kai on every machine at once: an older version reads the old path, finds nothing there and shows no folders. Any other program that reads the folders file must read it at the new path.
+* **layout:** ship the `herdr-kai` layout on mods of our own, with no herdr-t3 mods to install ([#54](https://github.com/Danipulok/herdr-kai/issues/54))
+* **layout:** the layout is now `herdr-kai` and its keys sit in the `layout:herdr-kai` section, with `sidebar-head.sidebar`, `tab-bar.view` and `inbox.settle` in place of the `t3-chrome`, `t3-tabs` and `t3-inbox` commands. The first `just deploy` copies the keys you added to `layout:my-t3`, the sizes, theme and hidden parts set on it and the inbox state, then switches the app once; going back to `my-t3` stays. A hand edit of `layouts/my-t3.json` and keys outside `layout:my-t3` are not carried over. Tabs, pane headers and inbox cards now name an agent the way the agents list does.
+
+### Features
+
+* **agent-list:** group agents by folder ([#9](https://github.com/Danipulok/herdr-kai/issues/9)) ([21076ce](https://github.com/Danipulok/herdr-kai/commit/21076ce0763353934a165265113e0ed1cb07112b))
+* **folders:** keep the folders file in `~/.config/herdr-kai/folders.json` ([9837b09](https://github.com/Danipulok/herdr-kai/commit/9837b09ef4274bb88696e8e98deb99bc9696c0a6))
+* **folders:** move the folders file to `~/.config/herdr-kai/folders.json` and store every key in `snake_case` ([#58](https://github.com/Danipulok/herdr-kai/issues/58)) ([67ee208](https://github.com/Danipulok/herdr-kai/commit/67ee208276abaf16f22cdc42ab6780d4a0e77b7a))
+* **folders:** path variables such as {PROJECTS_DIR} in start folders, rules and a space's folder ([96c694b](https://github.com/Danipulok/herdr-kai/commit/96c694bdc540258672682717baf9be8e3c191831)), closes [#26](https://github.com/Danipulok/herdr-kai/issues/26)
+* **folders:** path variables such as {PROJECTS_DIR} in start folders, rules and a space's folder ([#27](https://github.com/Danipulok/herdr-kai/issues/27)) ([4d6beff](https://github.com/Danipulok/herdr-kai/commit/4d6beff4f0e501a9a763bb4fc00c7a240cae482e))
+* **folders:** store every key of the folders and agents files in `snake_case` ([1dd0576](https://github.com/Danipulok/herdr-kai/commit/1dd05767306ee153fe5110ba7676a82ff0e98b1e))
+* **inbox:** own the inbox, copied from herdr-t3 `t3-inbox`, typed and checked by `check-inbox.cjs` ([ddb82e0](https://github.com/Danipulok/herdr-kai/commit/ddb82e0a09db13ebaaf19e54a01a8bc239c6a155))
+* **layout:** ship the `herdr-kai` layout on mods of our own, with no herdr-t3 mods to install ([#54](https://github.com/Danipulok/herdr-kai/issues/54)) ([5659d74](https://github.com/Danipulok/herdr-kai/commit/5659d7480b572fcd91382883194fe2018eaeb7ad))
+* **layout:** ship the `herdr-kai` layout on our own mods, and move a `my-t3` install over in `just deploy` ([6fa7dc6](https://github.com/Danipulok/herdr-kai/commit/6fa7dc68aba48f4f3a2d3470aade93b77fb80ec6))
+* **new-tab:** own the new tab menu, copied from herdr-t3 `t3-new-menu`, typed and checked by `check-mods.mjs` ([34f1ccb](https://github.com/Danipulok/herdr-kai/commit/34f1ccb036d9a37dcd3ae1a36f079acbdf91fdd0))
+* **pane-head:** own the pane header, copied from herdr-t3 `t3-pane`, typed and checked by `check-mods.mjs` ([ca84b8c](https://github.com/Danipulok/herdr-kai/commit/ca84b8c1da728199b32235c2953a94e8e09e7be8))
+* **sidebar-head:** own the bar above the sidebar, copied from herdr-t3 `t3-chrome` without its unused footer ([0d1104b](https://github.com/Danipulok/herdr-kai/commit/0d1104bc0d21c577112bcd232812f56d63bf77bf))
+* **tab-bar:** own the bar above the work area, copied from herdr-t3 `t3-tabs` and typed ([ab6eb3a](https://github.com/Danipulok/herdr-kai/commit/ab6eb3a04a701efe04ddd07f8c36a2ad96375fb4))
+
+
+### Bug Fixes
+
+* **folders:** check only rules typed in Edit folder, so stored rules naming a `{name}` folder still save ([b60ec5d](https://github.com/Danipulok/herdr-kai/commit/b60ec5df7840fbbec945329a5b4da841a2561e17))
+* **folders:** drop the trailing `/` of a path variable, so `{PROJECTS_DIR}/web` with `~/Projects/` still matches its rules ([0ff08e8](https://github.com/Danipulok/herdr-kai/commit/0ff08e8d87e4c7b66e7c2cfb6bc4c256690aff6c))
+* **folders:** keep the `~` examples in Edit folder and name path variables in the help only on a machine that has some ([82afd02](https://github.com/Danipulok/herdr-kai/commit/82afd026f55b67eb665ab2ae2379e911729adb36))
+* **folders:** list path variables only once `{` is typed, so Tab in an empty folder field moves on instead of filling `{HOME_DIR}` ([2b12875](https://github.com/Danipulok/herdr-kai/commit/2b12875a4be51afd456145e9eb7878fd53cb6b30))
+* **folders:** name a new folder after the directory its start folder variable fills in, not after `{NAME}` ([c97e908](https://github.com/Danipulok/herdr-kai/commit/c97e9085b8edcab6707a6c4f4f14ceb51fd4e6ef))
+* **folders:** name the machine whose folders file lacks a path variable, as the other folders file errors do ([3946291](https://github.com/Danipulok/herdr-kai/commit/3946291387aab22d64531c75ea37f070834a5840))
+* **folders:** offer only `vars` keys that can be filled in, letters, digits and `_`, and say so in the README ([bd4f800](https://github.com/Danipulok/herdr-kai/commit/bd4f80093129fd5ea28dbbf5074e21741138bc7f))
+* **folders:** refuse a folders file whose `vars` is not an object, as for its other keys ([5407a25](https://github.com/Danipulok/herdr-kai/commit/5407a25582d3b87a0ce9bb0d1fd1a9e5bed9966f))
+* **folders:** save a folder whose own name holds `{name}`, blaming a variable only when the folder is not there ([2055c7a](https://github.com/Danipulok/herdr-kai/commit/2055c7a9287d64df342cb3f27de60cdc59e35688))
+* **folders:** show a space's Folder from `~` in Edit space as it is stored, and say a variable is read once on Save ([8e3dcbc](https://github.com/Danipulok/herdr-kai/commit/8e3dcbc6b52b0c03f18951d5828303542a8659ed))
+* **folders:** store path variables under `path_vars`, not `vars`, so they do not read as environment variables ([efad8a6](https://github.com/Danipulok/herdr-kai/commit/efad8a61e56dacde56936948a6b8c500090b7850))
+* **folders:** store path variables under `path_vars`, not `vars`, so they do not read as environment variables ([#53](https://github.com/Danipulok/herdr-kai/issues/53)) ([88c7595](https://github.com/Danipulok/herdr-kai/commit/88c759517c884434b27073d0775c153095fd6b8e))
+
 ## [2.0.0](https://github.com/Danipulok/herdr-kai/compare/v1.5.0...v2.0.0) (2026-12-22)
 
 
