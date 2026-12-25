@@ -3,11 +3,10 @@
 //  A user's own `agents.json` may carry extra keys; only the providers are held to these.
 
 import { readdirSync } from "node:fs";
-import { valid } from "../mods/folders/agent-shape.js";
+import { FIND_KEYS, valid } from "../mods/folders/agent-shape.js";
 import { PROVIDERS, STOCK } from "../providers/index.js";
 
 const KEYS = ["match", "fresh", "resume", "continue", "env", "find", "background", "title", "sessionLabel"];
-const FIND_KEYS = ["run", "session", "folder", "title", "title_prefix", "pick", "where"];
 
 /** @param {Record<string, any>} provider */
 const unknown = (provider) => [

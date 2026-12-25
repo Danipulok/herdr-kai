@@ -42,6 +42,7 @@ export const image = () => element("image");
 export const v_flex = () => element("v_flex");
 export const h_flex = () => element("h_flex");
 export const Input = { new: (state) => { const el = element("input"); el.props.state = state; return el; } };
+export const Textarea = { new: (state) => { const el = element("textarea"); el.props.state = state; return el; } };
 export const Popup = { new: (id, trigger) => { const el = element("popup", trigger); el.props.id = id; return el; } };
 const slider = () => ({ new: () => element("slider") });
 export const Slider = slider(), SliderTrack = slider(), SliderIndicator = slider(), SliderThumb = slider();
@@ -58,6 +59,11 @@ export class InputState {
   type(text, cx) { this.text = text; this.emit("change", cx); }
   focus() {}
   set_selected_range() {}
+}
+// A text area is a text field of several lines, which grows between two row counts.
+export class TextareaState extends InputState {
+  static new({ value = "", placeholder = "" } = {}) { return new TextareaState(value, placeholder); }
+  set_auto_grow(min, max) { this.rows = [min, max]; }
 }
 export class SliderState {
   static new({ value = 0 } = {}) { const s = new SliderState(); s.v = value; return s; }

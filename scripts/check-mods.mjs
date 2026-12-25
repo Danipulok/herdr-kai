@@ -477,7 +477,7 @@ const CASES = {
     const ask = dialog.view(t);
     expect("Back to stock asks first and names the agent", [dialog.deleting !== null, json(CUSTOM), gpui.byId(ask, "agent-delete-ask").kids.slice(0, 2).map((/** @type {any} */ kid) => kid.kids?.[0])], [
       true, { version: 2, mine: { fresh: ["mine"] }, claude: { fresh: ["claude", "--model", "opus", "--verbose"] } },
-      ['Put "claude" back to stock?', "Your own commands for it go from ~/.config/herdr-kai/agents.json, and Restore runs the built-in ones again."],
+      ['Put "claude" back to stock?', "Your own commands, names and lookup for it go from ~/.config/herdr-kai/agents.json, and Restore runs the built-in ones again."],
     ]);
 
     click(ask, "agent-delete-confirm", cx);
@@ -676,6 +676,13 @@ const CASES = {
     await cx.settle();
     expect("folder_delete now deletes an agent at once", [dialog.view(t).props.id, json(CUSTOM)], ["settings", { version: 2 }]);
 
+    dialog.showNotInstalled = true;
+    dialog.menuFor = "claude";
+    gpui.byId(dialog.view(t), "agent-menu-hide").handlers.on_click({}, cx);
+    await cx.settle();
+    await cx.settle();
+    expect("folder_delete now deletes a stock agent at once", [dialog.view(t).props.id, json(CUSTOM)], ["settings", { version: 2, claude: null }]);
+
     const store = await import(FOLDERS + "store.js");
     const data = { list: [], folder_by_space: {}, archive: [{ id: "a1", name: null, label: "api", folder: null, archived_at: 1, tabs: [] }], colors: {}, version: 4 };
     sharedState.set("space-folders", { [store.key(null)]: data });
@@ -768,7 +775,7 @@ const CASES = {
       dialog.inputs.fresh.set_value("mine --fast");
       click(dialog.view(t), "agent-save", cx);
       await cx.settle();
-      expect(`A find broken by hand ${when} the form opened is named, and nothing saved`, [dialog.problem, json(CUSTOM)], ["The lookup (find) stored for mine in agents.json is not valid; fix it in the file, which Open the folder shows.", broken]);
+      expect(`A find broken by hand ${when} the form opened is named, and nothing saved`, [dialog.problem, json(CUSTOM)], ["The lookup (find) stored for mine in agents.json is not valid; type a new one in Lookup script and Lookup fields.", broken]);
     }
   },
 
@@ -794,7 +801,7 @@ const CASES = {
     const list = dialog.view(t);
     const row = gpui.byId(list, "agent-claude");
     dialog.askDelete("claude", cx);
-    expect("A deleted stock agent shows tagged, and Back to stock says what it brings back", [row && gpui.text(row), row?.props.tooltip, gpui.text(dialog.view(t))], ["claude | Deleted", "Not used by Restore", 'Put "claude" back to stock? | It goes back among the built-in agents, and Restore runs its built-in commands again. | Keep my changes | Back to stock']);
+    expect("A deleted stock agent shows tagged, and Back to stock says what it brings back", [row && gpui.text(row), row?.props.tooltip, gpui.text(dialog.view(t))], ["claude | Deleted", "Not used by Restore", 'Put "claude" back to stock? | It goes back among the built-in agents, and Restore runs its built-in commands again. | Keep it deleted | Back to stock']);
   },
 
   async "section-problem"() {
@@ -1186,6 +1193,485 @@ const CASES = {
     await cx.settle();
     await cx.settle();
     expect("Delete from the agent form, confirmed, goes back to the list, which no longer shows it", [dialog.view(t).props.id, json(CUSTOM), dialog.agents().some((/** @type {any} */ agent) => agent.id === "mine")], ["settings", { version: 2 }, false]);
+  },
+
+  async "agent-names"() {
+    const { dialog, cx } = await settingsDialog({ version: 2 });
+    await stock({ claude: { match: ["claude-code"], fresh: ["claude"], env: ["CLAUDE_CONFIG_DIR"], find: { run: ["cat a", "cat b"], session: "sessionId", folder: "cwd" } } });
+    dialog.load(cx);
+    await cx.settle();
+    dialog.section = "Agent commands";
+    dialog.edit("claude", cx);
+    const form = dialog.view(t);
+    const shown = [dialog.inputs.match.value(), dialog.inputs.env.value(), dialog.script.value(), JSON.parse(dialog.lookupFields.value())];
+    expect("The agent form shows the other names, the account variables and the lookup", [shown, Boolean(gpui.byId(form, "agent-script")), Boolean(gpui.byId(form, "agent-fields"))],
+      [["claude-code", "CLAUDE_CONFIG_DIR", "cat a\ncat b", { session: "sessionId", folder: "cwd" }], true, true]);
+
+    click(form, "agent-save", cx);
+    await cx.settle();
+    expect("A stock agent saved untouched writes nothing", [dialog.problem, json(CUSTOM)], [null, { version: 2 }]);
+
+    dialog.edit("claude", cx);
+    dialog.inputs.env.set_value("1BAD");
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    expect("A word that is no variable name is refused, and nothing saved", [dialog.problem, json(CUSTOM)], ["1BAD is not a variable name: letters, digits and underscores, not starting with a digit.", { version: 2 }]);
+
+    dialog.inputs.match.set_value("claude-code cc");
+    dialog.inputs.env.set_value("");
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    expect("Other names are stored as typed, and emptied account variables as null over the stock ones", [dialog.problem, json(CUSTOM)], [null, { version: 2, claude: { match: ["claude-code", "cc"], env: null } }]);
+  },
+
+  async "agent-lookup"() {
+    const { dialog, cx } = await settingsDialog({ version: 2 });
+    await stock({ claude: { fresh: ["claude"], find: { run: ["cat a", "cat b"], session: "sessionId", folder: "cwd" } } });
+    dialog.load(cx);
+    await cx.settle();
+    dialog.section = "Agent commands";
+    /** @param {string} script @param {string} fields */
+    const save = async (script, fields) => {
+      dialog.edit("claude", cx);
+      dialog.script.set_value(script);
+      dialog.lookupFields.set_value(fields);
+      click(dialog.view(t), "agent-save", cx);
+      await cx.settle();
+      return [dialog.problem, json(CUSTOM)];
+    };
+    const nothing = { version: 2 };
+    expect("Lookup fields as they opened, spaced another way, write nothing, the stock script of several lines included", await save("cat a\ncat b", '{"session":"sessionId","folder":"cwd"}'), [null, { version: 2 }]);
+    expect("An empty session is refused", await save("cat a", '{ "session": "" }'), ['Lookup fields need "session", the field holding the chat\'s id; it is empty.', { version: 2 }]);
+    expect("A misspelt lookup key is refused, naming it", await save("cat a", '{ "session": "id", "titel": "x" }'), ["titel is not a lookup field; they are session, folder, title, title_prefix, pick, where.", { version: 2 }]);
+    expect("A null in where is refused", await save("cat a", '{ "session": "id", "where": { "kind": null } }'), ['A value in "where" is null, which would match every chat; give the value to match.', { version: 2 }]);
+    const [notJson, kept] = await save("cat a", "{ session");
+    expect("Lookup fields that are not JSON are refused, with the parser's reason", [String(notJson).startsWith("Lookup fields are not JSON: "), kept], [true, nothing]);
+    expect("Lookup fields that are no object are refused", await save("cat a", "[1]"), ['Lookup fields are one JSON object, like { "session": "id" }.', nothing]);
+    expect("A run in the lookup fields is refused", await save("cat a", '{ "run": "x", "session": "id" }'), ["The script goes in Lookup script, not in Lookup fields.", nothing]);
+    expect("Lookup fields with no script are refused", await save("", '{ "session": "id" }'), ["Lookup fields need a lookup script that prints the chats.", nothing]);
+    expect("A lookup with no session is refused", await save("cat a", '{ "folder": "cwd" }'), ['Lookup fields need "session", the field holding the chat\'s id; "folder", "title" and "title_prefix" are text, "pick" is "title" with a "title", and "where" is an object.', nothing]);
+    expect("A changed lookup of a stock agent stores only what differs, and null for a field taken out", await save("cat c", '{ "session": "sessionId" }'), [null, { version: 2, claude: { find: { run: "cat c", folder: null } } }]);
+    expect("An emptied lookup of a stock agent is stored as null", await save("", ""), [null, { version: 2, claude: { find: null } }]);
+
+    dialog.edit(null, cx);
+    dialog.name.set_value("mine");
+    dialog.inputs.fresh.set_value("mine");
+    dialog.script.set_value("cat x\ncat y");
+    dialog.lookupFields.set_value('{ "session": "id" }');
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    expect("A new agent stores its whole lookup", [dialog.problem, json(CUSTOM).mine], [null, { fresh: ["mine"], find: { run: "cat x\ncat y", session: "id" } }]);
+  },
+
+  async "alias-lookup"() {
+    const { dialog, cx } = await settingsDialog({ version: 2, cw: { type: "claude" }, cv: { type: "claude", find: { run: "cat b", session: "id" } } });
+    const { agentTable, rereadAgents } = await import(FOLDERS + "agents.js");
+    await stock({
+      claude: { fresh: ["claude"], env: ["CLAUDE_CONFIG_DIR"], find: { run: "cat a", session: "sessionId", folder: "cwd" } },
+      codex: { fresh: ["codex"], env: ["CODEX_HOME"] },
+    });
+    rereadAgents();
+    dialog.load(cx);
+    await cx.settle();
+    dialog.section = "Agent commands";
+    rereadAgents();
+    expect("An alias's own lookup replaces its base's whole, as stored aliases expect", (await agentTable()).cv?.find, { run: "cat b", session: "id" });
+
+    dialog.edit("cw", cx);
+    dialog.inputs.fresh.set_value("cw --mine");
+    click(dialog.view(t), "works-like-codex", cx);
+    expect("Works like refills the fields still as they opened from the new agent, and keeps what was typed", [dialog.inputs.env.value(), dialog.script.value(), dialog.inputs.fresh.value()], ["CODEX_HOME", "", "cw --mine"]);
+
+    dialog.edit("cw", cx);
+    dialog.script.set_value("cat /my/chats.json");
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    rereadAgents();
+    const table = await agentTable();
+    const shownFields = () => { dialog.edit("cw", cx); return JSON.parse(dialog.lookupFields.value() || "{}"); };
+    expect("An alias whose lookup script alone changed stores its whole lookup, and keeps its base's fields in the table and the form", [json(CUSTOM).cw, table.cw?.find?.session, shownFields().session], [{ type: "claude", find: { run: "cat /my/chats.json", session: "sessionId", folder: "cwd" } }, "sessionId", "sessionId"]);
+
+    dialog.edit("cw", cx);
+    dialog.script.set_value("cat a");
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    expect("An alias's lookup put back to its base's stores none", json(CUSTOM).cw, { type: "claude" });
+
+    dialog.edit("cw", cx);
+    dialog.inputs.env.set_value("");
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    rereadAgents();
+    expect("An alias's emptied account variables stay empty in the table", [json(CUSTOM).cw.env, (await agentTable()).cw?.env], [null, undefined]);
+
+    dialog.edit("cv", cx);
+    dialog.script.set_value("");
+    dialog.lookupFields.set_value("");
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    rereadAgents();
+    expect("An alias's emptied lookup is stored as none, so it does not take its base's", [json(CUSTOM).cv, (await agentTable()).cv?.find], [{ type: "claude", find: null }, undefined]);
+
+    files.set(CUSTOM, JSON.stringify({ ...json(CUSTOM), cw: { type: "claude", env: ["MINE"] } }));
+    dialog.load(cx);
+    await cx.settle();
+    dialog.edit("cw", cx);
+    click(dialog.view(t), "works-like-codex", cx);
+    expect("Works like keeps showing the alias's own stored values", dialog.inputs.env.value(), "MINE");
+  },
+
+  async "hidden-form"() {
+    const { dialog, cx } = await settingsDialog({ version: 2, claude: null });
+    await stock({ claude: { fresh: ["claude"], env: ["CLAUDE_CONFIG_DIR"], find: { run: "cat a", session: "sessionId" } } });
+    dialog.load(cx);
+    await cx.settle();
+    dialog.section = "Agent commands";
+    dialog.showNotInstalled = true;
+    dialog.edit("claude", cx);
+    expect("A Deleted agent opens with its stock values", [dialog.inputs.fresh.value(), dialog.inputs.env.value(), Boolean(dialog.script.value())], ["claude", "CLAUDE_CONFIG_DIR", true]);
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    expect("Saving it as it opened brings it back", json(CUSTOM), { version: 2 });
+  },
+
+  async "agent-lookup-enter"() {
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] } });
+    dialog.section = "Agent commands";
+    dialog.edit("mine", cx);
+    dialog.inputs.fresh.set_value("mine --x");
+    dialog.script.emit("focus", cx);
+    press(dialog.view(t), "enter", cx);
+    await cx.settle();
+    const inside = [dialog.editing !== null, json(CUSTOM)];
+    dialog.script.emit("blur", cx);
+    press(dialog.view(t), "enter", cx);
+    await cx.settle();
+    expect("Enter in a lookup area does not save the form, and in another field it does", [inside, dialog.editing, json(CUSTOM)], [[true, { version: 2, mine: { fresh: ["mine"] } }], null, { version: 2, mine: { fresh: ["mine", "--x"] } }]);
+
+    dialog.edit("mine", cx);
+    dialog.inputs.fresh.set_value("mine --y");
+    dialog.lookupFields.emit("focus", cx);
+    dialog.script.emit("focus", cx);
+    dialog.lookupFields.emit("blur", cx);
+    press(dialog.view(t), "enter", cx);
+    await cx.settle();
+    expect("Going back from Lookup fields to Lookup script, where Herdr sends the script's focus before the fields' blur, Enter still does not save",
+      [dialog.editing !== null, json(CUSTOM).mine.fresh], [true, ["mine", "--x"]]);
+  },
+
+  async "agent-text-lists"() {
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"], match: "my-cli" } });
+    dialog.section = "Agent commands";
+    dialog.edit("mine", cx);
+    expect("An agent whose other names were written by hand as text opens, showing the text", dialog.inputs.match.value(), "my-cli");
+    dialog.inputs.match.set_value("my-cli other");
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    expect("Saving it stores the names as a list", json(CUSTOM).mine.match, ["my-cli", "other"]);
+
+    dialog.edit("mine", cx);
+    files.set(CUSTOM, JSON.stringify({ ...json(CUSTOM), mine: { ...json(CUSTOM).mine, env: ["NEW_HOME"] } }));
+    dialog.inputs.fresh.set_value("mine --x");
+    click(dialog.view(t), "agent-save", cx);
+    await cx.settle();
+    expect("A list the form left alone keeps a hand edit made while it was open", json(CUSTOM).mine, { fresh: ["mine", "--x"], match: ["my-cli", "other"], env: ["NEW_HOME"] });
+  },
+
+  async "agent-form-edges"() {
+    /** @param {Record<string, unknown>} custom @param {Record<string, any>} [table] */
+    const open = async (custom, table) => {
+      const made = await settingsDialog(custom);
+      if (table) {
+        await stock(table);
+        const { rereadAgents } = await import(FOLDERS + "agents.js");
+        rereadAgents();
+        made.dialog.load(made.cx);
+        await made.cx.settle();
+      }
+
+      made.dialog.section = "Agent commands";
+      made.dialog.showNotInstalled = true;
+      return made;
+    };
+    /** @param {any} dialog @param {any} cx */
+    const save = async (dialog, cx) => { click(dialog.view(t), "agent-save", cx); await cx.settle(); return [dialog.problem, json(CUSTOM)]; };
+
+    let { dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], find: { run: "cat a", session: "id", note: "x" } } });
+    dialog.edit("mine", cx);
+    dialog.inputs.fresh.set_value("mine --fast");
+    expect("A key of its own in a stored lookup left alone does not block saving another field", await save(dialog, cx), [null, { version: 2, mine: { fresh: ["mine", "--fast"], find: { run: "cat a", session: "id", note: "x" } } }]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], find: { session: "" } } }));
+    dialog.edit(null, cx, true);
+    dialog.name.set_value("mw");
+    click(dialog.view(t), "works-like-mine", cx);
+    const baseNote = "mine, the agent it works like, is not valid in agents.json; open it and save it first.";
+    expect("Add alias of an agent whose lookup is broken is refused with a note naming that agent", await save(dialog, cx), [baseNote, { version: 2, mine: { fresh: ["mine"], find: { session: "" } } }]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], env: "MY_HOME" } }));
+    dialog.edit(null, cx, true);
+    dialog.name.set_value("mw");
+    click(dialog.view(t), "works-like-mine", cx);
+    expect("Add alias of an agent whose env is broken names that agent", await save(dialog, cx), [baseNote, { version: 2, mine: { fresh: ["mine"], env: "MY_HOME" } }]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], find: { session: "" } }, mw: { type: "mine" } }));
+    dialog.edit("mw", cx);
+    dialog.inputs.fresh.set_value("mine --x");
+    expect("Saving an alias of an agent whose lookup is broken names that agent", await save(dialog, cx), [baseNote, { version: 2, mine: { fresh: ["mine"], find: { session: "" } }, mw: { type: "mine" } }]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], match: "a b" } }));
+    dialog.edit("mine", cx);
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"], match: ["c", "d"] } }));
+    dialog.inputs.fresh.set_value("mine --x");
+    expect("A hand fix of an unusable list made while the form is open is kept", await save(dialog, cx), [null, { version: 2, mine: { fresh: ["mine", "--x"], match: ["c", "d"] } }]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], find: { run: "cat a", session: "id", note: "x" } } }));
+    dialog.edit(null, cx, true);
+    dialog.name.set_value("mw");
+    click(dialog.view(t), "works-like-mine", cx);
+    expect("Add alias of that agent shows no lists or lookup, and saves", [Boolean(gpui.byId(dialog.view(t), "agent-script")), Boolean(gpui.byId(dialog.view(t), "agent-fields")), (await save(dialog, cx))[0], json(CUSTOM).mw], [false, false, null, { type: "mine" }]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], match: "my-cli", env: "MY_HOME" } }));
+    dialog.edit("mine", cx);
+    dialog.inputs.fresh.set_value("mine --fast");
+    expect("Lists written as text and left alone are stored as lists when another field is saved", await save(dialog, cx), [null, { version: 2, mine: { fresh: ["mine", "--fast"], match: ["my-cli"], env: ["MY_HOME"] } }]);
+
+    const table = { claude: { fresh: ["claude"], env: ["CLAUDE_CONFIG_DIR"], find: { run: "cat a\n", session: "sessionId" } }, codex: { fresh: ["codex"], env: ["CODEX_HOME"] } };
+    ({ dialog, cx } = await open({ version: 2, cw: { type: "claude" } }, table));
+    dialog.edit("cw", cx);
+    dialog.inputs.env.set_value("OTHER");
+    click(dialog.view(t), "works-like-codex", cx);
+    dialog.inputs.env.set_value("CLAUDE_CONFIG_DIR");
+    expect("After Works like changes, a field typed back to the old agent's value is stored, since it differs from the new one", (await save(dialog, cx))[1].cw, { type: "codex", env: ["CLAUDE_CONFIG_DIR"] });
+
+    ({ dialog, cx } = await open({ version: 2, claude: { fresh: ["claude", "--x"] } }, table));
+    dialog.edit("claude", cx);
+    dialog.inputs.fresh.set_value("claude");
+    expect("A list typed back to its stock value drops the entry", (await save(dialog, cx))[1], { version: 2 });
+
+    dialog.edit("claude", cx);
+    dialog.lookupFields.set_value('{ "session": "id" }');
+    expect("A changed lookup field of a stock script ending in a newline stores that field alone", (await save(dialog, cx))[1], { version: 2, claude: { find: { session: "id" } } });
+
+    ({ dialog, cx } = await open({ version: 2, codex: { find: { run: "cat c", session: "id" } } }, table));
+    dialog.edit("codex", cx);
+    dialog.script.set_value("");
+    dialog.lookupFields.set_value("");
+    expect("Emptying the lookup added to a stock agent that has none drops the entry", (await save(dialog, cx))[1], { version: 2 });
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], find: { run: "cat a", session: "id" } } }));
+    dialog.edit("mine", cx);
+    dialog.script.set_value("");
+    dialog.lookupFields.set_value("");
+    expect("Emptying an added agent's lookup drops it", (await save(dialog, cx))[1].mine, { fresh: ["mine"] });
+
+    dialog.edit("mine", cx);
+    dialog.inputs.fresh.set_value("mine --y");
+    dialog.lookupFields.emit("focus", cx);
+    press(dialog.view(t), "enter", cx);
+    await cx.settle();
+    const inFields = [dialog.editing !== null, json(CUSTOM).mine.fresh];
+    press(dialog.view(t), "escape", cx);
+    dialog.edit("mine", cx);
+    dialog.inputs.fresh.set_value("mine --z");
+    press(dialog.view(t), "enter", cx);
+    await cx.settle();
+    expect("Enter in Lookup fields does not save, and after the form closed from there Enter in the next form does", [inFields, json(CUSTOM).mine.fresh], [[true, ["mine"]], ["mine", "--z"]]);
+
+    dialog.menuFor = "mine";
+    const menu = dialog.view(t);
+    dialog.edit("mine", cx);
+    expect("An added agent has one Delete, in its menu and its form", [Boolean(gpui.byId(menu, "agent-menu-hide")), Boolean(gpui.byId(menu, "agent-menu-delete")), Boolean(gpui.byId(dialog.view(t), "agent-hide")), Boolean(gpui.byId(dialog.view(t), "agent-delete"))], [false, true, false, true]);
+
+    /** @type {[string, Record<string, unknown>, unknown][]} */
+    const shapes = [
+      ["an empty continue", { continue: [] }, { fresh: ["mine", "--fast"] }],
+      ["an empty resume", { resume: [] }, { fresh: ["mine", "--fast"] }],
+      ["empty account variables", { env: [] }, { fresh: ["mine", "--fast"] }],
+      ["account variables as an object", { env: { A: 1 } }, { fresh: ["mine", "--fast"] }],
+      ["other names as a number", { match: 5 }, { fresh: ["mine", "--fast"] }],
+      ["other names holding an object", { match: [{}, "my-cli"] }, { fresh: ["mine", "--fast"], match: ["my-cli"] }],
+    ];
+    for (const [what, extra, stored] of shapes) {
+      ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], ...extra } }));
+      dialog.edit("mine", cx);
+      dialog.inputs.fresh.set_value("mine --fast");
+      expect(`A list stored as ${what} and left alone is stored as the form shows it`, await save(dialog, cx), [null, { version: 2, mine: stored }]);
+    }
+
+    const unusable = "The lookup (find) stored for {id} in agents.json is not valid; type a new one in Lookup script and Lookup fields.";
+    for (const find of [{}, [], "cat a"]) {
+      ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], find } }));
+      dialog.edit("mine", cx);
+      dialog.inputs.fresh.set_value("mine --fast");
+      expect(`A lookup stored as ${JSON.stringify(find)} and left alone is refused, and the file kept`, await save(dialog, cx), [unusable.replace("{id}", "mine"), { version: 2, mine: { fresh: ["mine"], find } }]);
+    }
+
+    ({ dialog, cx } = await open({ version: 2, claude: { find: "cat ~/chats.json" } }, table));
+    dialog.edit("claude", cx);
+    dialog.inputs.fresh.set_value("claude --fast");
+    expect("A stock agent's lookup stored as text and left alone is refused, so the built-in lookup is not turned off", await save(dialog, cx), [unusable.replace("{id}", "claude"), { version: 2, claude: { find: "cat ~/chats.json" } }]);
+
+    const handFind = { version: 2, mine: { fresh: ["mine"], find: { run: "cat /old", session: "id", folder: "cwd" } } };
+    ({ dialog, cx } = await open(handFind));
+    dialog.edit("mine", cx);
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"], find: { run: "cat /hand", session: "id", folder: "cwd" } } }));
+    dialog.lookupFields.set_value('{ "session": "id" }');
+    expect("A hand edit of the lookup script made while only Lookup fields changed is kept", (await save(dialog, cx))[1].mine.find, { run: "cat /hand", session: "id" });
+
+    ({ dialog, cx } = await open(handFind));
+    dialog.edit("mine", cx);
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"], find: { run: "cat /old", session: "sid", folder: "cwd" } } }));
+    dialog.script.set_value("cat /new");
+    expect("A hand edit of the lookup fields made while only Lookup script changed is kept", (await save(dialog, cx))[1].mine.find, { run: "cat /new", session: "sid", folder: "cwd" });
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"] } }));
+    dialog.edit("mine", cx);
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"], find: { run: "cat /hand", session: "id" } } }));
+    dialog.lookupFields.set_value('{ "session": "sid" }');
+    expect("Lookup fields typed for a lookup script added by hand while the form is open are saved with it", await save(dialog, cx), [null, { version: 2, mine: { fresh: ["mine"], find: { run: "cat /hand", session: "sid" } } }]);
+
+    ({ dialog, cx } = await open(handFind));
+    dialog.edit("mine", cx);
+    const noFind = { version: 2, mine: { fresh: ["mine"] } };
+    files.set(CUSTOM, JSON.stringify(noFind));
+    dialog.lookupFields.set_value('{ "session": "sid" }');
+    expect("Lookup fields typed after the lookup script was removed by hand are refused, with the file kept", await save(dialog, cx), ["Lookup fields need a lookup script that prints the chats.", noFind]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], find: { run: "cat a", session: "id" } }, mw: { type: "mine" } }));
+    dialog.edit("mw", cx);
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"], find: { run: "cat a", session: "sid" } }, mw: { type: "mine" } }));
+    dialog.script.set_value("cat b");
+    expect("An alias's lookup script saved after its base's fields changed by hand takes the base's fields as the file has them", (await save(dialog, cx))[1].mw, { type: "mine", find: { run: "cat b", session: "sid" } });
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], env: ["1BAD"] } }));
+    dialog.edit("mine", cx);
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"], env: ["GOOD"] } }));
+    dialog.inputs.fresh.set_value("mine --fast");
+    expect("Account variables fixed by hand while the form is open are kept when another field is saved", await save(dialog, cx), [null, { version: 2, mine: { fresh: ["mine", "--fast"], env: ["GOOD"] } }]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"] }, other: { fresh: ["other"] }, mw: { type: "mine" } }));
+    dialog.edit("mw", cx);
+    const baseMadeAlias = { version: 2, mine: { fresh: ["mine"], type: "other" }, other: { fresh: ["other"] }, mw: { type: "mine" } };
+    files.set(CUSTOM, JSON.stringify(baseMadeAlias));
+    dialog.inputs.fresh.set_value("mw --x");
+    expect("An alias whose base was made an alias by hand while the form is open is refused, with the file kept", await save(dialog, cx), ["mine works like another agent itself now; pick the agent it works like again.", baseMadeAlias]);
+
+    const twoBases = { mine: { fresh: ["mine"], find: { run: "cat a", session: "id" } }, other: { fresh: ["other"], find: { run: "cat o", session: "sid" } } };
+    ({ dialog, cx } = await open({ version: 2, ...twoBases, mw: { type: "mine" } }));
+    dialog.edit("mw", cx);
+    files.set(CUSTOM, JSON.stringify({ version: 2, ...twoBases, mw: { type: "other" } }));
+    dialog.script.set_value("cat b");
+    expect("Works like left alone keeps the agent an alias was set to work like by hand while the form is open", (await save(dialog, cx))[1].mw, { type: "other", find: { run: "cat b", session: "sid" } });
+
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"], find: { run: "cat a", session: "" } } }));
+    const { agentTable, rereadAgents } = await import(FOLDERS + "agents.js");
+    rereadAgents();
+    expect("A stored lookup with an empty session keeps its agent", (await agentTable()).mine?.fresh, ["mine"]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], match: [""] } }));
+    dialog.edit("mine", cx);
+    dialog.inputs.fresh.set_value("mine --fast");
+    expect("Other names stored as one empty word are dropped when another field is saved", await save(dialog, cx), [null, { version: 2, mine: { fresh: ["mine", "--fast"] } }]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"] } }));
+    dialog.edit("mine", cx);
+    dialog.inputs.match.set_value("''");
+    expect("Other names typed as an empty word store none", await save(dialog, cx), [null, { version: 2, mine: { fresh: ["mine"] } }]);
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], resume: ["mine"], find: { run: "cat a", session: "id", note: "x" } } }));
+    dialog.edit("mine", cx);
+    dialog.inputs.fresh.set_value("mine --fast");
+    expect("Stored commands that no agent can use get the note about the commands, not the lookup", (await save(dialog, cx))[0], "A new chat command is needed, and Resume a chat needs {session} where the chat's id goes.");
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], env: ["MY-HOME"] } }));
+    dialog.edit("mine", cx);
+    dialog.inputs.fresh.set_value("mine --fast");
+    expect("A stored account variable that is no variable name is named in the note", (await save(dialog, cx))[0], "MY-HOME is not a variable name: letters, digits and underscores, not starting with a digit.");
+
+    ({ dialog, cx } = await open({ version: 2, mine: { fresh: ["mine"], find: { run: 5, session: "id" } } }));
+    dialog.edit("mine", cx);
+    expect("A lookup script stored as a number opens as its text", dialog.script.value(), "5");
+  },
+
+  async "stock-delete"() {
+    const { dialog, cx } = await settingsDialog({ version: 2 });
+    dialog.section = "Agent commands";
+    dialog.showNotInstalled = true;
+    dialog.menuFor = "claude";
+    const menu = dialog.view(t);
+    expect("A stock agent's menu offers Delete, and no Back to stock", [Boolean(gpui.byId(menu, "agent-menu-hide")), gpui.byId(menu, "agent-menu-stock")], [true, null]);
+
+    click(menu, "agent-menu-hide", cx);
+    const ask = dialog.view(t);
+    expect("Delete on a stock agent asks, and says Back to stock brings it back", [ask.props.id, gpui.text(ask)], ["agent-hide-ask", 'Delete the agent "claude"? | Restore no longer starts or resumes it. It stays in the list as Deleted, and Back to stock brings it back. | Keep the agent | Delete agent']);
+
+    click(ask, "agent-hide-keep", cx);
+    expect("Keep goes back to the list and writes nothing", [dialog.view(t).props.id, json(CUSTOM)], ["settings", { version: 2 }]);
+
+    dialog.edit("claude", cx);
+    click(dialog.view(t), "agent-hide", cx);
+    click(dialog.view(t), "agent-hide-keep", cx);
+    expect("Keep after Delete from the form goes back to the list", dialog.view(t).props.id, "settings");
+
+    dialog.edit("claude", cx);
+    click(dialog.view(t), "agent-hide", cx);
+    click(dialog.view(t), "agent-hide-confirm", cx);
+    await cx.settle();
+    await cx.settle();
+    const row = dialog.agents().find((/** @type {any} */ agent) => agent.id === "claude");
+    expect("Delete from the stock agent's form stores it as null, and the list shows it Deleted", [json(CUSTOM), row?.state], [{ version: 2, claude: null }, "hidden"]);
+    expect("The question closes after Delete agent", dialog.view(t).props.id, "settings");
+
+    const late = await settingsDialog({ version: 2 });
+    late.dialog.section = "Agent commands";
+    late.dialog.askHide("claude", late.cx);
+    const changedMeanwhile = { version: 2, cw: { type: "claude" } };
+    files.set(CUSTOM, JSON.stringify(changedMeanwhile));
+    click(late.dialog.view(t), "agent-hide-confirm", late.cx);
+    await late.cx.settle();
+    expect("An alias added while the Delete question is open stops the delete, with a note", [late.dialog.problem, json(CUSTOM)], ['"claude" or an alias of it changed in agents.json while the question was open, so nothing was changed; look at it again first.', changedMeanwhile]);
+  },
+
+  async "stock-delete-changed"() {
+    const { dialog, cx } = await settingsDialog({ version: 2, claude: { match: ["cc"] }, cw: { type: "claude" } });
+    dialog.section = "Agent commands";
+    dialog.menuFor = "claude";
+    expect("A changed stock agent's menu offers Delete too", Boolean(gpui.byId(dialog.view(t), "agent-menu-hide")), true);
+
+    dialog.edit("claude", cx);
+    click(dialog.view(t), "agent-hide", cx);
+    expect("Delete on a changed stock agent says the changes go for good and names the aliases that stop with it", gpui.text(dialog.view(t)), 'Delete the agent "claude"? | Your own commands, names and lookup for it go from ~/.config/herdr-kai/agents.json, and Restore no longer starts or resumes it. Its alias "cw" stops too, since it runs this agent\'s commands. It stays in the list as Deleted, and Back to stock brings back only the built-in one. | Keep the agent | Delete agent');
+
+    const two = await settingsDialog({ version: 2, cw: { type: "claude" }, cx: { type: "claude" } });
+    two.dialog.section = "Agent commands";
+    two.dialog.askHide("claude", two.cx);
+    expect("Two aliases are both named", gpui.text(two.dialog.view(t)), 'Delete the agent "claude"? | Restore no longer starts or resumes it. Its aliases "cw", "cx" stop too, since they run this agent\'s commands. It stays in the list as Deleted, and Back to stock brings it back. | Keep the agent | Delete agent');
+
+    const own = await settingsDialog({ version: 2, cw: { type: "claude", fresh: ["cw", "--mine"], env: null }, cx: { type: "claude" } });
+    own.dialog.section = "Agent commands";
+    own.dialog.askHide("claude", own.cx);
+    expect("An alias with a new chat command of its own keeps working, so it is not named", gpui.text(own.dialog.view(t)), 'Delete the agent "claude"? | Restore no longer starts or resumes it. Its alias "cx" stops too, since it runs this agent\'s commands. It stays in the list as Deleted, and Back to stock brings it back. | Keep the agent | Delete agent');
+
+    const added = await settingsDialog({ version: 2, mine: { fresh: ["mine"] }, mw: { type: "mine" } });
+    added.dialog.section = "Agent commands";
+    added.dialog.deleting = "mine";
+    expect("Deleting an added agent names its aliases that stop with it", gpui.text(added.dialog.view(t)), 'Delete the agent "mine"? | Its entry goes from ~/.config/herdr-kai/agents.json, and Restore no longer starts or resumes it. Its alias "mw" stops too, since it runs this agent\'s commands. | Keep the agent | Delete agent');
+
+    /** @type {[string, Record<string, unknown>, Record<string, unknown>, string][]} */
+    const lateCases = [
+      ["Delete of an added agent", { version: 2, mine: { fresh: ["mine"] } }, { version: 2, mine: { fresh: ["mine", "--hand"] } }, "mine"],
+      ["Back to stock", { version: 2, claude: { match: ["cc"] } }, { version: 2, claude: { match: ["dd"] } }, "claude"],
+    ];
+    for (const [what, before, meanwhile, id] of lateCases) {
+      const late = await settingsDialog(before);
+      late.dialog.section = "Agent commands";
+      late.dialog.askDelete(id, late.cx);
+      files.set(CUSTOM, JSON.stringify(meanwhile));
+      click(late.dialog.view(t), "agent-delete-confirm", late.cx);
+      await late.cx.settle();
+      expect(`${what} after the entry changed while the question was open changes nothing, with a note`, [late.dialog.problem, json(CUSTOM)], [`"${id}" or an alias of it changed in agents.json while the question was open, so nothing was changed; look at it again first.`, meanwhile]);
+    }
   },
 
   async "alias-form"() {
