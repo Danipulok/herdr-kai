@@ -1280,8 +1280,8 @@ const CASES = {
       [rule("{CLIENTS}/a-*", pathVars({ path_vars: vars }))?.test("/home/me/Projects/clients/a-1/src"), rule("{HOME_DIR}/x", pathVars({}))?.test("/Users/me/x")], [true, true]);
     expect("A key that is no variable name, or whose value is no text, is not offered",
       Object.keys(pathVars({ path_vars: /** @type {any} */ ({ "PROJECTS-DIR": "~/Projects", OK: "/srv", N: 1 }) })), ["OK", "HOME_DIR"]);
-    expect("A variable another machine lacks is named with that machine's file", unknownVar("{PROJECTS_DIR}/x", "box"),
-      '{PROJECTS_DIR} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-kai/folders.json on box.');
+    expect("A variable another machine lacks is named with that machine and where to add it", unknownVar("{PROJECTS_DIR}/x", "box"),
+      '{PROJECTS_DIR} is not a path variable on box: add it in Mod settings, Path variables.');
     expect("A value ending in / fills in without a doubled slash", rule("{P}/web", pathVars({ path_vars: { P: "~/Projects/" } }))?.test("/home/me/Projects/web"), true);
 
     hooks.exec = (command, args) => {
@@ -1315,8 +1315,8 @@ const CASES = {
     dialog.saveFolder(cx);
     await cx.settle();
     expect("Save refuses a variable that is not named, or that uses itself, and says which", [unknown, dialog.problem, closed], [
-      '{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-kai/folders.json.',
-      '{LOOP} uses itself in "path_vars" of ~/.config/herdr-kai/folders.json, so it has no folder.',
+      '{NOPE} is not a path variable: add it in Mod settings, Path variables.',
+      '{LOOP} leads back to itself, so it has no folder.',
       [],
     ]);
 
@@ -1324,7 +1324,7 @@ const CASES = {
     dialog.match.type("{NOPE}/web", cx);
     dialog.saveFolder(cx);
     expect("Rules of their own are refused at once when they name an unknown variable", [dialog.problem, closed],
-      ['{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-kai/folders.json.', []]);
+      ['{NOPE} is not a path variable: add it in Mod settings, Path variables.', []]);
     dialog.match.type("", cx);
 
     const template = `${HOME}/tpl/{{name}}`;
@@ -1675,6 +1675,358 @@ const CASES = {
     hooks.exec = (command, args) => (command === "sh" && args[1].startsWith("pid=$1") ? { code: 0, stdout: "6\n-\n", stderr: "" } : { code: 0, stdout: JSON.stringify(chats), stderr: "" });
     hooks.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: 5, foreground: { pid: 6, name: "opencode", argv: ["opencode"], cwd: "/w" }, cwd: "/w", title: "OC | fix bug", status: { app: "opencode" } }), stderr: "" });
     expect("OpenCode's chat is found by the title after its title_prefix", (await agentSession(null, "t1"))?.session, "ses-1");
+  },
+
+  async "path-variables-dialog"() {
+    const { FOLDERS_FILE, remoteFiles } = herdr;
+    const start = {
+      version: 4, folder_by_space: {}, archive: [],
+      list: [{ id: "f1", name: "web", folded: false, path: "{PROJECTS_DIR}/web", match: "{PROJECTS_DIR}/web, api" }],
+      path_vars: { PROJECTS_DIR: "~/Projects", CLIENTS_DIR: "{PROJECTS_DIR}/clients" },
+    };
+    files.set(FOLDERS_FILE, JSON.stringify(start));
+    sharedState.set("space-folders", { "": start });
+    const { dialog, cx } = await settingsDialog({ version: 2 });
+    const written = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const { list, path_vars: vars } = json(FOLDERS_FILE);
+      return { path: list[0].path, match: list[0].match, vars };
+    };
+    dialog.section = "Path variables";
+    expect("With no machine picked, the section is this computer's, null", dialog.variableMachineOf(), null);
+    expect("Path variables lists each variable, {HOME_DIR} last, and which file it is saved to", gpui.text(dialog.view(t)).includes("{CLIENTS_DIR} | {PROJECTS_DIR}/clients | {PROJECTS_DIR} | ~/Projects | {HOME_DIR} | ~ | always your home | Saved to ~/.config/herdr-kai/folders.json."), true);
+
+    click(dialog.view(t), "variable-add", cx);
+    dialog.variableName.set_value("{WORK}");
+    dialog.variableFolder.set_value("{HOME_DIR}/work/");
+    click(dialog.view(t), "variable-save", cx);
+    expect("A new variable is saved without its braces and its trailing /, and the form closes", [(await written()).vars.WORK, dialog.variableEditing], ["{HOME_DIR}/work", null]);
+
+    click(dialog.view(t), "variable-PROJECTS_DIR", cx);
+    dialog.variableName.set_value("CODE");
+    click(dialog.view(t), "variable-save", cx);
+    expect("A rename is written into the folder's start folder and rules and into the variable that used it", await written(), {
+      path: "{CODE}/web", match: "{CODE}/web, api", vars: { CLIENTS_DIR: "{CODE}/clients", WORK: "{HOME_DIR}/work", CODE: "~/Projects" },
+    });
+
+    const before = files.get(FOLDERS_FILE);
+    /** @param {string} name @param {string} folder */
+    const refused = (name, folder) => {
+      dialog.editVariable(name, cx);
+      dialog.variableFolder.set_value(folder);
+      click(dialog.view(t), "variable-save", cx);
+      return dialog.variableProblem;
+    };
+    expect("A folder that uses its own variable, one that loops through another, or an unknown variable is refused, and nothing is saved", [
+      refused("CODE", "{CODE}/x"), refused("CODE", "{CLIENTS_DIR}/x"), refused("WORK", "{NOPE}/x"), refused("WORK", " "), (await written(), files.get(FOLDERS_FILE) === before),
+    ], ["{CODE} leads back to itself, so it has no folder.", "{CODE} leads back to itself, so it has no folder.",
+      "{NOPE} is not a path variable: add it in Mod settings, Path variables.", "Give the variable its folder, e.g. ~/Projects.", true]);
+    dialog.variableName.set_value("CODE");
+    click(dialog.view(t), "variable-save", cx);
+    expect("A name already in the list is refused", dialog.variableProblem, "{CODE} is already a variable; pick it in the list.");
+
+    dialog.editVariable("CODE", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    expect("Delete asks first, naming the folders and variables that use it", gpui.text(dialog.view(t)),
+      'Delete the variable {CODE}? | Its folder, ~/Projects, is written in its place in the folder "web", {CLIENTS_DIR}. | Keep the variable | Delete variable');
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    expect("A deleted variable's folder is written where it was used", await written(), {
+      path: "~/Projects/web", match: "~/Projects/web, api", vars: { CLIENTS_DIR: "~/Projects/clients", WORK: "{HOME_DIR}/work" },
+    });
+
+    const typed = json(FOLDERS_FILE);
+    files.set(FOLDERS_FILE, JSON.stringify({ ...typed, path_vars: { ...typed.path_vars, SLASHED: "/srv/", BUILD: "{SLASHED}/build" } }));
+    sharedState.set("space-folders", { "": json(FOLDERS_FILE) });
+    dialog.editVariable("SLASHED", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    expect("A deleted variable written by hand with a trailing / leaves no // where it was used", (await written()).vars.BUILD, "/srv/build");
+
+    /** @param {string} name */
+    const named = (name) => {
+      dialog.editVariable(null, cx);
+      dialog.variableName.set_value(name);
+      dialog.variableFolder.set_value("/x");
+      click(dialog.view(t), "variable-save", cx);
+      return dialog.variableProblem;
+    };
+    const kept = files.get(FOLDERS_FILE);
+    const form = "Start the folder with ~/, / and a name, or another variable, with no * or stray brace, e.g. ~/Projects.";
+    expect("A name that is not one, {HOME_DIR}, a relative folder, $HOME or a * is refused, and nothing is saved", [
+      named("1BAD"), named("{HOME_DIR}"), refused("WORK", "work"), refused("WORK", "$HOME/work"), refused("WORK", "~/w*"),
+      refused("WORK", "~work"), refused("WORK", "{my-dir}/x"), refused("WORK", "{"), refused("WORK", "/"), refused("WORK", "{HOME_DIR}x"), refused("WORK", "/a/{b"),
+      (await written(), files.get(FOLDERS_FILE) === kept),
+    ], ["Give the variable a name: letters, digits and _, not starting with a digit.", "{HOME_DIR} is always your home; pick another name.", ...Array(9).fill(form), true]);
+    const middle = "Use a variable only at the start of the folder, e.g. {CODE}/web.";
+    expect("A variable past the start of a folder is refused, glued or not, and a name only JavaScript objects carry is unknown", [
+      refused("WORK", "/srv/{CLIENTS_DIR}"), refused("WORK", "/srv{HOME_DIR}"), refused("WORK", "{CODE}/x{HOME_DIR}"), refused("WORK", "{constructor}/x"), (await written(), files.get(FOLDERS_FILE) === kept),
+    ], [middle, middle, middle,
+      "{constructor} is not a path variable: add it in Mod settings, Path variables.", true]);
+    const plain = [];
+    for (const folder of ["~/~backup", "/srv/~old", "/srv//web//"]) {
+      plain.push(refused("WORK", folder), (await written()).vars.WORK);
+    }
+    expect("A plain folder with ~ inside a name or a doubled / is saved, the / made single", plain, [null, "~/~backup", null, "/srv/~old", null, "/srv/web"]);
+
+    /** @param {(data: any) => any} edit */
+    const handEdit = (edit) => {
+      files.set(FOLDERS_FILE, JSON.stringify(edit(json(FOLDERS_FILE))));
+      sharedState.set("space-folders", { "": json(FOLDERS_FILE) });
+    };
+    handEdit((data) => ({ ...data, list: [{ ...data.list[0], match: "{WORK}/a, {WORK}/b" }] }));
+    dialog.editVariable("WORK", cx);
+    dialog.variableName.set_value("JOB");
+    click(dialog.view(t), "variable-save", cx);
+    expect("A rename reaches every use of the variable in one rule", (await written()).match, "{JOB}/a, {JOB}/b");
+
+    dialog.editVariable(null, cx);
+    dialog.variableName.set_value("KEYED");
+    dialog.variableFolder.set_value("/keyed");
+    press(gpui.byId(dialog.view(t), "variable-edit"), "enter", cx);
+    const entered = (await written()).vars.KEYED;
+    dialog.editVariable(null, cx);
+    dialog.variableName.set_value("ESCAPED");
+    dialog.variableFolder.set_value("/escaped");
+    press(gpui.byId(dialog.view(t), "variable-edit"), "escape", cx);
+    expect("Enter in the form saves it, and Escape closes it with nothing saved", [entered, dialog.variableEditing, Object.hasOwn((await written()).vars, "ESCAPED")], ["/keyed", null, false]);
+
+    handEdit((data) => ({ ...data, list: [{ ...data.list[0], path: "{KEYED}/a", match: "api" }] }));
+    dialog.editVariable("KEYED", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    expect("The delete question names a folder that uses the variable only in its start folder", gpui.text(dialog.view(t)).includes('the folder "web"'), true);
+    dialog.variableDeleting = null;
+    handEdit((data) => ({ ...data, list: [{ ...data.list[0], path: "/elsewhere", match: "{KEYED}/a" }] }));
+    dialog.editVariable("KEYED", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    expect("The delete question names a folder that uses the variable only in its rules", gpui.text(dialog.view(t)).includes('the folder "web"'), true);
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    await written();
+
+    handEdit((data) => ({ ...data, path_vars: { ...data.path_vars, LOOP: "{LOOP}/x" } }));
+    dialog.editVariable("LOOP", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    const loopQuestion = gpui.text(dialog.view(t));
+    dialog.variableDeleting = null;
+    handEdit(({ path_vars: { LOOP: _loop, ...others }, ...data }) => ({ ...data, path_vars: others }));
+    expect("A variable written by hand to name itself is not listed as its own user", loopQuestion.includes("{LOOP}."), false);
+
+    handEdit((data) => ({ ...data, list: [{ ...data.list[0], path: "{GHOST}/a" }], path_vars: { ...data.path_vars, GHOST: "/ghost" } }));
+    const { GHOST: _, ...withoutGhost } = json(FOLDERS_FILE).path_vars;
+    files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), path_vars: withoutGhost }));
+    dialog.editVariable("GHOST", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    expect("Deleting a variable already removed from the file by hand leaves its uses as they are", (await written()).path, "{GHOST}/a");
+
+    files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), path_vars: { ...json(FOLDERS_FILE).path_vars, HAND: "/hand" } }));
+    dialog.editVariable(null, cx);
+    dialog.variableName.set_value("HAND");
+    dialog.variableFolder.set_value("/mine");
+    click(dialog.view(t), "variable-save", cx);
+    expect("A variable of the same name written by hand after the list was read is kept, and a toast says the typed one was not saved",
+      [(await written()).vars.HAND, notified.at(-1)?.title, notified.at(-1)?.body], ["/hand", "Variable not saved", "{HAND} is already in ~/.config/herdr-kai/folders.json, so it was kept as it is there."]);
+
+    files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), path_vars: { ...json(FOLDERS_FILE).path_vars, SAME: "/same" } }));
+    const toasts = notified.length;
+    dialog.editVariable(null, cx);
+    dialog.variableName.set_value("SAME");
+    dialog.variableFolder.set_value("/same");
+    click(dialog.view(t), "variable-save", cx);
+    expect("A variable already in the file with the very value typed, as a retried save leaves it, is saved with no toast", [(await written()).vars.SAME, notified.length], ["/same", toasts]);
+
+    files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), path_vars: { ...json(FOLDERS_FILE).path_vars, NUMBER: 1 } }));
+    sharedState.set("space-folders", { "": json(FOLDERS_FILE) });
+    dialog.editVariable(null, cx);
+    dialog.variableName.set_value("NUMBER");
+    dialog.variableFolder.set_value("/number");
+    click(dialog.view(t), "variable-save", cx);
+    expect("A name whose hand-written value is not text can be added, and the text replaces it", [dialog.variableProblem, (await written()).vars.NUMBER], [null, "/number"]);
+
+    handEdit((data) => ({ ...data, list: [{ ...data.list[0], match: "{COMMA}/web" }], path_vars: { ...data.path_vars, COMMA: "/srv/a,b" } }));
+    dialog.editVariable("COMMA", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    expect("A variable whose folder holds a comma is kept when a rule uses it, since the comma would split that rule in two", [(await written()).match, notified.at(-1)?.body],
+      ["{COMMA}/web", '{COMMA} is kept: its folder, /srv/a,b, holds a comma, and written into the rules of the folder "web" it would split them in two. Take it out of those rules first.']);
+
+    handEdit((data) => ({ ...data, list: [{ ...data.list[0], match: "api" }], path_vars: { ...data.path_vars, FIRST: "/first", SECOND: "/second" } }));
+    dialog.editVariable("FIRST", cx);
+    dialog.variableFolder.set_value("{SECOND}/x");
+    files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), path_vars: { ...json(FOLDERS_FILE).path_vars, SECOND: "{FIRST}/y" } }));
+    click(dialog.view(t), "variable-save", cx);
+    expect("A save that a variable changed in the file since would make loop is not stored, and a toast says why", [(await written()).vars.FIRST, notified.at(-1)?.title, notified.at(-1)?.body],
+      ["/first", "Variable not saved", "{FIRST} leads back to itself, so it has no folder."]);
+
+    sharedState.set("space-folders", { "": json(FOLDERS_FILE) });
+    dialog.editVariable("FIRST", cx);
+    dialog.variableFolder.set_value("/mine");
+    files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), path_vars: { ...json(FOLDERS_FILE).path_vars, FIRST: "/theirs" } }));
+    click(dialog.view(t), "variable-save", cx);
+    expect("An edit of a variable changed in the file since the form opened keeps the file's value, and a toast says so", [(await written()).vars.FIRST, notified.at(-1)?.body],
+      ["/theirs", "{FIRST} changed in ~/.config/herdr-kai/folders.json since you opened it, so it was kept as it is there."]);
+
+    sharedState.set("space-folders", { "": json(FOLDERS_FILE) });
+    dialog.editVariable("FIRST", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), list: [{ ...json(FOLDERS_FILE).list[0], path: "{FIRST}/new" }] }));
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    expect("A delete confirmed after the variable's uses changed in the file is not done, and a toast says so", [(await written()).vars.FIRST, notified.at(-1)?.title, notified.at(-1)?.body],
+      ["/theirs", "Variable not deleted", "{FIRST} changed in ~/.config/herdr-kai/folders.json since you were asked, so it was kept; delete it again."]);
+
+    handEdit((data) => ({ ...data, path_vars: { ...data.path_vars, ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`DEEP${i}`, i ? `{DEEP${i - 1}}/d` : "/d"])) } }));
+    expect("A variable nested past the limit is refused as too deep, not as a loop", refused("JOB", "{DEEP8}/x"), "{JOB} goes through more than 8 variables, so it has no folder.");
+
+    /** @type {(path: string) => void} */
+    let answer = () => {};
+    herdr.host.pick = () => new Promise((resolve) => { answer = resolve; });
+    dialog.editVariable("JOB", cx);
+    click(dialog.view(t), "variable-choose", cx);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    answer(`${herdr.HOME}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const homeShown = dialog.variableFolder.value();
+    click(dialog.view(t), "variable-choose", cx);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    dialog.editVariable("HAND", cx);
+    answer("/late");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect("Choose… shows your home as ~, and an answer that comes after the form changed is dropped", [homeShown, dialog.variableFolder.value()], ["~", "/hand"]);
+    herdr.host.pick = null;
+    dialog.closeVariable();
+
+    files.set(SETTINGS, JSON.stringify({ version: 2, folder_delete: "now" }));
+    await (await import(FOLDERS + "handoff.js")).readSettings();
+    dialog.editVariable("HAND", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    expect("With deleting set to not ask, Delete deletes at once", [dialog.variableDeleting ?? null, Object.hasOwn((await written()).vars, "HAND")], [null, false]);
+    files.set(SETTINGS, JSON.stringify({ version: 2 }));
+    await (await import(FOLDERS + "handoff.js")).readSettings();
+
+    const box = { version: 4, list: [{ name: "shop", path: "{SITES}/shop", match: "" }], folder_by_space: {}, archive: [], path_vars: { SITES: "/srv/sites" } };
+    remoteFiles.set("box", JSON.stringify(box));
+    herdr.host.machines = [{ name: null, layout: "ready" }, { name: "box", layout: "ready" }];
+    sharedState.set("space-folders", { ...sharedState.get("space-folders"), box });
+    handEdit((data) => ({ ...data, path_vars: { ...data.path_vars, SITES: "/local/sites" } }));
+    sharedState.set("space-folders", { ...sharedState.get("space-folders"), box });
+    const local = files.get(FOLDERS_FILE);
+    click(dialog.view(t), "variable-machine-box", cx);
+    dialog.editVariable("SITES", cx);
+    const boxForm = dialog.variableFolder.value();
+    dialog.closeVariable();
+    expect("With another machine picked, its list and its form show that machine's variable, not this computer's of the same name",
+      [boxForm, gpui.text(dialog.view(t)).includes("/srv/sites"), gpui.text(dialog.view(t)).includes("/local/sites")], ["/srv/sites", true, false]);
+    click(dialog.view(t), "variable-add", cx);
+    dialog.variableName.set_value("SHOP");
+    dialog.variableFolder.set_value("{SITES}/shop");
+    click(dialog.view(t), "variable-save", cx);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect("Another machine's variable is checked against that machine's variables and saved to its file alone",
+      [JSON.parse(remoteFiles.get("box") ?? "null")?.path_vars, files.get(FOLDERS_FILE) === local, gpui.text(dialog.view(t)).includes("Saved to ~/.config/herdr-kai/folders.json on box.")],
+      [{ SITES: "/srv/sites", SHOP: "{SITES}/shop" }, true, true]);
+    dialog.editVariable(null, cx);
+    dialog.variableName.set_value("NOPE_HERE");
+    dialog.variableFolder.set_value("{NOPE}/x");
+    click(dialog.view(t), "variable-save", cx);
+    expect("An unknown variable on another machine is named with that machine", dialog.variableProblem, "{NOPE} is not a path variable on box: add it in Mod settings, Path variables.");
+    dialog.closeVariable();
+
+    click(dialog.view(t), "variable-add", cx);
+    const remoteForm = gpui.text(dialog.view(t)).includes("Choose…");
+    dialog.closeVariable();
+    dialog.editVariable("SITES", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    const boxQuestion = gpui.text(dialog.view(t)).startsWith('Delete the variable {SITES} on box? | Its folder, /srv/sites, is written in its place in the folder "shop", {SHOP}.');
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect("Another machine's form has no Choose…, its delete question names the machine, and deleting there changes that machine's file alone",
+      [remoteForm, boxQuestion, JSON.parse(remoteFiles.get("box") ?? "null")?.path_vars, files.get(FOLDERS_FILE) === local], [false, true, { SHOP: "/srv/sites/shop" }, true]);
+
+    const boxFile = remoteFiles.get("box");
+    dialog.editVariable("SHOP", cx);
+    herdr.host.machines = [{ name: null, layout: "ready" }, { name: "box", layout: "unavailable" }];
+    dialog.variableFolder.set_value("/elsewhere");
+    click(dialog.view(t), "variable-save", cx);
+    const gone = dialog.variableProblem;
+    click(dialog.view(t), "variable-delete", cx);
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect("A form or delete question opened for a machine that then disconnects saves and deletes nothing, on that machine or here",
+      [gone, notified.at(-1)?.body, remoteFiles.get("box") === boxFile, files.get(FOLDERS_FILE) === local],
+      ["box is no longer connected, so nothing was saved.", "box is no longer connected, so {SHOP} was kept.", true, true]);
+
+    herdr.host.machines = [{ name: null, layout: "ready" }, { name: "box", layout: "unavailable" }];
+    expect("A machine that is no longer connected is not offered, and the section goes back to this computer",
+      [gpui.text(dialog.view(t)).includes("Machine"), gpui.text(dialog.view(t)).includes("Saved to ~/.config/herdr-kai/folders.json.")], [false, true]);
+
+    files.set(FOLDERS_FILE, "{ broken");
+    await (await import(FOLDERS + "store.js")).readFolders(null).catch(() => null);
+    click(dialog.view(t), "variable-add", cx);
+    dialog.variableName.set_value("LOST");
+    dialog.variableFolder.set_value("/lost");
+    click(dialog.view(t), "variable-save", cx);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const refusal = dialog.variableProblem;
+    dialog.closeVariable();
+    const brokenText = gpui.text(dialog.view(t));
+    expect("A folders file that does not parse is not written over, Save says why, and the section says it instead of where it saves",
+      [files.get(FOLDERS_FILE), refusal?.endsWith("Until it is fixed, changes made here are not saved."), brokenText.includes("Saved to"), brokenText.includes(refusal ?? "?"), brokenText.includes("{LOST}")], ["{ broken", true, false, true, false]);
+
+    dialog.editVariable("JOB", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    const deleteRefusal = [dialog.variableProblem === refusal, dialog.variableDeleting];
+    dialog.dropVariable("JOB", null);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect("While the folders file does not parse, Delete is refused with the same note, and a delete already asked says so in a toast",
+      [...deleteRefusal, notified.at(-1)?.title, notified.at(-1)?.body === refusal, files.get(FOLDERS_FILE)], [true, null, "Variable not deleted", true, "{ broken"]);
+    dialog.closeVariable();
+
+    const { readFolders, foldersProblem } = await import(FOLDERS + "store.js");
+    sharedState.set("space-folders.problems", { "": "Broken in the sidebar." });
+    dialog.editVariable("JOB", cx);
+    click(dialog.view(t), "variable-save", cx);
+    const elsewhere = [dialog.variableProblem, gpui.text(dialog.view(t)).includes("Saved to")];
+    dialog.closeVariable();
+    sharedState.set("space-folders.problems", {});
+    expect("A broken file another window's copy of the mod read refuses Save here, and the section says so", elsewhere, ["Broken in the sidebar.", false]);
+    const good = JSON.stringify(sharedState.get("space-folders")[""]);
+    files.set(FOLDERS_FILE, good);
+    await readFolders(null);
+    const mended = [foldersProblem(null), gpui.text(dialog.view(t)).includes("Saved to ~/.config/herdr-kai/folders.json.")];
+    files.set(FOLDERS_FILE, "{ broken");
+    await readFolders(null).catch(() => null);
+    files.delete(FOLDERS_FILE);
+    await readFolders(null);
+    const removed = foldersProblem(null);
+    hooks.exec = (command, args) => (command === "sh" && /cat \S+folders\.json$/.test(args[1]) ? { code: 1, stdout: "", stderr: "Permission denied" } : null);
+    await readFolders(null).catch(() => null);
+    hooks.exec = null;
+    const unreadable = foldersProblem(null);
+    files.set(FOLDERS_FILE, good);
+    await readFolders(null);
+    expect("The broken note goes once the file is mended or deleted, and a file that cannot be read gets one too",
+      [...mended, removed, unreadable], [null, true, null, "~/.config/herdr-kai/folders.json: it could not be read: Permission denied. Until it is fixed, changes made here are not saved."]);
+    hooks.exec = (command, args) => {
+      if (command !== "sh" || !/cat \S+folders\.json$/.test(args[1])) return null;
+
+      hooks.exec = null;
+      return new Promise((resolve) => setTimeout(() => resolve({ code: 1, stdout: "", stderr: "Permission denied" }), 30));
+    };
+    const late = readFolders(null).catch(() => null);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await readFolders(null);
+    await late;
+    expect("A failed read that ends after a newer read succeeded leaves no broken note", foldersProblem(null), null);
+
+    herdr.host.machines = [{ name: null, layout: "ready" }, { name: "fresh", layout: "ready" }, { name: "asleep", layout: "unavailable" }, { name: "booting", layout: "loading" }];
+    click(dialog.view(t), "variable-machine-fresh", cx);
+    click(dialog.view(t), "variable-add", cx);
+    dialog.variableName.set_value("CODE");
+    dialog.variableFolder.set_value("~/code");
+    click(dialog.view(t), "variable-save", cx);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect("A connected machine with no folders file yet is offered under Machine, an unavailable or loading one is not, and its first variable makes its file",
+      [JSON.parse(remoteFiles.get("fresh") ?? "null")?.path_vars, gpui.text(dialog.view(t)).includes("asleep"), gpui.text(dialog.view(t)).includes("booting")], [{ CODE: "~/code" }, false, false]);
+    herdr.host.machines = [];
   },
 
   async "newline-value"() {
