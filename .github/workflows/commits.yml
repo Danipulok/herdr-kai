@@ -1,0 +1,67 @@
+name: commits
+
+# release-please reads the commits that reach main: a commit's type decides the release and its changelog section,
+#  and a commit that is not a conventional commit is left out of both. A merged pull request brings its commits and a
+#  merge commit titled by the pull request, or only that title when it is squash-merged, so both are checked.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: commits-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  conventional:
+    name: Conventional commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the title and every commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|revert|docs|style|chore|refactor|test|build|ci)(\([a-z0-9._/-]+\))(!)?: [^ ].*$'
+          effect() {
+            if [[ -n "${BASH_REMATCH[3]}" || $1 == true ]]; then echo "major release"
+            else case ${BASH_REMATCH[1]} in
+              feat) echo "minor release, under Features" ;;
+              fix) echo "patch release, under Bug Fixes" ;;
+              perf | revert) echo "patch release" ;;
+              *) echo "no release" ;;
+            esac; fi
+          }
+          bad=0
+          {
+            echo "### Conventional commits"
+            echo
+            echo "| | | Release |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          check() {
+            local kind=$1 text=$2 breaking=${3:-false}
+            local shown=${text//|/\\|}
+            if [[ "$text" =~ $pattern ]]; then
+              echo "| ✅ | $kind: $shown | $(effect "$breaking") |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "| ❌ | $kind: $shown | left out |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error title=Not a conventional commit::$kind \"$text\": write type(scope): summary, the scope required, e.g. \"fix(folders): keep the hint in both fields\". Types: feat, fix, perf, revert, docs, style, chore, refactor, test, build, ci."
+              bad=1
+            fi
+          }
+          check "Title" "$TITLE"
+          # Each commit's subject and whether its message has a breaking change footer. Merge commits (two parents) are
+          #  skipped: a merge of main into the branch is no release note. Read into a variable first, so a failed request
+          #  fails the step instead of checking no commit.
+          commits=$(gh api "repos/$REPO/pulls/$PR/commits" --paginate --jq '.[] | select(.parents | length < 2) | .commit.message | [(split("\n")[0]), (split("\n") | any(startswith("BREAKING CHANGE:") or startswith("BREAKING-CHANGE:")))] | @tsv')
+          while IFS=$'\t' read -r subject breaking; do
+            check "Commit" "$subject" "$breaking"
+          done <<< "$commits"
+          exit $bad

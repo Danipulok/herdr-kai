@@ -376,6 +376,10 @@ Coming from 2.x, whose layout was `my-t3` on top of the herdr-t3 mods, `just dep
 
 What the mods kept stays: your folders, settings and agents in `~/.config/herdr-kai/`, the notification log in `~/.local/state/herdr-kai/`, downloaded releases in `~/.cache/herdr-kai/`, the inbox's saved state in `~/.config/herdr-app/data/inbox/` and the sizes and theme you set on the layout in `~/.config/herdr-app/layouts/.state/herdr-kai.json`. Delete them too if you want them gone. A move from `my-t3` also leaves `layouts/my-t3.json`, the `layout:my-t3` keys and the `t3-*` mods. Going back to 2.x shows no folders, since 2.x reads the folders file only at its old path `~/.config/herdr-space-folders.json`.
 
+## Contributing
+
+The checks, what CI runs on a pull request and how releases are cut are in [CONTRIBUTING.md](https://github.com/Danipulok/herdr-kai/blob/main/CONTRIBUTING.md).
+
 ## Where the code comes from
 
 These mods started as copies of other people's Herdr mods and are kept here on their own; nothing is synced from those projects any more. What each part was first copied from:

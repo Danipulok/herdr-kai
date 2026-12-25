@@ -1,0 +1,86 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it makes stale.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Mod checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # The Herdr the mods are checked against, the one the README names as tested. To move to a newer one, take its
+      #  version and the `linux-x86_64` sha256 from https://releases.herdr.dev/app/latest.json.
+      HERDR_VERSION: 0.1.21
+      HERDR_SHA256: bcd5055b2309268cdd9e7fa4b6ddfa3e3abc5c6ffb133dcbe61cea44a4a51d35
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: 1.57.0
+
+      - name: Install Herdr
+        run: |
+          curl -fsSL "https://releases.herdr.dev/app/$HERDR_VERSION/herdr-app-linux-x86_64.tar.gz" -o "$RUNNER_TEMP/herdr.tar.gz"
+          echo "$HERDR_SHA256  $RUNNER_TEMP/herdr.tar.gz" | sha256sum --check
+          mkdir -p "$HOME/.local/share"
+          tar -xzf "$RUNNER_TEMP/herdr.tar.gz" -C "$HOME/.local/share"
+          echo "$HOME/.local/share/herdr-app" >> "$GITHUB_PATH"
+
+      # `just typecheck` reads `herdr.d.ts` and `gpui-kit.d.ts` from Herdr's home, and Herdr writes them there when
+      #  it starts. It needs no display for that.
+      - name: Write Herdr's type declarations
+        run: |
+          herdr-app > "$RUNNER_TEMP/herdr.log" 2>&1 &
+          herdr=$!
+          for _ in $(seq 60); do
+            [ -s "$HOME/.config/herdr-app/herdr.d.ts" ] && [ -s "$HOME/.config/herdr-app/gpui-kit.d.ts" ] && break
+            sleep 1
+          done
+          kill "$herdr" || true
+          ls "$HOME/.config/herdr-app/herdr.d.ts" "$HOME/.config/herdr-app/gpui-kit.d.ts" || { cat "$RUNNER_TEMP/herdr.log"; exit 1; }
+
+      - name: Check the mods
+        run: just lint
+
+  docs:
+    name: Docs build
+
+    # On main, `docs.yml` builds and publishes the site.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: 1.57.0
+
+      - name: Build the site
+        run: just docs-build

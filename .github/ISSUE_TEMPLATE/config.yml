@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Herdr itself
+    url: https://github.com/herdrdev/herdr-app/issues
+    about: "The desktop app, its shipped mods and the mod API. herdr-core has its own tracker, github.com/herdrdev/herdr-core/issues."

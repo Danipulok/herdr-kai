@@ -1,0 +1,60 @@
+name: Bug
+description: Something in folders, agent-list, toast-filter or the my-t3 layout does not work as it should.
+labels: [bug]
+body:
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - folders (Spaces list, folders, archive, updates)
+        - agent-list (Agents list)
+        - toast-filter (toasts, finish alerts)
+        - my-t3 layout or keys
+        - just deploy or install
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what you expected
+      placeholder: After a restart the folder's spaces open in the home folder, not in its start folder.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      placeholder: |
+        1. Edit folder, set Start new spaces in to ~/code
+        2. Click + on the folder's head
+    validations:
+      required: true
+
+  - type: input
+    id: herdr
+    attributes:
+      label: Herdr version
+      description: "`herdr-app --version`"
+      placeholder: herdr-app 0.1.21
+    validations:
+      required: true
+
+  - type: input
+    id: mods
+    attributes:
+      label: herdr-kai version
+      description: "`grep VERSION ~/.config/herdr-app/mods/folders/version.js`"
+      placeholder: 2.0.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Errors the mods logged
+      description: A view that shows an error banner logs it. `grep render-error ~/.local/state/herdr-kai/notifications.jsonl | tail -3`
+      render: json

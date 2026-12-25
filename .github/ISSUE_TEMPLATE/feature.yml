@@ -1,0 +1,19 @@
+name: Feature
+description: Something the mods could do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What gets in the way today
+      placeholder: With 20 agents open I can't tell at a glance how many need me.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      placeholder: A count by status next to the sort button.
+    validations:
+      required: true
