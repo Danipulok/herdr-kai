@@ -118,6 +118,24 @@ function wrongShape(data) {
   return tabs ? `an entry of its "archive" has "tabs" that is not a list` : null;
 }
 
+// Why a machine's folders file is not saved to, from its last read; `null` once a read succeeds. It is kept in shared
+//  state, so the Mod settings window sees what the sidebar's reads found.
+/** @param {string | null} machine */
+export const foldersProblem = (machine) => /** @type {Record<string, string | null>} */ (shared("space-folders.problems") ?? {})[key(machine)] ?? null;
+
+// Reads started per machine, so a read that a newer one started after neither shows its data nor its problem over it.
+/** @type {Record<string, number>} */
+const reads = {};
+
+/**
+ * @param {string | null} machine
+ * @param {string | null} problem
+ */
+const tell = (machine, problem) => {
+  report(`folders ${key(machine)}`, "Folders not saved", problem);
+  if (foldersProblem(machine) !== problem) setShared("space-folders.problems", { .../** @type {Record<string, string | null>} */ (shared("space-folders.problems") ?? {}), [key(machine)]: problem });
+};
+
 // A machine's file, upgraded when an older version of the mods wrote it (see `migrations.js`); the next save stores it.
 //  `null` when there is none yet, or it is empty, unless the last read found one: then it was deleted, which starts
 //  over with no folders. A file that does not parse throws, with a toast, so no save replaces what its owner can still
@@ -128,13 +146,17 @@ function wrongShape(data) {
  * @returns {Promise<Folders | null>}
  */
 export async function readFolders(machine) {
+  const read = (reads[key(machine)] ?? 0) + 1;
+  reads[key(machine)] = read;
+  /** @param {string | null} problem */
+  const say = (problem) => { if (reads[key(machine)] === read) tell(machine, problem); };
   // This `mkdir` would otherwise get in front of this computer's `herdr-mods` rename.
   if (machine === null) await moved;
   const r = await exec("sh", ["-c", readScript()], { on: machine }).catch((error) => ({ code: -1, stdout: "", stderr: message(error) }));
   if (r.code !== 0 && r.code !== MISSING) {
     const why = `it could not be read: ${r.stderr.trim() || `sh exited with ${r.code}`}`;
     if (machine === null) {
-      report(`folders ${key(machine)}`, "Folders not saved", `${where(machine)}: ${why}. Until it is fixed, changes made here are not saved.`);
+      say(`${where(machine)}: ${why}. Until it is fixed, changes made here are not saved.`);
       throw new Broken(why);
     }
 
@@ -145,7 +167,7 @@ export async function readFolders(machine) {
   if (!text?.trim()) {
     const deleted = Boolean(seen[key(machine)]?.trim());
     seen[key(machine)] = text;
-    report(`folders ${key(machine)}`, "Folders not saved", null);
+    say(null);
     return deleted ? { version: currentVersion("folders"), list: [], folder_by_space: {}, archive: [] } : null;
   }
 
@@ -161,7 +183,7 @@ export async function readFolders(machine) {
   const stop = { why: /** @type {string | null} */ (null) };
   const upgraded = /** @type {Partial<Folders>} */ (why ? {} : await migrate("folders", d, machine, (error) => { stop.why = error; }));
   why ??= stop.why && `it could not be upgraded: ${stop.why}`;
-  report(`folders ${key(machine)}`, "Folders not saved", why && `${where(machine)}: ${why}. Until it is fixed, changes made here are not saved.`);
+  say(why && `${where(machine)}: ${why}. Until it is fixed, changes made here are not saved.`);
   if (why) throw new Broken(`${where(machine)}: ${why}`);
 
   seen[key(machine)] = text;
@@ -169,15 +191,15 @@ export async function readFolders(machine) {
 }
 
 // Path variables, as IDEs have them: "{NAME}" in a start folder, a space's folder or a rule stands for a directory
-//  named once under `path_vars` in the machine's folders file ({ "PROJECTS_DIR": "~/Projects" }), so a path is typed from
-//  there and not from the root each time. {HOME_DIR} is always home. A variable may use another; an unknown one, or
-//  one that loops, is left as written and named by `unknownVar`.
+//  named once under `path_vars` in the machine's folders file ({ "PROJECTS_DIR": "~/Projects" }), set in Mod settings, so
+//  a path is typed from there and not from the root each time. {HOME_DIR} is always home. A variable may use another;
+//  an unknown one, or one that loops, is left as written and named by `unknownVar`.
 // A name is letters, digits and "_", not starting with a digit; a key of `path_vars` that is no such name, or whose value
 //  is no string, is left out, so the dialogs never offer a variable that is not filled in.
-const NAME = "[A-Za-z_][A-Za-z0-9_]*";
+export const NAME = "[A-Za-z_][A-Za-z0-9_]*";
 const VAR = new RegExp(`\\{(${NAME})\\}`, "g");
 // A value's trailing "/" is dropped, so "{PROJECTS_DIR}/web" never holds the "//" that no rule matches.
-/** @param {Partial<Folders>} data */
+/** @param {Partial<Folders>} data @returns {Record<string, string>} */
 export const pathVars = (data) => ({
   ...Object.fromEntries(Object.entries(data.path_vars ?? {})
     .filter(([name, value]) => new RegExp(`^${NAME}$`).test(name) && typeof value === "string")
@@ -201,17 +223,42 @@ export function fillVars(path, vars) {
   return out;
 }
 
-// Why a path's variables cannot all be filled on a machine, or `null` when they can.
+// Why a path's variables cannot all be filled on a machine, or `null` when they can; `vars` are the machine's own
+//  unless a change not saved yet is checked.
 /**
  * @param {string} path
  * @param {string | null} machine
  */
-export function unknownVar(path, machine) {
-  const vars = pathVars(folders(machine)), left = fillVars(path, vars).match(new RegExp(`\\{(${NAME})\\}`));
+export function unknownVar(path, machine, vars = pathVars(folders(machine))) {
+  const left = fillVars(path, vars).match(new RegExp(`\\{(${NAME})\\}`));
   if (!left) return null;
-  return left[1] in vars
-    ? `${left[0]} uses itself in "path_vars" of ${where(machine)}, so it has no folder.`
-    : `${left[0]} is not a path variable: name its folder under "path_vars" in ${where(machine)}.`;
+  if (!Object.hasOwn(vars, left[1])) return `${left[0]} is not a path variable${machine ? ` on ${machine}` : ""}: add it in Mod settings, Path variables.`;
+  return loops(left[1], vars) ? `${left[0]} leads back to itself, so it has no folder.` : `${path} goes through more than 8 variables, so it has no folder.`;
+}
+
+/**
+ * @param {string} name
+ * @param {Record<string, unknown>} vars
+ * @returns {boolean}
+ */
+const loops = (name, vars, seen = new Set()) => seen.has(name)
+  || typeof vars[name] === "string" && [...vars[name].matchAll(VAR)].some(([, next]) => loops(next, vars, new Set([...seen, name])));
+
+// `data` with "{name}" written as `by` in every folder's start folder and rules and in every variable's folder.
+/**
+ * @param {Folders} data
+ * @param {string} name
+ * @param {string} by
+ * @returns {Folders}
+ */
+export function replaceVar(data, name, by) {
+  /** @param {string} text */
+  const swap = (text) => text.split(`{${name}}`).join(by);
+  return {
+    ...data,
+    list: data.list.map((f) => ({ ...f, ...f.path ? { path: swap(f.path) } : {}, ...f.match ? { match: swap(f.match) } : {} })),
+    path_vars: Object.fromEntries(Object.entries(data.path_vars ?? {}).map(([other, value]) => [other, typeof value === "string" ? swap(value) : value])),
+  };
 }
 
 // A machine's home, asked once, for a start folder written with "~" or a path variable.
@@ -269,9 +316,6 @@ const busy = (machine) => {
   const queue = saving[key(machine)];
   return queue?.running != null && Date.now() - queue.moved <= STUCK;
 };
-// Reads started per machine, so a read that a newer one started after is not shown over it.
-/** @type {Record<string, number>} */
-const reads = {};
 
 /**
  * @param {Folders} data
@@ -287,7 +331,6 @@ export async function readSettled(machine) {
 
   const before = queueOf(machine).started;
   const read = (reads[key(machine)] ?? 0) + 1;
-  reads[key(machine)] = read;
   const data = await readFolders(machine).catch(() => undefined);
   if (queueOf(machine).started !== before || reads[key(machine)] !== read) return undefined;
 

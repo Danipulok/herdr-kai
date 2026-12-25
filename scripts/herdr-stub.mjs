@@ -122,7 +122,7 @@ export async function exec(command, args, options = {}) {
  *   order: string[], panes: Record<string, any>[], layout: Record<string, any>,
  * }}
  */
-export const host = { platform: "linux", active: true, window: {}, commands: [], props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, spaces: [], order: [], panes: [], layout: {} };
+export const host = { platform: "linux", active: true, window: {}, commands: [], props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, machines: [], pick: null, spaces: [], order: [], panes: [], layout: {} };
 /** @type {unknown[]} */
 export const opened = [];
 /** @type {string[]} */
@@ -137,14 +137,14 @@ export const openOverlay = (spec) => { opened.push(spec); return null; };
 export const closeOverlay = (id) => { closed.push(id); return null; };
 export const knownAgents = async () => host.known;
 export const panes = () => host.panes;
-export const machines = () => [];
+export const machines = () => host.machines;
 export const terminals = () => host.terminals;
 export const layout = () => host.layout;
 export const focused = () => null;
 export const settings = () => ({});
 export const keys = () => [];
 export const updates = () => host.updates;
-export const pickFolder = async () => null;
+export const pickFolder = async () => (host.pick ? host.pick() : null);
 export const playSound = () => null;
 // The agents next and prev step through, as the agents list last set them.
 /** @param {string[]} order */

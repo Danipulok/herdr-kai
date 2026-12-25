@@ -2,11 +2,12 @@
 //  settings, a number one typed freely and a choice one picked, written to `SETTINGS_FILE`. Agent commands: every
 //  agent the mod knows with the commands that start, resume and continue its chats, and the user's changes and
 //  aliases, written to the user's `agents.json` over the stock one; a `find` lookup is a shell script, so it is
-//  edited in the file itself, whose folder Open the folder shows.
+//  edited in the file itself, whose folder Open the folder shows. Path variables: each machine's `path_vars`, written to
+//  its folders file.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popup } from "gpui-base";
-import { closeOverlay, exec, home, knownAgents, notify, readTextFile, window } from "herdr";
+import { closeOverlay, exec, home, knownAgents, notify, pickFolder, readTextFile, window } from "herdr";
 import { CUSTOM, PROVIDERS_DIR, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
 import { STOCK } from "./providers/index.js";
 import { object, valid } from "./agent-shape.js";
@@ -14,6 +15,7 @@ import { dialogParts } from "./dialogs.js";
 import { menuItem as menuRow } from "./menus.js";
 import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes, settingsProblem } from "./handoff.js";
 import { parsed, unusable, writeJson } from "./migrations.js";
+import { FILE, NAME, folders, foldersProblem, machines, pathVars, replaceVar, saveFolders, unknownVar } from "./store.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {import("gpui-kit").Context} Context */
@@ -97,13 +99,31 @@ const same = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(ri
 const unitName = { s: "seconds", h: "hours" };
 
 const AGENT_COMMANDS = "Agent commands";
+const PATH_VARIABLES = "Path variables";
 // How long typing in a number field pauses before the number is saved.
 const TYPING_PAUSE = 500;
 // An agent change the file as read just before the write does not allow; its message is shown in the form.
 class Refused extends Error {}
 
+// What a delete question showed of a variable: its folder as written and the folders and variables that use it.
+/** @typedef {{ value: unknown, users: string[] }} Asked */
+/**
+ * @param {import("./types.js").Folders} data
+ * @param {string} name
+ */
+const usersIn = (data, name) => {
+  const named = `{${name}}`;
+  return [
+    ...data.list.filter((f) => f.path?.includes(named) || f.match?.includes(named)).map((f) => `the folder "${f.name}"`),
+    ...Object.entries(data.path_vars ?? {}).filter(([other, value]) => other !== name && typeof value === "string" && value.includes(named)).map(([other]) => `{${other}}`),
+  ];
+};
+// This computer, or a machine that is connected now.
+/** @param {string | null} machine */
+const connected = (machine) => !machine || machines().some((each) => each.name === machine && each.layout === "ready");
+
 /** @param {string} path */
-const shown = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
+const shown = (path) => (path === home() ? "~" : path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
 /**
  * @param {string} path
  * @param {string} failure
@@ -143,6 +163,17 @@ export class SettingsDialog {
     /** @type {string | null} */
     this.deleting = null;
     this.showNotInstalled = false;
+    // The machine whose variables Path variables shows, "" for this computer.
+    this.variableMachine = "";
+    // The open form or delete question, with the machine it was opened for, so a disconnect never moves it to another file.
+    /** @type {{ name: string | null, machine: string | null, opened: unknown } | null} */
+    this.variableEditing = null;
+    /** @type {Asked & { name: string, machine: string | null } | null} */
+    this.variableDeleting = null;
+    /** @type {string | null} */
+    this.variableProblem = null;
+    this.variableName = InputState.new({ value: "", placeholder: "e.g. PROJECTS_DIR" });
+    this.variableFolder = InputState.new({ value: "", placeholder: "e.g. ~/Projects" });
     /** @type {Record<string, { name: string, installed: boolean }>} */
     this.names = {};
     /** @type {Record<string, string>} */
@@ -458,9 +489,12 @@ export class SettingsDialog {
   view(t) {
     if (this.deleting) return this.deleteView(t, this.deleting);
     if (this.editing) return this.editView(t, this.editing);
+    if (this.variableDeleting) return this.variableDeleteView(t, this.variableDeleting);
+    if (this.variableEditing) return this.variableEditView(t, this.variableEditing);
 
     const { button } = dialogParts(t);
     const agents = this.section === AGENT_COMMANDS;
+    const variables = this.section === PATH_VARIABLES;
     /** @param {string} label */
     const item = (label) => h_flex().id(`section-${label}`).h(30).px(10).gap(6).items_center().rounded(8).cursor_pointer()
       .text_size(13).text_color(this.section === label ? t.foreground : t.muted).when(this.section === label, (el) => el.bg(t.selected).font_medium())
@@ -484,10 +518,12 @@ export class SettingsDialog {
         closeOverlay(this.overlay);
       })
       .child(v_flex().id("settings-sections").w(180).flex_none().h_full().p(10).gap(1).border_r_1().border_color(t.border).bg(t.chrome)
-        .children([...new Set(SETTINGS.map((spec) => spec.section)), AGENT_COMMANDS].map(item)))
+        .children([...new Set(SETTINGS.map((spec) => spec.section)), AGENT_COMMANDS, PATH_VARIABLES].map(item)))
       .child(v_flex().flex_1().min_w(0).h_full().p(20).gap(12)
         .child(div().text_size(15).font_semibold().child(this.section))
-        .children(agents ? this.agentsTab(t) : this.settingsTab(t))
+        .children(agents ? this.agentsTab(t) : variables ? this.variablesTab(t) : this.settingsTab(t))
+        .when(variables, (el) => el.child(h_flex().gap(8).justify_end()
+          .child(button("variable-add", "Add variable", false, (_e, cx) => this.editVariable(null, cx)))))
         .when(agents, (el) => el.child(h_flex().gap(8).justify_end()
           .child(button("agents-folder", "Open the folder", false, (_e, cx) => this.openFolder(cx)))
           .child(button("agents-alias", "Add alias", false, (_e, cx) => this.edit(null, cx, true)))
@@ -631,5 +667,194 @@ export class SettingsDialog {
         .child(div().flex_1())
         .child(button("agent-cancel", "Cancel", false, (_e, cx) => { this.closeEdit(); cx.notify(); }))
         .child(button("agent-save", "Save", true, (_e, cx) => this.saveEdit(cx))));
+  }
+
+  // The machine Path variables lists: the picked one while it is still connected, else `null` for this computer.
+  variableMachineOf() {
+    return this.variableMachine && connected(this.variableMachine) ? this.variableMachine : null;
+  }
+
+  /**
+   * @param {string | null} name
+   * @param {Context} cx
+   */
+  editVariable(name, cx) {
+    const machine = this.variableMachineOf();
+    const opened = name ? folders(machine).path_vars?.[name] : undefined;
+    this.variableEditing = { name, machine, opened };
+    this.variableProblem = null;
+    this.variableName.set_value(name ?? "");
+    this.variableFolder.set_value(typeof opened === "string" ? opened : "");
+    cx.notify();
+  }
+
+  closeVariable() {
+    this.variableEditing = null;
+  }
+
+  // Saves the edited variable; a rename writes the new name wherever a folder or another variable used the old one.
+  /** @param {Context} cx */
+  saveVariable(cx) {
+    const editing = this.variableEditing;
+    if (!editing) return;
+
+    const { machine } = editing;
+    /** @param {string} problem */
+    const fail = (problem) => { this.variableProblem = problem; cx.notify(); };
+    if (!connected(machine)) return fail(`${machine} is no longer connected, so nothing was saved.`);
+    const broken = foldersProblem(machine);
+    if (broken) return fail(broken);
+    const name = this.variableName.value().trim().replace(/^\{(.*)\}$/, "$1");
+    const value = this.variableFolder.value().trim().replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1");
+    if (!new RegExp(`^${NAME}$`).test(name)) return fail("Give the variable a name: letters, digits and _, not starting with a digit.");
+    if (name === "HOME_DIR") return fail("{HOME_DIR} is always your home; pick another name.");
+    if (name !== editing.name && Object.hasOwn(pathVars(folders(machine)), name)) return fail(`{${name}} is already a variable; pick it in the list.`);
+    if (!value) return fail("Give the variable its folder, e.g. ~/Projects.");
+    const start = new RegExp(`^(~(?=/|$)|/(?!$)|\\{${NAME}\\}(?=/|$))`);
+    if (!start.test(value) || /[*]/.test(value) || /[{}]/.test(value.replace(new RegExp(`\\{${NAME}\\}`, "g"), ""))) return fail("Start the folder with ~/, / and a name, or another variable, with no * or stray brace, e.g. ~/Projects.");
+    if (value.indexOf("{", 1) !== -1) return fail("Use a variable only at the start of the folder, e.g. {CODE}/web.");
+
+    const old = editing.name, file = `${FILE}${machine ? ` on ${machine}` : ""}`;
+    /** @type {string | null} */
+    let kept = null;
+    // Checked again on the file as `saveFolders` reads it: a hand edit after the list was read wins, as every hand
+    //  edit of the file does, and a variable changed there may make this one loop.
+    /** @param {import("./types.js").Folders} data */
+    const change = (data) => {
+      kept = null;
+      if (old && data.path_vars?.[old] !== editing.opened) kept = `{${old}} changed in ${file} since you opened it, so it was kept as it is there.`;
+      else if (name !== old && Object.hasOwn(pathVars(data), name) && data.path_vars?.[name] !== value) kept = `{${name}} is already in ${file}, so it was kept as it is there.`;
+      if (kept) return data;
+
+      const renamed = old && old !== name ? replaceVar(data, old, `{${name}}`) : data;
+      const { [old ?? name]: _, ...others } = renamed.path_vars ?? {};
+      const next = { ...renamed, path_vars: { ...others, [name]: value } };
+      kept = unknownVar(`{${name}}`, machine, pathVars(next));
+      return kept ? data : next;
+    };
+    change(folders(machine));
+    if (kept) return fail(kept);
+
+    saveFolders(machine, change).then(() => {
+      if (kept) notify({ title: "Variable not saved", body: kept, level: "error" });
+    });
+    this.closeVariable();
+    cx.notify();
+  }
+
+  // Drops a variable from `machine`'s file, writing its folder wherever a folder or another variable used it; kept when
+  //  its folder or its uses changed since `asked` showed them, or when a comma in its folder would split a rule.
+  /** @param {string} name @param {string | null} machine @param {Asked} [asked] */
+  dropVariable(name, machine, asked) {
+    const refused = connected(machine) ? foldersProblem(machine) : `${machine} is no longer connected, so {${name}} was kept.`;
+    if (refused) {
+      notify({ title: "Variable not deleted", body: refused, level: "error" });
+      return;
+    }
+
+    /** @type {string | null} */
+    let kept = null;
+    saveFolders(machine, (data) => {
+      kept = null;
+      if (typeof data.path_vars?.[name] !== "string") return data;
+
+      const value = pathVars(data)[name];
+      const ruled = data.list.filter((f) => f.match?.includes(`{${name}}`)).map((f) => `the folder "${f.name}"`);
+      if (asked && (data.path_vars[name] !== asked.value || usersIn(data, name).join() !== asked.users.join())) kept = `{${name}} changed in ${FILE}${machine ? ` on ${machine}` : ""} since you were asked, so it was kept; delete it again.`;
+      else if (value.includes(",") && ruled.length) kept = `{${name}} is kept: its folder, ${value}, holds a comma, and written into the rules of ${ruled.join(", ")} it would split them in two. Take it out of those rules first.`;
+      if (kept) return data;
+
+      const filled = replaceVar(data, name, value);
+      const { [name]: _, ...others } = filled.path_vars ?? {};
+      return { ...filled, path_vars: others };
+    }).then(() => {
+      if (kept) notify({ title: "Variable not deleted", body: kept, level: "error" });
+    });
+  }
+
+  /**
+   * @param {string} name
+   * @param {Context} cx
+   */
+  askDropVariable(name, cx) {
+    const machine = this.variableEditing?.machine ?? null;
+    const broken = foldersProblem(machine);
+    if (broken) {
+      this.variableProblem = broken;
+      cx.notify();
+      return;
+    }
+
+    this.closeVariable();
+    const data = folders(machine);
+    if (setting("folder_delete") === "ask") this.variableDeleting = { name, machine, value: data.path_vars?.[name], users: usersIn(data, name) };
+    else this.dropVariable(name, machine);
+    cx.notify();
+  }
+
+  /** @param {Theme} t */
+  variablesTab(t) {
+    const { choice } = dialogParts(t);
+    const machine = this.variableMachineOf();
+    const loaded = ["", ...machines().flatMap((each) => each.name && each.layout === "ready" ? [each.name] : [])];
+    const problem = foldersProblem(machine);
+    const vars = Object.entries(pathVars(folders(machine))).filter(([name]) => name !== "HOME_DIR").sort(([left], [right]) => left.localeCompare(right));
+    /** @param {string} name @param {string} value @param {boolean} fixed */
+    const row = (name, value, fixed) => h_flex().id(`variable-${name}`).h(34).px(10).gap(8).items_center().rounded(8)
+      .when(!fixed, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.editVariable(name, cx)))
+      .child(div().text_size(13).font_medium().child(`{${name}}`))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(value))
+      .child(fixed ? div().text_size(11.5).text_color(t.dim).child("always your home") : svg("mods/workspace-chrome/square-pen.svg").size(13).flex_none().text_color(t.dim));
+    return [
+      div().text_size(11.5).text_color(t.dim).child("Folders a start folder or a rule names as {NAME}, so a path is typed from there and changed in one place."),
+      ...loaded.length > 1 ? [choice("variable-machine", "Machine", loaded.map((each) => [each, each || "This computer"]), machine ?? "", (picked) => { this.variableMachine = picked; })] : [],
+      v_flex().id("variables-list").flex_1().min_h(0).overflow_y_scroll().gap(1)
+        .children([...vars.map(([name, value]) => row(name, value, false)), row("HOME_DIR", "~", true)]),
+      problem
+        ? div().text_size(11.5).text_color(t.ansi1).child(problem)
+        : div().text_size(11.5).text_color(t.dim).child(`Saved to ${FILE}${machine ? ` on ${machine}` : ""}.`),
+    ];
+  }
+
+  /**
+   * @param {Theme} t
+   * @param {{ name: string | null, machine: string | null }} editing
+   */
+  variableEditView(t, editing) {
+    const { button, field } = dialogParts(t);
+    const { machine } = editing;
+    const asks = setting("folder_delete") === "ask" ? "…" : "";
+    const choose = machine ? null : button("variable-choose", "Choose…", false, (_e, cx) => cx.spawn(async (cx) => {
+      const picked = await pickFolder({ prompt: "The variable's folder" });
+      if (!picked || this.variableEditing !== editing) return;
+      this.variableFolder.set_value(shown(picked));
+      cx.notify();
+    }));
+    return v_flex().id("variable-edit").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") { this.closeVariable(); cx.notify(); }
+        if (e.key === "enter") this.saveVariable(cx);
+      })
+      .child(div().text_size(15).font_semibold().child(editing.name ? `{${editing.name}}` : "Add variable"))
+      .child(field("Name", this.variableName, "Letters, digits and _, not starting with a digit. A new name is written wherever the old one was used."))
+      .child(field("Folder", this.variableFolder, `From ~ or /, or from another variable, e.g. {HOME_DIR}/code${machine ? `, on ${machine}` : ""}.`, choose))
+      .children(this.variableProblem ? [div().text_size(12).text_color(t.ansi1).child(this.variableProblem)] : [])
+      .child(h_flex().pt(4).gap(8)
+        .when(Boolean(editing.name), (el) => el.child(button("variable-delete", `Delete${asks}`, false, (_e, cx) => editing.name && this.askDropVariable(editing.name, cx)).text_color(t.ansi1)))
+        .child(div().flex_1())
+        .child(button("variable-cancel", "Cancel", false, (_e, cx) => { this.closeVariable(); cx.notify(); }))
+        .child(button("variable-save", "Save", true, (_e, cx) => this.saveVariable(cx))));
+  }
+
+  /**
+   * @param {Theme} t
+   * @param {Asked & { name: string, machine: string | null }} deleting
+   */
+  variableDeleteView(t, deleting) {
+    const { name, machine, value, users } = deleting;
+    const body = users.length ? `Its folder, ${value ?? ""}, is written in its place in ${users.join(", ")}.` : "No folder or variable uses it.";
+    return dialogParts(t).question("variable-delete-ask", "variable-delete", {
+      title: `Delete the variable {${name}}${machine ? ` on ${machine}` : ""}?`, body, keep: "Keep the variable", confirm: "Delete variable",
+    }, (cx) => { this.variableDeleting = null; cx.notify(); }, (cx) => { this.variableDeleting = null; this.dropVariable(name, machine, deleting); cx.notify(); });
   }
 }
