@@ -4,21 +4,41 @@
 //  what `AGENTS.md` asks of stored data. It also fails when a remote agent is looked up by an address other than the
 //  one Herdr gave it.
 
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, lstatSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { expect, failures } from "./gate.mjs";
 
-const { FOLDERS_FILE, HOME, asked, files, hooks, logged, notified, remoteFiles, setChecking, sharedState } = await import("herdr");
-const { MIGRATIONS, migrate, unusable, upgradeFiles, writeJson } = await import("../mods/folders/migrations.js");
-const { readFolders, readSettled, saveFolders } = await import("../mods/folders/store.js");
+const { FOLDERS_FILE, HOME, asked, files, hooks, logged, machineHome, notified, oldRemoteFiles, remoteFiles, setChecking, sharedState } = await import("herdr");
+// The `herdr-mods` rename runs as the mods load; it is held back here until this computer's first folders read has
+//  had its chance to start.
+/** @type {string[]} */
+const order = [];
+/** @type {() => void} */
+let release = () => {};
+const held = new Promise((resolve) => { release = () => resolve(null); });
+hooks.exec = (command, args) => {
+  if (!args[1]?.includes("herdr-mods")) return null;
+  return held.then(() => { order.push("rename"); return { code: 0, stdout: "", stderr: "" }; });
+};
+const { MIGRATIONS, message, migrate, unusable, upgradeFiles, writeJson } = await import("../mods/folders/migrations.js");
+const { folders, readFolders, readSettled, saveFolders } = await import("../mods/folders/store.js");
 const { readSettings, settingsProblem } = await import("../mods/folders/handoff.js");
 const { STATE, checkUpdate } = await import("../mods/folders/update.js");
 const { agentSession } = await import("../mods/folders/sessions.js");
 
-const SETTINGS = `${HOME}/.config/herdr-kai/settings.json`;
+const firstRead = readFolders(null).then(() => order.push("read"));
+await new Promise((resolve) => setTimeout(resolve, 20));
+release();
+await firstRead;
+hooks.exec = null;
+expect("this computer's first folders read waits for the herdr-mods rename", order, ["rename", "read"]);
+
+const SETTINGS = `${HOME}/.config/herdr-kai/settings.json`, AGENTS = `${HOME}/.config/herdr-kai/agents.json`;
 const OLD_FOLDERS = {
   list: [{ id: "f1", name: "work" }, { id: "f2", name: "home", restore: "resume" }],
-  of: {},
+  of: { s1: "f1", s2: "" },
   restore: "new",
-  archive: [{ id: "a1", folder: "f1", tabs: [{ name: "claude", cwd: "/w", live: "/w", session: "s1" }, { name: "opencode", cwd: "/w", session: "s2", agent: "opencode" }] }],
+  archive: [{ id: "a1", folder: "f1", at: 3, tabs: [{ name: "claude", cwd: "/w", live: "/w", session: "s1" }, { name: "opencode", cwd: "/w", session: "s2", agent: "opencode" }] }],
   at: 1,
 };
 
@@ -26,8 +46,10 @@ const OLD_FOLDERS = {
 function reset(start) {
   files.clear();
   remoteFiles.clear();
+  oldRemoteFiles.clear();
   sharedState.clear();
   hooks.afterRead = null;
+  hooks.beforeSh = null;
   notified.length = 0;
   for (const [path, text] of Object.entries(start)) files.set(path, text);
 }
@@ -42,24 +64,23 @@ let starts = 0;
 const firstSave = async (change) => (await import(`../mods/folders/store.js?start=${++starts}`)).saveFolders(null, change);
 
 // Each step below has its cases; a new step adds its own and raises its count here.
-expect("steps with a case here", Object.fromEntries(Object.entries(MIGRATIONS).map(([kind, steps]) => [kind, steps.length])), { folders: 2, settings: 1, agents: 0 });
+expect("steps with a case here", Object.fromEntries(Object.entries(MIGRATIONS).map(([kind, steps]) => [kind, steps.length])), { folders: 3, settings: 1, agents: 1 });
 
 reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS) });
 const read = await readFolders(null);
-expect("this computer's folders: version", read?.version, 3);
+expect("this computer's folders: version", read?.version, 4);
+expect("this computer's folders: keys in snake_case", [read?.folder_by_space, read && "of" in read, read && "at" in read, read?.archive[0].archived_at, read && "at" in read.archive[0]], [OLD_FOLDERS.of, false, false, 3, false]);
 expect("this computer's folders: no restore left", read && "restore" in read, false);
 expect("this computer's folders: archived tab agents", read?.archive[0].tabs.map((/** @type {any} */ tab) => tab.agent), ["claude", "opencode"]);
 expect("this computer's folders: restore_chat setting", settings()?.restore_chat, "new");
 expect("this computer's folders: read twice", await readFolders(null), read);
 
 reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS), [SETTINGS]: "{ \"finish_wait\": 7," });
-const stuck = await readFolders(null);
-expect("a broken settings file: stopped at", stuck?.version, 2);
-expect("a broken settings file: restore kept for the next read", stuck?.restore, "new");
-expect("a broken settings file: archived tab agent", stuck?.archive[0].tabs[0].agent, "claude");
+const stuck = await readFolders(null).catch((/** @type {Error} */ error) => error.message);
+expect("a broken settings file: the folders file is not used", stuck.startsWith(`~/.config/herdr-kai/folders.json: it could not be upgraded: ${SETTINGS} could not be written: it is not valid JSON: `), true);
 expect("a broken settings file: left as it was", files.get(SETTINGS), "{ \"finish_wait\": 7,");
 await saveFolders(null, (data) => data);
-expect("a broken settings file: the save stores the version reached", [stored()?.version, stored()?.restore], [2, "new"]);
+expect("a broken settings file: the folders file is not saved over", files.get(FOLDERS_FILE), JSON.stringify(OLD_FOLDERS));
 
 reset({ [SETTINGS]: "" });
 await upgradeFiles();
@@ -73,13 +94,13 @@ expect("a settings file that does not parse: said why", [settingsProblem()?.star
 
 reset({});
 const remote = await migrate("folders", OLD_FOLDERS, "box");
-expect("a remote machine's folders: wait at 2 for that machine", [remote.version, remote.restore, remote.list], [2, "new", OLD_FOLDERS.list]);
+expect("a remote machine's folders: its restore choice dropped", [remote.version, "restore" in remote, remote.list, remote.folder_by_space], [4, false, OLD_FOLDERS.list, OLD_FOLDERS.of]);
 expect("a remote machine's folders: settings untouched", files.has(SETTINGS), false);
 expect("a remote machine's folders: run twice", await migrate("folders", OLD_FOLDERS, "box"), remote);
 
 reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS) });
 sharedState.set("space-folders", { "": OLD_FOLDERS });
-expect("a shared copy 1.5.0 left: the sidebar takes the file", (await readSettled(null))?.version, 3);
+expect("a shared copy 1.5.0 left: the sidebar takes the file", (await readSettled(null))?.version, 4);
 
 reset({ [FOLDERS_FILE]: "{ \"list\": [{ \"id\": \"f1\", \"name\": \"work\" }], }" });
 await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
@@ -92,17 +113,18 @@ files.set(FOLDERS_FILE, "{ \"list\": [{ \"id\": \"f1\", \"name\": \"work\" }], }
 await readFolders(null).catch(() => null);
 expect("the same typo again after a fix: a second toast", notified.length, 2);
 
-reset({ [FOLDERS_FILE]: JSON.stringify({ list: [], of: {}, archive: { a1: {} }, at: 5, version: 3 }) });
+reset({ [FOLDERS_FILE]: JSON.stringify({ list: [], folder_by_space: {}, archive: { a1: {} }, version: 4 }) });
 await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
-expect("a folders file of the wrong shape: left as it was, a toast names the key", [stored()?.pins, notified.map((/** @type {any} */ toast) => toast.body)], [undefined, ["~/.config/herdr-space-folders.json: its \"archive\" is not a list. Until it is fixed, changes made here are not saved."]]);
+expect("a folders file of the wrong shape: left as it was, a toast names the key", [stored()?.pins, notified.map((/** @type {any} */ toast) => toast.body)], [undefined, ["~/.config/herdr-kai/folders.json: its \"archive\" is not a list. Until it is fixed, changes made here are not saved."]]);
 
 /** @type {[string, unknown, string][]} */
 const WRONG = [
   ["a version 1 file whose archive is not a list", { list: [], of: {}, archive: { a1: {} }, at: 5 }, "its \"archive\" is not a list"],
-  ["a folders file whose of is a list", { list: [], of: [], archive: [], at: 5, version: 3 }, "its \"of\" is not an object"],
-  ["a folders file whose path_vars is a list", { list: [], of: {}, archive: [], at: 5, version: 3, path_vars: ["~/Projects"] }, "its \"path_vars\" is not an object"],
-  ["a folders file with an archived entry that is not an object", { list: [], of: {}, archive: [1], at: 5, version: 3 }, "its \"archive\" holds an entry that is not an object"],
-  ["a folders file with an archived entry whose tabs are not a list", { list: [], of: {}, archive: [{ id: "a1", tabs: {} }], at: 5, version: 3 }, "an entry of its \"archive\" has \"tabs\" that is not a list"],
+  ["a version 3 file whose of is a list", { list: [], of: [], archive: [], at: 5, version: 3 }, "its \"of\" is not an object"],
+  ["a folders file whose folder_by_space is a list", { list: [], folder_by_space: [], archive: [], version: 4 }, "its \"folder_by_space\" is not an object"],
+  ["a folders file whose path_vars is a list", { list: [], folder_by_space: {}, archive: [], version: 4, path_vars: ["~/Projects"] }, "its \"path_vars\" is not an object"],
+  ["a folders file with an archived entry that is not an object", { list: [], folder_by_space: {}, archive: [1], version: 4 }, "its \"archive\" holds an entry that is not an object"],
+  ["a folders file with an archived entry whose tabs are not a list", { list: [], folder_by_space: {}, archive: [{ id: "a1", tabs: {} }], version: 4 }, "an entry of its \"archive\" has \"tabs\" that is not a list"],
 ];
 for (const [name, data, why] of WRONG) {
   // A good read first clears the toast an earlier case left, which `report` does not show twice.
@@ -110,21 +132,21 @@ for (const [name, data, why] of WRONG) {
   await readFolders(null);
   reset({ [FOLDERS_FILE]: JSON.stringify(data) });
   await saveFolders(null, (folders) => ({ ...folders, pins: { s1: "/w" } }));
-  expect(`${name}: left as it was, a toast says why`, [files.get(FOLDERS_FILE), notified.map((/** @type {any} */ toast) => toast.body)], [JSON.stringify(data), [`~/.config/herdr-space-folders.json: ${why}. Until it is fixed, changes made here are not saved.`]]);
+  expect(`${name}: left as it was, a toast says why`, [files.get(FOLDERS_FILE), notified.map((/** @type {any} */ toast) => toast.body)], [JSON.stringify(data), [`~/.config/herdr-kai/folders.json: ${why}. Until it is fixed, changes made here are not saved.`]]);
 }
 
-reset({ [FOLDERS_FILE]: JSON.stringify({ list: [{ id: "f1", name: "work" }], of: {}, archive: [], at: 5, version: 3 }) });
-sharedState.set("space-folders", { "": { list: [], of: {}, archive: [], at: 5, version: 3 } });
+reset({ [FOLDERS_FILE]: JSON.stringify({ list: [{ id: "f1", name: "work" }], folder_by_space: {}, archive: [], version: 4 }) });
+sharedState.set("space-folders", { "": { list: [], folder_by_space: {}, archive: [], version: 4 } });
 await saveFolders(null, (folders) => {
   if (folders.list.length) throw new Error("a change that cannot apply");
   return folders;
 });
-expect("a change that throws on the file as read: a toast names the file", notified.map((/** @type {any} */ toast) => toast.body), ["~/.config/herdr-space-folders.json: a change that cannot apply"]);
+expect("a change that throws on the file as read: a toast names the file", notified.map((/** @type {any} */ toast) => toast.body), ["~/.config/herdr-kai/folders.json: a change that cannot apply"]);
 
 reset({});
 hooks.afterRead = () => {
   hooks.afterRead = null;
-  remoteFiles.set("box", JSON.stringify({ list: [{ id: "f9", name: "made there" }], of: {}, archive: [], at: 5, version: 3 }));
+  remoteFiles.set("box", JSON.stringify({ list: [{ id: "f9", name: "made there" }], folder_by_space: {}, archive: [], version: 4 }));
 };
 await saveFolders("box", (folders) => ({ ...folders, pins: { s1: "/w" } }));
 expect("a remote file made after a read found none: kept under the change", [box()?.list, box()?.pins], [[{ id: "f9", name: "made there" }], { s1: "/w" }]);
@@ -133,20 +155,20 @@ reset({ [SETTINGS]: JSON.stringify({ finish_wait: 7, version: 2 }) });
 expect("a settings file changed since it was read: refused in the mods' words", await writeJson("settings", JSON.stringify({ version: 2 }), (values) => ({ ...values, finish_wait: 3 })), "it changed since it was read");
 expect("a settings file changed since it was read: left as it was", settings()?.finish_wait, 7);
 
-const SAVED = { list: [{ id: "f1", name: "work" }], of: {}, archive: [], at: 5, version: 3 };
+const SAVED = { list: [{ id: "f1", name: "work" }], folder_by_space: {}, archive: [], version: 4 };
 reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
 sharedState.set("space-folders", { "": await readFolders(null) });
 files.set(FOLDERS_FILE, JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "clients" }] }));
 await saveFolders(null, (data) => ({ ...data, pins: { s1: "/w" } }));
-expect("a hand edit that keeps its at: the next save keeps it", [stored()?.list, stored()?.pins], [[{ id: "f1", name: "clients" }], { s1: "/w" }]);
-expect("a hand edit that keeps its at: shown here", shownHere()?.list, [{ id: "f1", name: "clients" }]);
+expect("a hand edit: the next save keeps it", [stored()?.list, stored()?.pins], [[{ id: "f1", name: "clients" }], { s1: "/w" }]);
+expect("a hand edit: shown here", shownHere()?.list, [{ id: "f1", name: "clients" }]);
 files.set(FOLDERS_FILE, "{ \"list\": [{ \"id\": \"f1\", \"name\": \"home\" }], }");
 await saveFolders(null, (data) => data);
 files.set(FOLDERS_FILE, JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "home" }] }));
 await saveFolders(null, (data) => data);
 expect("a hand edit with a typo, then fixed: the next save keeps it", stored()?.list, [{ id: "f1", name: "home" }]);
 
-// Herdr keeps shared state across a restart, so after an edit made while it was closed the copy here has the file's `at`.
+// Herdr keeps shared state across a restart, so after an edit made while it was closed the copy here is the file before it.
 reset({ [FOLDERS_FILE]: JSON.stringify({ ...SAVED, list: [{ id: "f1", name: "clients" }] }) });
 sharedState.set("space-folders", { "": SAVED });
 expect("a hand edit made while Herdr was closed: the sidebar takes it", (await readSettled(null))?.list, [{ id: "f1", name: "clients" }]);
@@ -201,6 +223,91 @@ hooks.afterRead = () => {
 };
 await saveFolders("box", (data) => ({ ...data, pins: { s1: "/w" } }));
 expect("a machine that does not answer: its file stays, a toast says so", [box(), notified.length], [SAVED, 1]);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+expect("a file at the old path: moved, then read", [(await readFolders("box"))?.list, box(), oldRemoteFiles.has("box")], [SAVED.list, SAVED, false]);
+
+reset({});
+remoteFiles.set("box", JSON.stringify(SAVED));
+oldRemoteFiles.set("box", JSON.stringify(OLD_FOLDERS));
+expect("a file at both paths: the new one read, the old one left", [(await readFolders("box"))?.list, box(), oldRemoteFiles.get("box")], [SAVED.list, SAVED, JSON.stringify(OLD_FOLDERS)]);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+setChecking(true);
+const checked = await readFolders("box");
+setChecking(false);
+expect("under herdr-app check: a file at the old path is not moved", [checked?.list, remoteFiles.has("box"), oldRemoteFiles.get("box")], [[], false, JSON.stringify(SAVED)]);
+
+reset({});
+hooks.beforeSh = (at) => {
+  mkdirSync(`${at}/dotfiles`);
+  writeFileSync(`${at}/dotfiles/folders.json`, JSON.stringify(SAVED));
+  symlinkSync("../dotfiles/folders.json", `${at}/.config/herdr-space-folders.json`);
+};
+const linked = (await readFolders("box"))?.list;
+const dotfile = readFileSync(`${machineHome("box")}/dotfiles/folders.json`, "utf8");
+const link = lstatSync(`${machineHome("box")}/.config/herdr-space-folders.json`, { throwIfNoEntry: false })?.isSymbolicLink();
+expect("an old path that is a link: its content copied to the new path, the link and its file left", [linked, box(), dotfile, link], [SAVED.list, SAVED, JSON.stringify(SAVED), true]);
+
+reset({});
+hooks.beforeSh = (at) => symlinkSync("../dotfiles/gone.json", `${at}/.config/herdr-space-folders.json`);
+const dangling = await readFolders("box").then(() => "read", message);
+expect("an old path that is a dangling link: the read fails, never reads as no file", dangling.startsWith("it could not be read"), true);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+hooks.beforeSh = (at) => {
+  mkdirSync(`${at}/.config/herdr-kai`);
+  symlinkSync("../../dotfiles/folders.json", `${at}/.config/herdr-kai/folders.json`);
+};
+const pointed = await readFolders("box").then(() => "read", message);
+const kept = lstatSync(`${machineHome("box")}/.config/herdr-kai/folders.json`, { throwIfNoEntry: false })?.isSymbolicLink();
+expect("a new path that is a dangling link: the read fails and says so, nothing is moved over it", [pointed.startsWith("it could not be read"), pointed.includes("is a link to a missing file"), kept, oldRemoteFiles.get("box")], [true, true, true, JSON.stringify(SAVED)]);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+hooks.beforeSh = (at) => chmodSync(`${at}/.config`, 0o555);
+const refused = await readFolders("box").then(() => "read", message);
+chmodSync(`${machineHome("box")}/.config`, 0o755);
+expect("a move that fails: the read fails with the reason, never reads as no file", [refused.startsWith("it could not be read"), oldRemoteFiles.get("box")], [true, JSON.stringify(SAVED)]);
+
+reset({});
+oldRemoteFiles.set("box", JSON.stringify(SAVED));
+const realMv = spawnSync("sh", ["-c", "command -v mv"], { encoding: "utf8" }).stdout.trim();
+const path = process.env.PATH;
+hooks.beforeSh = (at) => {
+  mkdirSync(`${at}/bin`);
+  writeFileSync(`${at}/bin/mv`, `#!/bin/sh\n${realMv} "$@"\nexit 1\n`, { mode: 0o755 });
+};
+process.env.PATH = `${machineHome("box")}/bin:${path}`;
+const raced = await readFolders("box").then((data) => data?.list, message);
+process.env.PATH = path;
+expect("a move another read finished first: the read goes on with the moved file", [raced, box()], [SAVED.list, SAVED]);
+
+reset({});
+const LATER = { ...SAVED, list: [{ id: "f9", name: "saved meanwhile" }] };
+const realCp = spawnSync("sh", ["-c", "command -v cp"], { encoding: "utf8" }).stdout.trim();
+hooks.beforeSh = (at) => {
+  mkdirSync(`${at}/dotfiles`);
+  writeFileSync(`${at}/dotfiles/folders.json`, JSON.stringify(SAVED));
+  symlinkSync("../dotfiles/folders.json", `${at}/.config/herdr-space-folders.json`);
+  mkdirSync(`${at}/bin`);
+  writeFileSync(`${at}/bin/cp`, `#!/bin/sh\n${realCp} "$@"\nprintf '%s' '${JSON.stringify(LATER)}' > "$HOME/.config/herdr-kai/folders.json"\n`, { mode: 0o755 });
+};
+process.env.PATH = `${machineHome("box")}/bin:${path}`;
+const overtaken = await readFolders("box").then((data) => data?.list, message);
+process.env.PATH = path;
+const left = readdirSync(`${machineHome("box")}/.config/herdr-kai`);
+expect("a linked old path another read and a save overtook: the saved file stays, no copy is left", [overtaken, box(), left], [LATER.list, LATER, ["folders.json"]]);
+
+reset({});
+hooks.exec = () => ({ code: 1, stdout: "", stderr: "Permission denied" });
+const unread = await readFolders(null).then(() => "read", message);
+await saveFolders(null, (data) => data);
+hooks.exec = null;
+expect("this computer's folders file that cannot be read: the read fails and one toast says changes are not saved", [unread.startsWith("it could not be read"), notified.length], [true, 1]);
 
 reset({ [FOLDERS_FILE]: JSON.stringify(SAVED) });
 await readSettled(null);
@@ -294,19 +401,54 @@ setChecking(false);
 expect("under herdr-app check: an old settings file left as it was", files.get(SETTINGS), JSON.stringify({ restore_chat: "resume" }));
 
 reset({ [FOLDERS_FILE]: "" });
-sharedState.set("space-folders", { "": OLD_FOLDERS });
+sharedState.set("space-folders", { "": SAVED });
 await firstSave((data) => data);
-expect("an empty folders file: the save writes the shared copy", stored()?.list, OLD_FOLDERS.list);
+expect("an empty folders file: the save writes the shared copy", stored()?.list, SAVED.list);
 
 reset({});
 sharedState.set("space-folders", { "": OLD_FOLDERS });
+expect("a shared copy 1.5.0 left: not shown before a read", folders(null), { list: [], folder_by_space: {}, archive: [], colors: {}, version: 4 });
 await firstSave((data) => data);
-expect("a shared copy 1.5.0 left, no file: stored at its own version", [stored()?.version, stored()?.restore], [1, "new"]);
+expect("a shared copy 1.5.0 left, no file: not stored with its old keys", [stored()?.version, stored()?.list, "of" in stored()], [4, [], false]);
+
+reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS), [SETTINGS]: "{ \"finish_wait\": 7," });
+sharedState.set("space-folders", { "": OLD_FOLDERS });
+await readSettled(null);
+expect("a shared copy 1.5.0 left, a file that cannot be upgraded: still not shown", folders(null).list, []);
 
 reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS) });
 sharedState.set("space-folders", { "": OLD_FOLDERS });
 await firstSave((data) => data);
-expect("a shared copy 1.5.0 left: the save stores the file upgraded", [stored()?.version, "restore" in stored(), stored()?.archive[0].tabs[0].agent], [3, false, "claude"]);
+expect("a shared copy 1.5.0 left: the save stores the file upgraded", [stored()?.version, "restore" in stored(), stored()?.archive[0].tabs[0].agent, stored()?.folder_by_space], [4, false, "claude", OLD_FOLDERS.of]);
+
+const OLD_AGENTS = { mine: { fresh: ["mine"], find: { run: "mine-list", session: "id", titlePrefix: "M | " } }, plain: { fresh: ["plain"] } };
+const agents = await migrate("agents", OLD_AGENTS);
+expect("an agents file of 1.5.0: title_prefix", [agents.version, agents.mine.find, agents.plain], [2, { run: "mine-list", session: "id", title_prefix: "M | " }, { fresh: ["plain"] }]);
+expect("an agents file of 1.5.0: run twice", await migrate("agents", OLD_AGENTS), agents);
+expect("a folders file with folder_by_space and no version: kept", (await migrate("folders", { list: [], folder_by_space: { s1: "f1" } })).folder_by_space, { s1: "f1" });
+expect("a folders file with archived_at and no version: kept", (await migrate("folders", { list: [], archive: [{ id: "a1", archived_at: 3, tabs: [] }] })).archive, [{ id: "a1", archived_at: 3, tabs: [] }]);
+expect("an agents file with a removed agent: upgraded", await migrate("agents", { ...OLD_AGENTS, hermes: null }), { ...agents, hermes: null });
+expect("an agents file with title_prefix and no version: kept", (await migrate("agents", { mine: { find: { title_prefix: "M | " } } })).mine, { find: { title_prefix: "M | " } });
+reset({ [AGENTS]: JSON.stringify(OLD_AGENTS) });
+await upgradeFiles();
+expect("an agents file of 1.5.0: stored on start", JSON.parse(files.get(AGENTS) ?? "null")?.mine.find, agents.mine.find);
+
+reset({ [AGENTS]: JSON.stringify({ ...OLD_AGENTS, padding: { fresh: ["x".repeat(1024 * 1024)] } }) });
+await upgradeFiles();
+expect("an agents file that cannot be upgraded: a toast says so", notified.map((toast) => toast.title), ["Agents not upgraded"]);
+
+// Which of the two writes of `settings.json` lands first depends on timing, so the folders read starts from 12 ticks
+//  before the settings upgrade to 12 after it.
+/** @param {number} ticks */
+const after = async (ticks) => { for (let tick = 0; tick < ticks; tick++) await null; };
+/** @type {string[]} */
+const firstStarts = [];
+for (let shift = -12; shift <= 12; shift++) {
+  reset({ [FOLDERS_FILE]: JSON.stringify(OLD_FOLDERS), [SETTINGS]: JSON.stringify({ finish_wait: 7 }) });
+  await Promise.all([after(shift).then(() => readSettled(null)), after(-shift).then(() => upgradeFiles())]);
+  firstStarts.push(JSON.stringify([folders(null).list.length, settings(), notified.map((toast) => toast.title)]));
+}
+expect("the first start after 1.5.0, whichever write lands first: folders shown, both upgrades stored, no toast", [...new Set(firstStarts)], [JSON.stringify([2, { restore_chat: "new", finish_wait: 7, version: 2 }, []])]);
 
 reset({});
 sharedState.set(STATE, { off: true, checked: 5 });

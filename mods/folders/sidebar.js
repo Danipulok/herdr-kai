@@ -14,7 +14,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, openOverlay, hc, terminals, watchFolder, home, nextCommand } from "herdr";
-import { JOB, agents, folders, key, layout, localId, machines, panes, pin, readSettled, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
+import { FILE, JOB, agents, folders, key, layout, localId, machines, panes, pin, readSettled, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
 import { archive, forget } from "./archive.js";
 import { keepChats } from "./recovery.js";
 import { Repos, pull } from "./git.js";
@@ -189,6 +189,7 @@ export class Sidebar {
     //  would replace one the file holds.
     /** @type {Set<string>} */
     this.loaded = new Set();
+    this.watching = false;
     cx.timer.every(1000, (cx) => readingOnce(() => this.pinAgentSpaces(spaces(), cx)));
     cx.timer.every(1000, () => readingOnce(() => this.keepChats()));
     this.refreshMachines(cx);
@@ -214,7 +215,10 @@ export class Sidebar {
       await checkUpdate();
     });
     cx.timer.every(60 * 60 * 1000, (cx) => cx.spawn(async () => checkUpdate()));
-    cx.timer.every(15000, cx => this.loadFolders(cx));
+    cx.timer.every(15000, (cx) => {
+      this.loadFolders(cx);
+      this.watchFolders(cx);
+    });
     this.watchFolders(cx);
     // Refresh only when the refs could have changed (see `Repos.due` in `git.js`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
@@ -372,16 +376,21 @@ export class Sidebar {
   // ---- folders ----
 
   // This computer's file at once when another program changes it; a batch
-  //  naming the folder itself means anything in it may have changed.
+  //  naming the folder itself means anything in it may have changed. A watch that
+  //  fails, as on a folder not made yet, is started again by the 15s timer.
   /** @param {Context} cx */
   watchFolders(cx) {
-    const dir = `${home()}/.config`, file = `${dir}/herdr-space-folders.json`;
+    if (this.watching) return;
+    const file = `${home()}${FILE.slice(1)}`, dir = file.replace(/\/[^/]*$/, "");
+    this.watching = true;
     cx.spawn(async (cx) => {
       for (;;) {
         const changed = await watchFolder(dir).catch(() => null);
-        if (changed === null) return;
+        if (changed === null) break;
         if (changed.some((path) => path === file || path === dir)) this.loadFolders(cx);
       }
+
+      this.watching = false;
     });
   }
 
@@ -437,11 +446,11 @@ export class Sidebar {
     const s = spaces()[index], machine = s?.machine ?? null, f = folders(machine);
     if (!s || (id && !f.list.some((x) => x.id === id))) return;
     saveFolders(machine, (data) => {
-      const of = { ...data.of };
-      if (id) of[localId(s)] = id;
-      else if (folderOf(s, data, panes())) of[localId(s)] = "";
-      else delete of[localId(s)];
-      return { ...data, of };
+      const folderBySpace = { ...data.folder_by_space };
+      if (id) folderBySpace[localId(s)] = id;
+      else if (folderOf(s, data, panes())) folderBySpace[localId(s)] = "";
+      else delete folderBySpace[localId(s)];
+      return { ...data, folder_by_space: folderBySpace };
     });
   }
 
@@ -470,7 +479,7 @@ export class Sidebar {
 
     saveFolders(want.machine, (data) => ({
       ...data,
-      ...(inFolder && want.id ? { of: { ...data.of, [spaceId]: want.id } } : {}),
+      ...(inFolder && want.id ? { folder_by_space: { ...data.folder_by_space, [spaceId]: want.id } } : {}),
       ...Object.fromEntries(own.map(([map, value]) => [map, { ...data[map], [spaceId]: value }])),
     }));
     return fresh.id;
@@ -514,8 +523,8 @@ export class Sidebar {
    */
   settle(sp, s, from) {
     const f = folders(from.machine), folder = from.folder;
-    if (folder && f.of[localId(s)] === undefined && f.list.some((x) => x.id === folder)) {
-      saveFolders(from.machine, (data) => ({ ...data, of: { ...data.of, [localId(s)]: folder } }));
+    if (folder && f.folder_by_space[localId(s)] === undefined && f.list.some((x) => x.id === folder)) {
+      saveFolders(from.machine, (data) => ({ ...data, folder_by_space: { ...data.folder_by_space, [localId(s)]: folder } }));
     }
     const i = sp.findIndex((w) => w.id === from.id), j = sp.findIndex((w) => w.id === s.id);
     if (i >= 0 && j >= 0 && j !== i + 1) run("space.move", { id: s.id, index: j > i ? i + 2 : i + 1 });
@@ -966,7 +975,7 @@ export class Sidebar {
         .child(initial(e.label)))
       .child(div().flex_1().min_w(0).truncate().child(e.label))
       .child(this.hovered === e.id ? this.restoreTool(machine, e, t)
-        : div().flex_none().text_size(11).text_color(t.dim).child(ago(e.at)));
+        : div().flex_none().text_size(11).text_color(t.dim).child(ago(e.archived_at)));
   }
 
   // Restores the way the entry's folder says; with Shift, the other way.

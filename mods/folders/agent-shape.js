@@ -2,7 +2,7 @@
 //  says. It imports nothing, so `just lint` checks the providers with it outside Herdr.
 
 const ARGV = ["match", "fresh", "resume", "continue"];
-const PATHS = ["folder", "title", "titlePrefix"];
+const PATHS = ["folder", "title", "title_prefix"];
 
 /** @param {unknown} value */
 const list = (value) => Array.isArray(value) && value.length > 0 && value.every((part) => typeof part === "string" && part);

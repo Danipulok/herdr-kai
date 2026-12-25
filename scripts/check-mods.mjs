@@ -127,7 +127,7 @@ async function finishAlerts(settings) {
 async function writeNotes(how) {
   const { SETTINGS: SPECS } = await import(FOLDERS + "handoff.js");
   files.set(SETTINGS, how === "broken" ? "{ oops" : JSON.stringify({ version: 2 }));
-  const { dialog, cx } = await settingsDialog(how === "broken" ? "{ oops" : { version: 1, mine: { fresh: ["mine"] } });
+  const { dialog, cx } = await settingsDialog(how === "broken" ? "{ oops" : { version: 2, mine: { fresh: ["mine"] } });
   if (how === "refused") {
     // A hand edit lands on each file just after the save read it, so the write finds it changed.
     const get = files.get.bind(files);
@@ -210,14 +210,14 @@ const CASES = {
 
     await dialog.openFolder(cx);
     await cx.settle();
-    expect("Open the folder writes an empty agents.json and opens its folder", [files.get(CUSTOM), ran.at(-1), dialog.customText], ['{\n  "version": 1\n}\n', ["xdg-open", `${HOME}/.config/herdr-kai`], '{\n  "version": 1\n}\n']);
+    expect("Open the folder writes an empty agents.json and opens its folder", [files.get(CUSTOM), ran.at(-1), dialog.customText], ['{\n  "version": 2\n}\n', ["xdg-open", `${HOME}/.config/herdr-kai`], '{\n  "version": 2\n}\n']);
 
     dialog.edit(null, cx);
     dialog.name.set_value("my-agent");
     dialog.inputs.fresh.set_value("my-agent --fast");
     dialog.saveEdit(cx);
     await cx.settle();
-    expect("An agent added after Open the folder is saved", [json(CUSTOM), dialog.problem, dialog.editing], [{ version: 1, "my-agent": { fresh: ["my-agent", "--fast"] } }, null, null]);
+    expect("An agent added after Open the folder is saved", [json(CUSTOM), dialog.problem, dialog.editing], [{ version: 2, "my-agent": { fresh: ["my-agent", "--fast"] } }, null, null]);
   },
 
   async "open-twice"() {
@@ -232,7 +232,7 @@ const CASES = {
     dialog.inputs.fresh.set_value("x");
     dialog.saveEdit(cx);
     await cx.settle();
-    expect("An agent added after a double Open the folder is saved", [json(CUSTOM), dialog.problem], [{ version: 1, x: { fresh: ["x"] } }, null]);
+    expect("An agent added after a double Open the folder is saved", [json(CUSTOM), dialog.problem], [{ version: 2, x: { fresh: ["x"] } }, null]);
 
     answer = { code: 1, stdout: "", stderr: "" };
     for (const [platform, command, toasts] of [["windows", ["explorer", "\\home\\user\\.config\\herdr-kai"], 0], ["macos", ["open", `${HOME}/.config/herdr-kai`], 1]]) {
@@ -442,7 +442,7 @@ const CASES = {
     host.updates = { app: { ready: true } };
     expect("Settings carries a dot while a Herdr update is ready", [idle, dots(footerView(t))], [0, 1]);
 
-    sharedState.set("space-folders", { "": { list: [{ id: "f1", name: "work" }], of: {} } });
+    sharedState.set("space-folders", { "": { version: 4, list: [{ id: "f1", name: "work" }], folder_by_space: {} } });
     const menu = archiveMenuView(t, { folder: "f1", machine: null, overlay: "o" });
     expect("The archive menu names the dialog Mod settings", gpui.text(menu), "Restoring in this folder | As in Mod settings: resume the chat | ✓ | Resume the chat |  | Start a new chat | ");
   },
@@ -450,8 +450,8 @@ const CASES = {
   async "destroy"() {
     const { folderMenuView, archivedMenuView } = await import(FOLDERS + "menus.js");
     const store = await import(FOLDERS + "store.js");
-    const archive = [{ id: "a1", label: "api", folder: "f1", at: 1, tabs: [{ name: null, cwd: "/w", agent: "claude", session: "s1" }, { name: null, cwd: "/w", agent: "claude", session: "s2" }] }];
-    sharedState.set("space-folders", { [store.key(null)]: { version: 3, list: [{ id: "f1", name: "work" }], of: {}, archive } });
+    const archive = [{ id: "a1", label: "api", folder: "f1", archived_at: 1, tabs: [{ name: null, cwd: "/w", agent: "claude", session: "s1" }, { name: null, cwd: "/w", agent: "claude", session: "s2" }] }];
+    sharedState.set("space-folders", { [store.key(null)]: { version: 4, list: [{ id: "f1", name: "work" }], folder_by_space: {}, archive } });
 
     const folderItem = click(folderMenuView(t, { id: "f1", machine: null, overlay: "o" }), "folder-delete");
     expect("Delete folder is red and asks", [folderItem.props.text_color, opened.at(-1)?.props], ["theme.ansi1", { deleteFolder: "f1", machine: null }]);
@@ -460,7 +460,7 @@ const CASES = {
     await tick();
     expect("An archived space's Delete is red, asks and keeps the entry", [archivedItem.props.text_color, opened.length, store.folders(null).archive], ["theme.ansi1", 2, archive]);
 
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"] }, claude: { fresh: ["claude", "--model", "opus", "--verbose"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] }, claude: { fresh: ["claude", "--model", "opus", "--verbose"] } });
     dialog.section = "Agent commands";
     dialog.menuFor = "mine";
     expect("An agent's Delete in its menu is red", gpui.byId(gpui.byId(dialog.view(t), "agent-menu"), "agent-menu-delete").props.text_color, "theme.ansi1");
@@ -476,19 +476,19 @@ const CASES = {
     await cx.settle();
     const ask = dialog.view(t);
     expect("Back to stock asks first and names the agent", [dialog.deleting !== null, json(CUSTOM), gpui.byId(ask, "agent-delete-ask").kids.slice(0, 2).map((/** @type {any} */ kid) => kid.kids?.[0])], [
-      true, { version: 1, mine: { fresh: ["mine"] }, claude: { fresh: ["claude", "--model", "opus", "--verbose"] } },
+      true, { version: 2, mine: { fresh: ["mine"] }, claude: { fresh: ["claude", "--model", "opus", "--verbose"] } },
       ['Put "claude" back to stock?', "Your own commands for it go from ~/.config/herdr-kai/agents.json, and Restore runs the built-in ones again."],
     ]);
 
     click(ask, "agent-delete-confirm", cx);
     await cx.settle();
-    expect("Back to stock confirmed drops the user's entry", json(CUSTOM), { version: 1, mine: { fresh: ["mine"] } });
+    expect("Back to stock confirmed drops the user's entry", json(CUSTOM), { version: 2, mine: { fresh: ["mine"] } });
   },
 
   async "archived-delete"() {
     const store = await import(FOLDERS + "store.js");
-    const archive = [{ id: "a1", name: null, label: "api", folder: null, at: 1, tabs: [{ name: null, cwd: "/w", live: "/w", agent: "claude", session: "s1" }, { name: null, cwd: "/w", live: "/w", agent: null, session: null }] }];
-    const data = { list: [], of: {}, archive, colors: {}, at: 1, version: 3 };
+    const archive = [{ id: "a1", name: null, label: "api", folder: null, archived_at: 1, tabs: [{ name: null, cwd: "/w", live: "/w", agent: "claude", session: "s1" }, { name: null, cwd: "/w", live: "/w", agent: null, session: null }] }];
+    const data = { list: [], folder_by_space: {}, archive, colors: {}, version: 4 };
     sharedState.set("space-folders", { [store.key(null)]: data });
     files.set(herdr.FOLDERS_FILE, JSON.stringify(data));
     const { archivedMenuView } = await import(FOLDERS + "menus.js");
@@ -502,7 +502,7 @@ const CASES = {
 
     const dialog = new DeleteDialog({ folder: null, archived: "a1", machine: null, overlay: "q" });
     expect("The question names the space and its tabs", gpui.text(dialog.view(t)), 'Delete the archived space "api"? | It leaves the archive with its 2 tabs, and Restore can no longer bring it back. The agents\' chats stay in each agent\'s own history. | Keep the space | Delete space');
-    store.folders(null).archive.push({ id: "a2", name: "web", label: "web", folder: null, at: 1, tabs: [archive[0].tabs[1]] });
+    store.folders(null).archive.push({ id: "a2", name: "web", label: "web", folder: null, archived_at: 1, tabs: [archive[0].tabs[1]] });
     const one = new DeleteDialog({ folder: null, archived: "a2", machine: null, overlay: "q2" });
     expect("A space of one tab says its tab", gpui.text(one.view(t)).includes("It leaves the archive with its tab,"), true);
     store.folders(null).archive.pop();
@@ -593,7 +593,7 @@ const CASES = {
   async "every-fires"() {
     files.set(SETTINGS, JSON.stringify({ version: 2, finish_wait: 3 }));
     await stock({ claude: { fresh: ["claude"] } });
-    files.set(CUSTOM, JSON.stringify({ version: 1 }));
+    files.set(CUSTOM, JSON.stringify({ version: 2 }));
     const { SettingsDialog } = await import(FOLDERS + "settings-dialog.js");
     const handoff = await import(FOLDERS + "handoff.js");
     const cx = gpui.context();
@@ -604,7 +604,7 @@ const CASES = {
     await cx.settle();
     dialog.numbers.recovery_wait.set_value("45");
     files.set(SETTINGS, JSON.stringify({ version: 2, finish_wait: 10, recovery_wait: 90 }));
-    files.set(CUSTOM, JSON.stringify({ version: 1, handmade: { fresh: ["handmade"] } }));
+    files.set(CUSTOM, JSON.stringify({ version: 2, handmade: { fresh: ["handmade"] } }));
     await handoff.readSettings();
     for (const { fn } of every) fn(cx);
     await cx.settle();
@@ -626,19 +626,19 @@ const CASES = {
     dialog.inputs.fresh.set_value("other");
     click(dialog.view(t), "agent-save", cx);
     await cx.settle();
-    expect("An empty agents.json takes an agent", [json(CUSTOM), dialog.problem], [{ other: { fresh: ["other"] }, version: 1 }, null]);
+    expect("An empty agents.json takes an agent", [json(CUSTOM), dialog.problem], [{ other: { fresh: ["other"] }, version: 2 }, null]);
   },
 
   async "agent-keys"() {
     const store = await import(FOLDERS + "store.js");
     const { DeleteDialog } = await import(FOLDERS + "dialogs.js");
-    sharedState.set("space-folders", { [store.key(null)]: { version: 3, list: [{ id: "f1", name: "work" }], of: {}, archive: [] } });
+    sharedState.set("space-folders", { [store.key(null)]: { version: 4, list: [{ id: "f1", name: "work" }], folder_by_space: {}, archive: [] } });
     const folderAsk = new DeleteDialog({ folder: "f1", archived: null, machine: null, overlay: "fq" }).view(t);
     expect("The folder question says where its spaces go", gpui.text(folderAsk), 'Delete the folder "work"? | Its spaces go where the other folders\' rules put them, and its archived spaces stay, in no folder. | Keep the folder | Delete folder');
     press(folderAsk, "escape");
     expect("Escape closes the folder question", closed, ["fq"]);
 
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] } });
     dialog.section = "Agent commands";
     dialog.askDelete("mine", cx);
     expect("Delete on an agent asks", dialog.view(t).props.id, "agent-delete-ask");
@@ -657,7 +657,7 @@ const CASES = {
     click(form, "agent-save", cx);
     click(form, "agent-save", cx);
     await cx.settle();
-    expect("Save clicked twice writes the agent once", [json(CUSTOM), dialog.editing, dialog.problem], [{ version: 1, mine: { fresh: ["mine"] }, other: { fresh: ["other", "--x"] } }, null, null]);
+    expect("Save clicked twice writes the agent once", [json(CUSTOM), dialog.editing, dialog.problem], [{ version: 2, mine: { fresh: ["mine"] }, other: { fresh: ["other", "--x"] } }, null, null]);
   },
 
   async "agent-ask-setting"() {
@@ -665,7 +665,7 @@ const CASES = {
     const { readSettings } = await import(FOLDERS + "handoff.js");
     await readSettings();
     const { folderMenuView } = await import(FOLDERS + "menus.js");
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] } });
     dialog.section = "Agent commands";
     dialog.menuFor = "mine";
     const item = gpui.byId(dialog.view(t), "agent-menu-delete");
@@ -674,10 +674,10 @@ const CASES = {
 
     item.handlers.on_click({}, cx);
     await cx.settle();
-    expect("folder_delete now deletes an agent at once", [dialog.view(t).props.id, json(CUSTOM)], ["settings", { version: 1 }]);
+    expect("folder_delete now deletes an agent at once", [dialog.view(t).props.id, json(CUSTOM)], ["settings", { version: 2 }]);
 
     const store = await import(FOLDERS + "store.js");
-    const data = { list: [], of: {}, archive: [{ id: "a1", name: null, label: "api", folder: null, at: 1, tabs: [] }], colors: {}, at: 1, version: 3 };
+    const data = { list: [], folder_by_space: {}, archive: [{ id: "a1", name: null, label: "api", folder: null, archived_at: 1, tabs: [] }], colors: {}, version: 4 };
     sharedState.set("space-folders", { [store.key(null)]: data });
     files.set(herdr.FOLDERS_FILE, JSON.stringify(data));
     const { archivedMenuView } = await import(FOLDERS + "menus.js");
@@ -689,11 +689,11 @@ const CASES = {
   },
 
   async "hand-edit"() {
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] } });
     dialog.section = "Agent commands";
     await dialog.openFolder(cx);
     await cx.settle();
-    files.set(CUSTOM, JSON.stringify({ version: 1, mine: { fresh: ["mine"] }, handmade: { fresh: ["handmade"] } }));
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"] }, handmade: { fresh: ["handmade"] } }));
     shift += 6000;
     dialog.view(t);
     await cx.settle();
@@ -701,11 +701,11 @@ const CASES = {
     dialog.inputs.fresh.set_value("mine --fast");
     click(dialog.view(t), "agent-save", cx);
     await cx.settle();
-    expect("A Save after a hand edit keeps the edit", [dialog.problem, json(CUSTOM)], [null, { version: 1, mine: { fresh: ["mine", "--fast"] }, handmade: { fresh: ["handmade"] } }]);
+    expect("A Save after a hand edit keeps the edit", [dialog.problem, json(CUSTOM)], [null, { version: 2, mine: { fresh: ["mine", "--fast"] }, handmade: { fresh: ["handmade"] } }]);
   },
 
   async "save-then-delete"() {
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"] }, gone: { fresh: ["gone"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] }, gone: { fresh: ["gone"] } });
     dialog.section = "Agent commands";
     dialog.edit("mine", cx);
     dialog.inputs.fresh.set_value("mine --x");
@@ -713,25 +713,25 @@ const CASES = {
     dialog.askDelete("gone", cx);
     click(dialog.view(t), "agent-delete-confirm", cx);
     await cx.settle();
-    expect("A delete confirmed while a Save writes is done too", [json(CUSTOM), dialog.problem, dialog.view(t).props.id], [{ version: 1, mine: { fresh: ["mine", "--x"] } }, null, "settings"]);
+    expect("A delete confirmed while a Save writes is done too", [json(CUSTOM), dialog.problem, dialog.view(t).props.id], [{ version: 2, mine: { fresh: ["mine", "--x"] } }, null, "settings"]);
   },
 
   async "edit-stale-own"() {
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] } });
     dialog.section = "Agent commands";
     dialog.edit("mine", cx);
-    files.set(CUSTOM, JSON.stringify({ version: 1, mine: { fresh: ["mine"], find: { run: "ls ~/.mine", session: "id" } } }));
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"], find: { run: "ls ~/.mine", session: "id" } } }));
     dialog.inputs.fresh.set_value("mine --fast");
     click(dialog.view(t), "agent-save", cx);
     await cx.settle();
-    expect("A Save keeps a find added by hand meanwhile", [dialog.problem, json(CUSTOM)], [null, { version: 1, mine: { find: { run: "ls ~/.mine", session: "id" }, fresh: ["mine", "--fast"] } }]);
+    expect("A Save keeps a find added by hand meanwhile", [dialog.problem, json(CUSTOM)], [null, { version: 2, mine: { find: { run: "ls ~/.mine", session: "id" }, fresh: ["mine", "--fast"] } }]);
   },
 
   async "add-same-name"() {
-    const { dialog, cx } = await settingsDialog({ version: 1 });
+    const { dialog, cx } = await settingsDialog({ version: 2 });
     dialog.section = "Agent commands";
     dialog.edit(null, cx);
-    const hand = { version: 1, mine: { fresh: ["mine", "--hand"], find: { run: "ls ~/.mine", session: "id" } } };
+    const hand = { version: 2, mine: { fresh: ["mine", "--hand"], find: { run: "ls ~/.mine", session: "id" } } };
     files.set(CUSTOM, JSON.stringify(hand));
     dialog.name.set_value("mine");
     dialog.inputs.fresh.set_value("mine");
@@ -742,7 +742,7 @@ const CASES = {
 
   async "double-save-new"() {
     for (const alias of [false, true]) {
-      const { dialog, cx } = await settingsDialog({ version: 1 });
+      const { dialog, cx } = await settingsDialog({ version: 2 });
       dialog.section = "Agent commands";
       dialog.edit(null, cx, alias);
       dialog.name.set_value("mine");
@@ -754,14 +754,14 @@ const CASES = {
       click(dialog.view(t), "agent-save", cx);
       await cx.settle();
       const mine = alias ? { type: "claude" } : { fresh: ["mine", "--a"], resume: ["mine", "-r", "{session}"] };
-      expect(`Save clicked twice on a new ${alias ? "alias" : "agent"}`, [dialog.problem, dialog.editing, json(CUSTOM)], [null, null, { version: 1, mine }]);
+      expect(`Save clicked twice on a new ${alias ? "alias" : "agent"}`, [dialog.problem, dialog.editing, json(CUSTOM)], [null, null, { version: 2, mine }]);
     }
   },
 
   async "broken-find"() {
-    const broken = { version: 1, mine: { fresh: ["mine"], find: { run: "ls ~/.mine" } } };
+    const broken = { version: 2, mine: { fresh: ["mine"], find: { run: "ls ~/.mine" } } };
     for (const when of ["before", "while"]) {
-      const { dialog, cx } = await settingsDialog(when === "before" ? broken : { version: 1, mine: { fresh: ["mine"] } });
+      const { dialog, cx } = await settingsDialog(when === "before" ? broken : { version: 2, mine: { fresh: ["mine"] } });
       dialog.section = "Agent commands";
       dialog.edit("mine", cx);
       files.set(CUSTOM, JSON.stringify(broken));
@@ -773,14 +773,14 @@ const CASES = {
   },
 
   async "version-name"() {
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] } });
     dialog.section = "Agent commands";
     dialog.edit(null, cx);
     dialog.name.set_value("version");
     dialog.inputs.fresh.set_value("version");
     click(dialog.view(t), "agent-save", cx);
     await cx.settle();
-    expect("An agent named version is refused and the file kept", [dialog.problem, json(CUSTOM)], ["version is the file's own key; pick another name.", { version: 1, mine: { fresh: ["mine"] } }]);
+    expect("An agent named version is refused and the file kept", [dialog.problem, json(CUSTOM)], ["version is the file's own key; pick another name.", { version: 2, mine: { fresh: ["mine"] } }]);
 
     files.delete(CUSTOM);
     dialog.saveEdit(cx);
@@ -789,7 +789,7 @@ const CASES = {
   },
 
   async "deleted-stock-agent"() {
-    const { dialog, cx } = await settingsDialog({ version: 1, claude: null });
+    const { dialog, cx } = await settingsDialog({ version: 2, claude: null });
     dialog.section = "Agent commands";
     const list = dialog.view(t);
     const row = gpui.byId(list, "agent-claude");
@@ -798,7 +798,7 @@ const CASES = {
   },
 
   async "section-problem"() {
-    const { dialog, cx } = await settingsDialog({ version: 1 });
+    const { dialog, cx } = await settingsDialog({ version: 2 });
     dialog.section = "Agent commands";
     dialog.edit(null, cx);
     dialog.saveEdit(cx);
@@ -811,7 +811,7 @@ const CASES = {
   },
 
   async "search"() {
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] } });
     dialog.section = "Agent commands";
     dialog.search.set_value("zzz");
     const none = gpui.text(dialog.view(t));
@@ -823,7 +823,7 @@ const CASES = {
   },
 
   async "form-keys"() {
-    const { dialog, cx } = await settingsDialog({ version: 1 });
+    const { dialog, cx } = await settingsDialog({ version: 2 });
     dialog.section = "Agent commands";
     dialog.edit(null, cx);
     dialog.name.set_value("mine");
@@ -833,7 +833,7 @@ const CASES = {
     const saved = json(CUSTOM);
     dialog.edit("mine", cx);
     press(dialog.view(t), "escape", cx);
-    expect("Enter saves the agent form and Escape leaves it", [saved, dialog.editing, closed], [{ version: 1, mine: { fresh: ["mine"] } }, null, []]);
+    expect("Enter saves the agent form and Escape leaves it", [saved, dialog.editing, closed], [{ version: 2, mine: { fresh: ["mine"] } }, null, []]);
   },
 
   async "typing-pause"() {
@@ -852,7 +852,7 @@ const CASES = {
 
   async "installed-tag"() {
     host.known = [{ key: "claude", name: "claude", installed: true }];
-    const { dialog } = await settingsDialog({ version: 1, claude: { fresh: ["claude", "--x"] } });
+    const { dialog } = await settingsDialog({ version: 2, claude: { fresh: ["claude", "--x"] } });
     dialog.section = "Agent commands";
     const row = gpui.byId(dialog.view(t), "agent-claude");
     expect("An installed agent you changed is tagged installed", gpui.text(row), "claude | installed | Changed");
@@ -863,7 +863,7 @@ const CASES = {
     const stored = new Map();
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (/** @type {string} */ key) => stored.get(key) ?? null, setItem: (/** @type {string} */ key, /** @type {string} */ value) => stored.set(key, value) } });
     const store = await import(FOLDERS + "store.js");
-    sharedState.set("space-folders", { [store.key(null)]: { version: 3, list: [], of: {}, archive: [{ id: "a1", name: null, label: "api", folder: null, at: 1, tabs: [] }] } });
+    sharedState.set("space-folders", { [store.key(null)]: { version: 4, list: [], folder_by_space: {}, archive: [{ id: "a1", name: null, label: "api", folder: null, archived_at: 1, tabs: [] }] } });
     const bar = await sidebar({});
     Object.assign(bar, { machines: [], folded: new Set(), openArchives: new Set() });
     const cx = gpui.context();
@@ -876,7 +876,7 @@ const CASES = {
   "write-broken": () => writeNotes("broken"),
 
   async "broken-agents-list"() {
-    const { dialog } = await settingsDialog('{ "version": 1, "mine": { "fresh": ["mine"] }, }');
+    const { dialog } = await settingsDialog('{ "version": 2, "mine": { "fresh": ["mine"] }, }');
     dialog.section = "Agent commands";
     const view = dialog.view(t);
     const rows = [...gpui.walk(view)].map((el) => el.props?.id).filter((id) => /^agents?-/.test(id ?? ""));
@@ -1008,12 +1008,12 @@ const CASES = {
   async "env-no-find"() {
     const { agentSession } = await import(FOLDERS + "sessions.js");
     const { restore } = await import(FOLDERS + "restore.js");
-    files.set(CUSTOM, JSON.stringify({ version: 1, mine: { fresh: ["mine"], continue: ["mine", "-c"], env: ["MINE_HOME"] } }));
+    files.set(CUSTOM, JSON.stringify({ version: 2, mine: { fresh: ["mine"], continue: ["mine", "-c"], env: ["MINE_HOME"] } }));
     const asks = hooks.exec;
     hooks.exec = (command, args) => (command === "sh" && args[1].startsWith("pid=$1") ? { code: 0, stdout: "6\n-\nMINE_HOME=/m c\n", stderr: "" } : command === "sh" && args[1].includes("SHELL") ? { code: 0, stdout: "bash", stderr: "" } : asks?.(command, args) ?? null);
     hooks.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: 5, foreground: { pid: 6, name: "mine", argv: ["mine"], cwd: "/w" }, cwd: "/w", title: "x", status: { app: "mine" } }), stderr: "" });
     const found = await agentSession(null, "t1");
-    const entry = { id: "a1", name: null, label: "s", folder: null, at: 0, restore: null, color: null, pin: null, tabs: [{ name: null, cwd: "/w", live: "/w", agent: "mine", session: null, env: found?.env }] };
+    const entry = { id: "a1", name: null, label: "s", folder: null, archived_at: 0, restore: null, color: null, pin: null, tabs: [{ name: null, cwd: "/w", live: "/w", agent: "mine", session: null, env: found?.env }] };
     await restore(null, entry, "resume");
     expect("An agent with env and no find has its values read, and Restore continues its chat with them", [found?.env, /** @type {any} */ (actions.at(-1)?.[1])?.argv], [{ MINE_HOME: "/m c" }, ["eval", "MINE_HOME='/m c' mine -c"]]);
   },
@@ -1022,7 +1022,7 @@ const CASES = {
     const { restore } = await import(FOLDERS + "restore.js");
     // A key that is none of the agent's `env` names, as a hand edit could add, is never run.
     const env = { CLAUDE_CONFIG_DIR: "/home/u/.claude c", "X=1; touch RAN; Y": "v" };
-    const entry = { id: "a1", name: null, label: "s", folder: null, at: 0, restore: null, color: null, pin: null, tabs: [
+    const entry = { id: "a1", name: null, label: "s", folder: null, archived_at: 0, restore: null, color: null, pin: null, tabs: [
       { name: null, cwd: "/w", live: "/w", agent: "claude", session: "chat-1", env },
       { name: null, cwd: "/w", live: "/w", agent: "opencode", session: "ses-1", env: { XDG_DATA_HOME: null, OPENCODE_CONFIG_DIR: null } },
     ] };
@@ -1058,7 +1058,7 @@ const CASES = {
     hooks.exec = (command, args) => (command === "sh" && args[1].includes("SHELL") ? { code: 0, stdout: "bash", stderr: "" } : asks?.(command, args) ?? null);
     /** @param {Record<string, string | null>} env */
     const started = async (env) => {
-      await restore(null, { id: "a1", name: null, label: "s", folder: null, at: 0, tabs: [{ name: null, cwd: "/w", live: "/w", agent: "claude", session: "chat-1", env }] }, "resume");
+      await restore(null, { id: "a1", name: null, label: "s", folder: null, archived_at: 0, tabs: [{ name: null, cwd: "/w", live: "/w", agent: "claude", session: "chat-1", env }] }, "resume");
       const argv = /** @type {any} */ (actions.at(-1)?.[1]).argv;
       // Herdr's `bash -ic '"$@"; exec "$0" -i' bash <argv>`, with a function of the agent's name from `~/.bashrc`.
       const script = 'claude() { echo "function ${CLAUDE_CONFIG_DIR-unset} $*"; }; "$@"; echo "after ${CLAUDE_CONFIG_DIR-unset}"';
@@ -1106,7 +1106,7 @@ const CASES = {
 
   async "archive-env"() {
     const store = await import(FOLDERS + "store.js");
-    const data = { list: [], of: {}, archive: [], colors: {}, at: 1, version: 3 };
+    const data = { list: [], folder_by_space: {}, archive: [], colors: {}, version: 4 };
     sharedState.set("space-folders", { [store.key(null)]: data });
     files.set(herdr.FOLDERS_FILE, JSON.stringify(data));
     const { archive } = await import(FOLDERS + "archive.js");
@@ -1150,6 +1150,8 @@ const CASES = {
   async "agent-env-names"() {
     const { valid } = await import(FOLDERS + "agent-shape.js");
     expect("An env entry takes variable names only", [valid({ fresh: ["a"], env: ["CLAUDE_CONFIG_DIR"] }), valid({ fresh: ["a"], env: ["BAD-NAME"] }), valid({ fresh: ["a"], env: ["X=1"] })], [true, false, false]);
+    const finding = (/** @type {unknown} */ prefix) => valid({ fresh: ["a"], find: { run: "a list", session: "id", title_prefix: prefix } });
+    expect("A find's title_prefix is a string", [finding("T | "), finding(3)], [true, false]);
   },
 
   async "setting-fields"() {
@@ -1172,7 +1174,7 @@ const CASES = {
   },
 
   async "delete-from-form"() {
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"] } });
     dialog.section = "Agent commands";
     dialog.edit("mine", cx);
     click(dialog.view(t), "agent-delete", cx);
@@ -1183,11 +1185,11 @@ const CASES = {
     click(dialog.view(t), "agent-delete-confirm", cx);
     await cx.settle();
     await cx.settle();
-    expect("Delete from the agent form, confirmed, goes back to the list, which no longer shows it", [dialog.view(t).props.id, json(CUSTOM), dialog.agents().some((/** @type {any} */ agent) => agent.id === "mine")], ["settings", { version: 1 }, false]);
+    expect("Delete from the agent form, confirmed, goes back to the list, which no longer shows it", [dialog.view(t).props.id, json(CUSTOM), dialog.agents().some((/** @type {any} */ agent) => agent.id === "mine")], ["settings", { version: 2 }, false]);
   },
 
   async "alias-form"() {
-    const { dialog, cx } = await settingsDialog({ version: 1, cw: { type: "claude" } });
+    const { dialog, cx } = await settingsDialog({ version: 2, cw: { type: "claude" } });
     dialog.section = "Agent commands";
     dialog.edit("cw", cx);
     const form = dialog.view(t);
@@ -1221,7 +1223,7 @@ const CASES = {
   },
 
   async "agents-list-clicks"() {
-    const { dialog, cx } = await settingsDialog({ version: 1, mine: { fresh: ["mine"], continue: ["mine", "-c"] } });
+    const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"], continue: ["mine", "-c"] } });
     dialog.section = "Agent commands";
     expect("An agent row's tooltip shows its commands, one per line", gpui.byId(dialog.view(t), "agent-mine").props.tooltip, "New chat: mine\nContinue the folder's latest chat: mine -c");
     const rows = () => [...gpui.walk(dialog.view(t))].filter((el) => el.props?.id === "agent-claude").length;
@@ -1263,12 +1265,12 @@ const CASES = {
 
   async "path-variables"() {
     const vars = { PROJECTS_DIR: "~/Projects", CLIENTS: "{PROJECTS_DIR}/clients", LOOP: "{LOOP}/x" };
-    sharedState.set("space-folders", { "": { version: 3, list: [{ id: "f1", name: "work", folded: false }], of: {}, archive: [], at: 0, path_vars: vars } });
+    sharedState.set("space-folders", { "": { version: 4, list: [{ id: "f1", name: "work", folded: false }], folder_by_space: {}, archive: [], path_vars: vars } });
     const { folders, pathVars, unknownVar } = await import(FOLDERS + "store.js");
     const { folderOf, machineFolder, rule } = await import(FOLDERS + "rules.js");
     const space = { id: "s9", folder: `${HOME}/Projects/clients/b/src`, tabs: [], machine: null };
     expect("A space's folder and a machine's folder come from rules that name a variable",
-      [folderOf(space, { list: [{ id: "c", name: "c", match: "{CLIENTS}/b" }], of: {}, path_vars: vars }, []),
+      [folderOf(space, { list: [{ id: "c", name: "c", match: "{CLIENTS}/b" }], folder_by_space: {}, path_vars: vars }, []),
         machineFolder("vm-1", [], []), machineFolder("other", [{ w: space }], [])],
       ["c", null, null]);
     sharedState.get("space-folders")[""].list[0].match = "{CLIENTS}/b";
@@ -1279,7 +1281,7 @@ const CASES = {
     expect("A key that is no variable name, or whose value is no text, is not offered",
       Object.keys(pathVars({ path_vars: /** @type {any} */ ({ "PROJECTS-DIR": "~/Projects", OK: "/srv", N: 1 }) })), ["OK", "HOME_DIR"]);
     expect("A variable another machine lacks is named with that machine's file", unknownVar("{PROJECTS_DIR}/x", "box"),
-      '{PROJECTS_DIR} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-space-folders.json on box.');
+      '{PROJECTS_DIR} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-kai/folders.json on box.');
     expect("A value ending in / fills in without a doubled slash", rule("{P}/web", pathVars({ path_vars: { P: "~/Projects/" } }))?.test("/home/me/Projects/web"), true);
 
     hooks.exec = (command, args) => {
@@ -1313,8 +1315,8 @@ const CASES = {
     dialog.saveFolder(cx);
     await cx.settle();
     expect("Save refuses a variable that is not named, or that uses itself, and says which", [unknown, dialog.problem, closed], [
-      '{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-space-folders.json.',
-      '{LOOP} uses itself in "path_vars" of ~/.config/herdr-space-folders.json, so it has no folder.',
+      '{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-kai/folders.json.',
+      '{LOOP} uses itself in "path_vars" of ~/.config/herdr-kai/folders.json, so it has no folder.',
       [],
     ]);
 
@@ -1322,7 +1324,7 @@ const CASES = {
     dialog.match.type("{NOPE}/web", cx);
     dialog.saveFolder(cx);
     expect("Rules of their own are refused at once when they name an unknown variable", [dialog.problem, closed],
-      ['{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-space-folders.json.', []]);
+      ['{NOPE} is not a path variable: name its folder under "path_vars" in ~/.config/herdr-kai/folders.json.', []]);
     dialog.match.type("", cx);
 
     const template = `${HOME}/tpl/{{name}}`;
@@ -1347,8 +1349,8 @@ const CASES = {
     Object.assign(bar, { machines: [{ name: "vm", state: "connected" }], folded: new Set(), seen: [] });
     const store = await import(FOLDERS + "store.js");
     sharedState.set("space-folders", {
-      [store.key(null)]: { list: [{ id: "f1", name: "work" }, { id: "f2", name: "home" }], of: { s1: "f2", s2: "f1" }, archive: [] },
-      [store.key("vm")]: { list: [{ id: "v1", name: "lab" }], of: { "r2": "v1" }, archive: [] },
+      [store.key(null)]: { version: 4, list: [{ id: "f1", name: "work" }, { id: "f2", name: "home" }], folder_by_space: { s1: "f2", s2: "f1" }, archive: [] },
+      [store.key("vm")]: { version: 4, list: [{ id: "v1", name: "lab" }], folder_by_space: { "r2": "v1" }, archive: [] },
     });
     /** @param {string} id @param {Partial<Record<string, any>>} more */
     const row = (id, more = {}) => ({ w: { id, name: id, status: "idle", tabs: [], active: false }, i: 0, g: null, tree: null, kids: 0, ...more });
@@ -1382,9 +1384,9 @@ const CASES = {
     // s1 in work with its worktree w1 folded away, s2 in home, s3 in none; vm housed in work by its name, then box on its own.
     host.spaces = [space("s1"), space("w1"), space("s2"), space("s3"), space("vm/r1", { machine: "vm" })];
     sharedState.set("space-folders", {
-      [store.key(null)]: { list: [{ id: "f1", name: "work", match: "vm" }, { id: "f2", name: "home" }], of: { s1: "f1", s2: "f2" }, archive: [] },
-      [store.key("vm")]: { list: [{ id: "v1", name: "lab" }], of: { r1: "v1" }, archive: [] },
-      [store.key("box")]: { list: [{ id: "b1", name: "dock" }], of: { r1: "b1" }, archive: [] },
+      [store.key(null)]: { version: 4, list: [{ id: "f1", name: "work", match: "vm" }, { id: "f2", name: "home" }], folder_by_space: { s1: "f1", s2: "f2" }, archive: [] },
+      [store.key("vm")]: { version: 4, list: [{ id: "v1", name: "lab" }], folder_by_space: { r1: "v1" }, archive: [] },
+      [store.key("box")]: { version: 4, list: [{ id: "b1", name: "dock" }], folder_by_space: { r1: "b1" }, archive: [] },
     });
     const bar = await sidebar({});
     const repo = '[null,"/r"]';
@@ -1521,10 +1523,10 @@ const CASES = {
 
   async "agent-null-twice"() {
     await stock({ claude: { fresh: ["claude"] } });
-    files.set(CUSTOM, JSON.stringify({ version: 1, claude: null }));
+    files.set(CUSTOM, JSON.stringify({ version: 2, claude: null }));
     const { agentTable, rereadAgents } = await import(FOLDERS + "agents.js");
     const removed = Object.hasOwn(await agentTable(), "claude");
-    files.set(CUSTOM, JSON.stringify({ version: 1 }));
+    files.set(CUSTOM, JSON.stringify({ version: 2 }));
     rereadAgents();
     expect("A stock agent the user's file removes comes back once the file stops removing it", [removed, Object.hasOwn(await agentTable(), "claude")], [false, true]);
   },
@@ -1533,7 +1535,7 @@ const CASES = {
     await stock({
       claude: { match: ["claude-code"], fresh: ["claude"], resume: ["claude", "--resume", "{session}"], find: { run: "cat x", session: "sessionId", folder: "cwd" } },
     });
-    files.set(CUSTOM, JSON.stringify({ version: 1, claudew: { type: "claude" }, claude: { find: { folder: "dir" } }, bad: { fresh: [] } }));
+    files.set(CUSTOM, JSON.stringify({ version: 2, claudew: { type: "claude" }, claude: { find: { folder: "dir" } }, bad: { fresh: [] } }));
     const { agentTable } = await import(FOLDERS + "agents.js");
     const { agentIn } = await import(FOLDERS + "sessions.js");
     const agents = await agentTable();
@@ -1634,6 +1636,45 @@ const CASES = {
     hooks.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: process.pid, foreground: { pid: 1, name: "claude", argv: ["claude"], cwd: "/w" }, cwd: "/w", title: "x", status: { app: "claude-code" } }), stderr: "" });
     const found = await agentSession(null, "t1");
     expect("Values that cannot be read are stored as unknown, never as lacked", found && "env" in found, false);
+  },
+
+  async "renamed-keys"() {
+    const store = await import(FOLDERS + "store.js");
+    const { deleteFolder } = await import(FOLDERS + "menus.js");
+    const start = (/** @type {Record<string, string>} */ folderBySpace) => {
+      const data = { version: 4, list: [{ id: "f1", name: "work" }, { id: "f2", name: "home" }], folder_by_space: folderBySpace, archive: [], colors: {} };
+      sharedState.set("space-folders", { [store.key(null)]: data });
+      files.set(herdr.FOLDERS_FILE, JSON.stringify(data));
+    };
+    const stored = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return JSON.parse(files.get(herdr.FOLDERS_FILE)).folder_by_space;
+    };
+
+    start({ s1: "f1", s2: "f2" });
+    deleteFolder(null, "f1");
+    expect("Delete folder takes its spaces out of folder_by_space", await stored(), { s2: "f2" });
+
+    const bar = await sidebar({});
+    host.spaces = ["s1", "s2"].map((id) => ({ id, name: id, folder: "/w", machine: null, active: false, tabs: [] }));
+    start({});
+    bar.drop(0, "f2");
+    expect("A space dropped on a folder is stored in folder_by_space", await stored(), { s1: "f2" });
+
+    start({});
+    bar.settle(host.spaces, host.spaces[1], { id: "s1", machine: null, folder: "f1" });
+    expect("A space made from one in a folder joins it in folder_by_space", await stored(), { s2: "f1" });
+
+    start({});
+    sharedState.set("space-folders.new", { machine: null, id: "f2", before: ["s1"], until: Number.MAX_SAFE_INTEGER });
+    bar.adopt(host.spaces, 0);
+    expect("A new space made in a folder is stored in folder_by_space", await stored(), { s2: "f2" });
+
+    const { agentSession } = await import(FOLDERS + "sessions.js");
+    const chats = [{ id: "ses-1", directory: "/w", title: "fix bug" }, { id: "ses-2", directory: "/w", title: "other" }];
+    hooks.exec = (command, args) => (command === "sh" && args[1].startsWith("pid=$1") ? { code: 0, stdout: "6\n-\n", stderr: "" } : { code: 0, stdout: JSON.stringify(chats), stderr: "" });
+    hooks.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: 5, foreground: { pid: 6, name: "opencode", argv: ["opencode"], cwd: "/w" }, cwd: "/w", title: "OC | fix bug", status: { app: "opencode" } }), stderr: "" });
+    expect("OpenCode's chat is found by the title after its title_prefix", (await agentSession(null, "t1"))?.session, "ses-1");
   },
 
   async "newline-value"() {

@@ -65,7 +65,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
   - Restoring an agent's chat from the archive: as in Mod settings, resume it, or start a new one.
   - Tab and Shift+Tab move between fields; Up, Down and Tab pick a completion.
 - Delete a folder and its spaces go where the other folders' rules put them.
-- The folders live in the file [herdr-space-folders](https://github.com/jankeesvw/herdr-space-folders) uses, so folders made with that mod show up here; its path is under [Configuration](#configuration).
+- The folders live in `~/.config/herdr-kai/folders.json`, on each machine its own; a file at the old path `~/.config/herdr-space-folders.json` is moved there the first time the mods read it. If the old path is a link (to a dotfiles repo, say), its content is copied instead and the link is left alone, so point your link at the new path.
 
 </details>
 
@@ -227,7 +227,7 @@ A space dragged into a folder by hand stays there, whatever the rules say. A fol
 
 ### Path variables
 
-As in an IDE, a path can start from a named directory instead of the root: `{PROJECTS_DIR}/acme` in Start new spaces in, in Collect spaces from, and in a space's Folder. `{HOME_DIR}` is always home; name your own under `path_vars` in that machine's `~/.config/herdr-space-folders.json`:
+As in an IDE, a path can start from a named directory instead of the root: `{PROJECTS_DIR}/acme` in Start new spaces in, in Collect spaces from, and in a space's Folder. `{HOME_DIR}` is always home; name your own under `path_vars` in that machine's `~/.config/herdr-kai/folders.json`:
 
 ```json
 {
@@ -288,7 +288,7 @@ A second account of an agent needs no entry: a shell function such as `claudec()
 | `resume` | The command for one chat, its id in place of `{session}` |
 | `continue` | The command for the folder's latest chat, used by Restore when no chat id was found |
 | `env` | The variables that pick where the agent keeps its login and chats (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`): `find` runs with the agent's own values of them, and Restore starts its chat with them, the ones it lacked unset. Name only such paths here: each value is stored with the chat, in its terminal's label and in the folders file once archived |
-| `find` | How to find the chat a terminal runs: `run` is a `sh` script (a string, or a list of its lines) given in its environment `$PID` (the agent's process, below any shell function wrapping it; when Herdr names no process in front, the terminal shell's only child, else empty), `$SHELL_PID`, `$FOLDER` and `$TITLE`, printing the JSON chats it is sure of, the first one taken; `session`, `folder` and `title` are dotted paths into each chat, `where` names fields a chat must match, and `pick` `title` takes instead the one chat of the terminal's folder whose title the terminal shows after `titlePrefix` (when no title matches exactly, a shown title ending in `…` matches a longer title starting with what comes before it, as OpenCode cuts one over 40 characters), none when two match. A terminal whose chat is not found for sure is never recorded |
+| `find` | How to find the chat a terminal runs: `run` is a `sh` script (a string, or a list of its lines) given in its environment `$PID` (the agent's process, below any shell function wrapping it; when Herdr names no process in front, the terminal shell's only child, else empty), `$SHELL_PID`, `$FOLDER` and `$TITLE`, printing the JSON chats it is sure of, the first one taken; `session`, `folder` and `title` are dotted paths into each chat, `where` names fields a chat must match, and `pick` `title` takes instead the one chat of the terminal's folder whose title the terminal shows after `title_prefix` (when no title matches exactly, a shown title ending in `…` matches a longer title starting with what comes before it, as OpenCode cuts one over 40 characters), none when two match. A terminal whose chat is not found for sure is never recorded |
 
 Claude Code, Codex (`codex-cli 0.177.4`) and OpenCode are tested here and find their own chat. Gemini CLI, Antigravity, GitHub Copilot, Amp, Grok, Kimi, Kiro, Qoder, Crush, Pi, Hermes and Aider come from each one's docs, and Cursor, Qwen Code, Droid, Devin, Kilo, Oh My Pi, Mastra Code and Letta from Herdr's own resume code, linked at the top of each one's file in `providers/`; they have no `find`, so Restore brings a tab back as the folder's latest chat (one tab per agent and folder, any other as a new chat), and one with no `continue` (Cursor, Amp, Hermes, Qwen Code, Droid, Devin, Kilo, Oh My Pi, Mastra Code and Letta) as a new one; after a recovery they come back only when the agent itself reported its resume command to `herdr-core`.
 
@@ -319,7 +319,7 @@ How often, or 0 for never, is Update check in [Mod settings](#settings). See Upd
 
 | Path | Holds |
 | --- | --- |
-| `~/.config/herdr-space-folders.json` | Folders, rules, colors, restore choices, archived spaces and path variables (`path_vars`); re-read every 15 seconds and on change; a change made by hand or by another program wins, and deleting it while Herdr runs starts over with no folders; one that does not parse or holds the wrong shape is left as it is, with a toast that changes are not saved until it is fixed |
+| `~/.config/herdr-kai/folders.json` | Folders, rules, colors, restore choices, archived spaces and path variables (`path_vars`); re-read every 15 seconds and on change; a change made by hand or by another program wins, and deleting it while Herdr runs, with no file left at the old path `~/.config/herdr-space-folders.json`, starts over with no folders; one that does not parse or holds the wrong shape is left as it is, with a toast that changes are not saved until it is fixed |
 | `~/.config/herdr-app/` (or `$XDG_CONFIG_HOME/herdr-app`) | The deployed mods and layout, `keys.json`, `settings.json` |
 | `~/.local/state/herdr-kai/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-kai`) | The notification log, one JSON line each, the newest 2000 to 2400 kept. See Agents. |
 | `~/.cache/herdr-kai/<version>` (or `$XDG_CACHE_HOME/herdr-kai`) | Releases Update downloaded |
@@ -328,7 +328,7 @@ How often, or 0 for never, is Update check in [Mod settings](#settings). See Upd
 | `~/.config/herdr-kai/agents.json` | Your own agents and aliases, merged over the stock ones. See [Agent commands](#agent-commands). One that does not parse is left as it is: only the stock agents are used, a toast and a red line in Agent commands say why, and nothing is saved until it is fixed. |
 | `~/.codex/sessions/` and `~/.codex/thread-writer-locks/` (or `$CODEX_HOME`) | Codex's own chat files and the locks of its open chats, read at the same moments |
 
-The folders file, `settings.json` and your `agents.json` carry a `version`. When an update changes what one of them holds, the mods upgrade the file once and raise its `version`, so leave that number as it is. A file without one is taken as the oldest shape. Upgrading from 1.5.0 moves the restore choice for every folder out of the folders file into Restored agent tab in [Mod settings](#settings), and Stop checking into Update check set to Off. A remote machine's folders file keeps its choice until that machine's own mods move it into its own settings.
+The folders file, `settings.json` and your `agents.json` carry a `version`. When an update changes what one of them holds, the mods upgrade the file once and raise its `version`, so leave that number as it is. A file without one is taken as the oldest shape. Upgrading from 1.5.0 moves the restore choice for every folder out of the folders file into Restored agent tab in [Mod settings](#settings), and Stop checking into Update check set to Off. A remote machine's own mods move its choice the same way. If another computer saves that machine's folders first, the choice is dropped, and that machine restores with the default until Restored agent tab is set in its own Mod settings.
 <!-- --8<-- [end:configuration] -->
 
 <!-- --8<-- [start:install] -->
@@ -374,7 +374,7 @@ Coming from 2.x, whose layout was `my-t3` on top of the herdr-t3 mods, `just dep
    jq 'del(.sounds.done)' ~/.config/herdr-app/settings.json > settings.tmp && mv settings.tmp ~/.config/herdr-app/settings.json
    ```
 
-What the mods kept stays: your folders in `~/.config/herdr-space-folders.json`, your settings and agents in `~/.config/herdr-kai/`, the notification log in `~/.local/state/herdr-kai/`, downloaded releases in `~/.cache/herdr-kai/`, the inbox's saved state in `~/.config/herdr-app/data/inbox/` and the sizes and theme you set on the layout in `~/.config/herdr-app/layouts/.state/herdr-kai.json`. Delete them too if you want them gone, the folders file only if no other mod uses it. A move from `my-t3` also leaves `layouts/my-t3.json`, the `layout:my-t3` keys and the `t3-*` mods, the way back to 2.x.
+What the mods kept stays: your folders, settings and agents in `~/.config/herdr-kai/`, the notification log in `~/.local/state/herdr-kai/`, downloaded releases in `~/.cache/herdr-kai/`, the inbox's saved state in `~/.config/herdr-app/data/inbox/` and the sizes and theme you set on the layout in `~/.config/herdr-app/layouts/.state/herdr-kai.json`. Delete them too if you want them gone. A move from `my-t3` also leaves `layouts/my-t3.json`, the `layout:my-t3` keys and the `t3-*` mods. Going back to 2.x shows no folders, since 2.x reads the folders file only at its old path `~/.config/herdr-space-folders.json`.
 
 ## Where the code comes from
 

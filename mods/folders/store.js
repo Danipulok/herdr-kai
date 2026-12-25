@@ -5,6 +5,7 @@ import * as herdr from "herdr";
 import { checking, exec, home, run } from "herdr";
 import { object } from "./agent-shape.js";
 import { report } from "./agents.js";
+import { moved } from "./handoff.js";
 import { currentVersion, message, migrate, versionOf, writeFile } from "./migrations.js";
 
 /** @typedef {import("./types.js").Folders} Folders */
@@ -56,18 +57,24 @@ export const setShared = (name, value) => {
 };
 
 // A machine's folders live in a file in its home, so every screen showing its
-// spaces shows the same folders: { list: [{ id, name, folded }], of: { spaceId:
-// folderId }, archive, at }, with space ids as that machine knows them. While this runs,
+// spaces shows the same folders: `{ list: [{ id, name, folded }], folder_by_space: { spaceId: folderId },
+// archive }`, with space ids as that machine knows them. While this runs,
 // shared state holds them per machine ("" is this computer), so the sidebar, a
 // folder's menu and its edit dialog see a change at once.
-const FILE = "~/.config/herdr-space-folders.json";
+export const FILE = "~/.config/herdr-kai/folders.json";
+const DIR = "~/.config/herdr-kai";
 /** @param {string | null | undefined} machine */
 export const key = (machine) => machine ?? "";
 /** @param {string | null} machine */
 const where = (machine) => (machine ? `${FILE} on ${machine}` : FILE);
 export const all = () => /** @type {Record<string, Folders>} */ (shared("space-folders") ?? {});
+// A copy an older version of the mods left in shared state, which Herdr keeps across a restart, holds keys this one
+//  no longer reads, so none is shown until the file is read again.
 /** @param {string | null | undefined} machine */
-export const folders = (machine) => all()[key(machine)] ?? { list: [], of: {}, archive: [], colors: {}, at: 0 };
+export const folders = (machine) => {
+  const shown = all()[key(machine)];
+  return shown && versionOf(shown) >= currentVersion("folders") ? shown : { list: [], folder_by_space: {}, archive: [], colors: {}, version: currentVersion("folders") };
+};
 /** @param {{ id: string, machine?: string | null }} s */
 export const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
 
@@ -78,13 +85,23 @@ const seen = {};
 
 // The read exits with MISSING when there is no file, so any other failure is a file that could not be read.
 const MISSING = 3;
-const READ = `[ -e ${FILE} ] || exit ${MISSING}; cat ${FILE}`;
+// The file used to be the one herdr-space-folders keeps, `~/.config/herdr-space-folders.json`. It moves on its
+//  first read, never over a file already at the new path, and never under `herdr-app check`, which `just lint`
+//  runs on the real home. A link is copied, not moved, since `mv` would break a relative one: the file it
+//  points to stays as it was. The copy is put in place with `ln`, which refuses a file another read and a save
+//  put there meanwhile. A move that fails stops the read rather than reading as no file, unless another read
+//  moved it first.
+const OLD = "~/.config/herdr-space-folders.json";
+const MOVE = `[ -e ${FILE} ] || { [ ! -e ${OLD} ] && [ ! -L ${OLD} ]; } || { mkdir -p ${DIR} && if [ -L ${OLD} ];`
+  + ` then { cp ${OLD} ${FILE}.$$ && ln ${FILE}.$$ ${FILE}; made=$?; rm -f ${FILE}.$$; [ $made = 0 ]; }; else mv ${OLD} ${FILE}; fi || [ -e ${FILE} ] || exit 1; }; `;
+// A link at the new path whose file is missing stops the read, so nothing is moved over it.
+const readScript = () => `{ [ ! -L ${FILE} ] || [ -e ${FILE} ]; } || { echo ${FILE} is a link to a missing file >&2; exit 1; }; ${checking() ? "" : MOVE}[ -e ${FILE} ] || exit ${MISSING}; cat ${FILE}`;
 
 // A file that does not parse or holds the wrong shape; `readFolders` has raised its toast.
 class Broken extends Error {}
 // The keys of a folders file that hold a list, and those that hold an object.
 const LISTS = ["list", "archive"];
-const OBJECTS = ["of", "colors", "pins", "restores", "path_vars"];
+const OBJECTS = ["folder_by_space", "of", "colors", "pins", "restores", "path_vars"];
 
 // What is of the wrong shape in a parsed folders file, or `null`: checked before `migrate`, whose steps read it.
 /** @param {unknown} data */
@@ -104,21 +121,32 @@ function wrongShape(data) {
 // A machine's file, upgraded when an older version of the mods wrote it (see `migrations.js`); the next save stores it.
 //  `null` when there is none yet, or it is empty, unless the last read found one: then it was deleted, which starts
 //  over with no folders. A file that does not parse throws, with a toast, so no save replaces what its owner can still
-//  fix; so does one of the wrong shape, or one that cannot be read.
+//  fix; so does one of the wrong shape, one a step could not upgrade, which holds keys this version no longer reads,
+//  or one that cannot be read.
 /**
  * @param {string | null} machine
  * @returns {Promise<Folders | null>}
  */
 export async function readFolders(machine) {
-  const r = await exec("sh", ["-c", READ], { on: machine }).catch((error) => ({ code: -1, stdout: "", stderr: message(error) }));
-  if (r.code !== 0 && r.code !== MISSING) throw new Error(`it could not be read: ${r.stderr.trim() || `sh exited with ${r.code}`}`);
+  // This `mkdir` would otherwise get in front of this computer's `herdr-mods` rename.
+  if (machine === null) await moved;
+  const r = await exec("sh", ["-c", readScript()], { on: machine }).catch((error) => ({ code: -1, stdout: "", stderr: message(error) }));
+  if (r.code !== 0 && r.code !== MISSING) {
+    const why = `it could not be read: ${r.stderr.trim() || `sh exited with ${r.code}`}`;
+    if (machine === null) {
+      report(`folders ${key(machine)}`, "Folders not saved", `${where(machine)}: ${why}. Until it is fixed, changes made here are not saved.`);
+      throw new Broken(why);
+    }
+
+    throw new Error(why);
+  }
 
   const text = r.code === MISSING ? null : r.stdout;
   if (!text?.trim()) {
     const deleted = Boolean(seen[key(machine)]?.trim());
     seen[key(machine)] = text;
     report(`folders ${key(machine)}`, "Folders not saved", null);
-    return deleted ? { version: currentVersion("folders"), list: [], of: {}, archive: [], at: 0 } : null;
+    return deleted ? { version: currentVersion("folders"), list: [], folder_by_space: {}, archive: [] } : null;
   }
 
   let d = null;
@@ -130,12 +158,14 @@ export async function readFolders(machine) {
   }
 
   why ??= wrongShape(d);
+  const stop = { why: /** @type {string | null} */ (null) };
+  const upgraded = /** @type {Partial<Folders>} */ (why ? {} : await migrate("folders", d, machine, (error) => { stop.why = error; }));
+  why ??= stop.why && `it could not be upgraded: ${stop.why}`;
   report(`folders ${key(machine)}`, "Folders not saved", why && `${where(machine)}: ${why}. Until it is fixed, changes made here are not saved.`);
   if (why) throw new Broken(`${where(machine)}: ${why}`);
 
-  const upgraded = /** @type {Partial<Folders>} */ (await migrate("folders", d, machine));
   seen[key(machine)] = text;
-  return { ...upgraded, version: versionOf(upgraded), list: upgraded.list ?? [], of: upgraded.of ?? {}, archive: upgraded.archive ?? [], at: upgraded.at ?? 0 };
+  return { ...upgraded, version: versionOf(upgraded), list: upgraded.list ?? [], folder_by_space: upgraded.folder_by_space ?? {}, archive: upgraded.archive ?? [] };
 }
 
 // Path variables, as IDEs have them: "{NAME}" in a start folder, a space's folder or a rule stands for a directory
@@ -247,7 +277,7 @@ const reads = {};
  * @param {Folders} data
  * @param {Waiting[]} changes
  */
-const apply = (data, changes) => changes.reduce((done, { change }) => ({ ...change(done), version: versionOf(done), at: Date.now() }), data);
+const apply = (data, changes) => changes.reduce((done, { change }) => ({ ...change(done), version: versionOf(done) }), data);
 
 // A machine's file, shown here, when no save of it ran during the read and no newer read started; `undefined` when
 //  one did, since the read may predate its write, or the file could not be read.
@@ -332,7 +362,7 @@ async function store(machine, queue, batch) {
 const CHANGED = 75;
 const WRITE = `f="$HOME${FILE.slice(1)}"
 if [ "$3" = 1 ]; then printf '%s' "$2" | cmp -s - "$f" || exit ${CHANGED}; elif [ -e "$f" ]; then exit ${CHANGED}; fi
-mkdir -p "$HOME/.config" && printf '%s' "$1" > "$f.tmp" && mv "$f.tmp" "$f"`;
+mkdir -p "$HOME${DIR.slice(1)}" && printf '%s' "$1" > "$f.tmp" && mv "$f.tmp" "$f"`;
 /**
  * @param {string | null} machine
  * @param {string} text
