@@ -86,7 +86,7 @@ export async function agentTable() {
 
   for (const [id, agent] of Object.entries(merged)) {
     const base = object(agent) && typeof agent.type === "string" ? merged[agent.type] : null;
-    if (base && !base.type) merged[id] = { ...aliasOf(base, id), ...agent };
+    if (base && !base.type) merged[id] = aliasWith(base, id, custom[id]);
   }
 
   const broken = Object.keys(merged).filter((id) => !valid(merged[id]));
@@ -111,6 +111,19 @@ export function aliasOf(base, id) {
   const { match: _, ...rest } = base;
   const renamed = Object.fromEntries((/** @type {const} */ (["fresh", "resume", "continue"])).flatMap((key) => (base[key] ? [[key, [id, ...base[key].slice(1)]]] : [])));
   return { ...rest, ...renamed };
+}
+
+// The alias `id` of `base` with its own entry `own` over it. Its own lookup replaces the base's whole, so a lookup written
+//  for one alias never picks up the base's `where` or `pick`.
+/**
+ * @param {Record<string, any>} base
+ * @param {string} id
+ * @param {Record<string, any>} own
+ */
+export function aliasWith(base, id, own) {
+  const alias = aliasOf(base, id);
+  if (own.find !== undefined) delete alias.find;
+  return mergeAgent(alias, own);
 }
 
 // Makes the next `agentTable` read both files again, after the Agents dialog wrote the user's.

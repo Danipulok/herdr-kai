@@ -3,6 +3,8 @@
 
 const ARGV = ["match", "fresh", "resume", "continue"];
 const PATHS = ["folder", "title", "title_prefix"];
+/** The keys a `find` can hold. */
+export const FIND_KEYS = ["run", "session", "folder", "title", "title_prefix", "pick", "where"];
 
 /** @param {unknown} value */
 const list = (value) => Array.isArray(value) && value.length > 0 && value.every((part) => typeof part === "string" && part);

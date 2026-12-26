@@ -1,16 +1,15 @@
 // The mods' Settings dialog: a list of sections at the left. Each section of `SETTINGS` shows its
 //  settings, a number one typed freely and a choice one picked, written to `SETTINGS_FILE`. Agent commands: every
 //  agent the mod knows with the commands that start, resume and continue its chats, and the user's changes and
-//  aliases, written to the user's `agents.json` over the stock one; a `find` lookup is a shell script, so it is
-//  edited in the file itself, whose folder Open the folder shows. Path variables: each machine's `path_vars`, written to
+//  aliases, written to the user's `agents.json` over the stock one. Path variables: each machine's `path_vars`, written to
 //  its folders file.
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState, Popup } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Popup, Textarea, TextareaState } from "gpui-base";
 import { closeOverlay, exec, home, knownAgents, notify, pickFolder, readTextFile, window } from "herdr";
-import { CUSTOM, PROVIDERS_DIR, aliasOf, mergeAgent, rereadAgents } from "./agents.js";
+import { CUSTOM, PROVIDERS_DIR, aliasOf, aliasWith, mergeAgent, rereadAgents } from "./agents.js";
 import { STOCK } from "./providers/index.js";
-import { object, valid } from "./agent-shape.js";
+import { FIND_KEYS, object, valid } from "./agent-shape.js";
 import { dialogParts } from "./dialogs.js";
 import { menuItem as menuRow } from "./menus.js";
 import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes, settingsProblem } from "./handoff.js";
@@ -34,12 +33,53 @@ const COMMANDS = [
   ["resume", "Resume a chat", "e.g. claude --resume {session}"],
   ["continue", "Continue the folder's latest chat", "e.g. claude --continue"],
 ];
+// The agent's other lists, under the commands, one line of words each.
+/** @type {["match" | "env", string, string, string][]} */
+const NAMES = [
+  ["match", "Other names", "e.g. cursor-agent", "Other names it runs or reports under."],
+  ["env", "Account variables", "e.g. CLAUDE_CONFIG_DIR", "The variables that pick where it keeps its login and chats."],
+];
 
 const SAFE = /^[\w@%+=:,./{}-]+$/;
 /** @param {string} word */
 const quote = (word) => (SAFE.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
-/** @param {string[] | null | undefined} argv */
-const commandLine = (argv) => argv?.map(quote).join(" ") ?? "";
+// A list written by hand as text is shown as it is, and Save splits it into words.
+/** @param {unknown} argv */
+const commandLine = (argv) => (Array.isArray(argv) ? argv.filter((word) => typeof word === "string").map(quote).join(" ") : typeof argv === "string" ? argv : "");
+
+// The lookup fields typed in the form as an object, or the note saying what is wrong with them.
+/**
+ * @param {string} text
+ * @returns {Entries | string}
+ */
+function readLookup(text) {
+  /** @type {unknown} */
+  let fields;
+  try {
+    fields = text ? JSON.parse(text) : {};
+  } catch (error) {
+    return `Lookup fields are not JSON: ${error instanceof Error ? error.message : String(error)}.`;
+  }
+
+  if (!object(fields)) return 'Lookup fields are one JSON object, like { "session": "id" }.';
+  if (Object.hasOwn(fields, "run")) return "The script goes in Lookup script, not in Lookup fields.";
+  const strange = Object.keys(fields).find((key) => !FIND_KEYS.includes(key));
+  if (strange !== undefined) return `${strange} is not a lookup field; they are ${FIND_KEYS.slice(1).join(", ")}.`;
+  if (fields.session === "") return 'Lookup fields need "session", the field holding the chat\'s id; it is empty.';
+  if (object(fields.where) && Object.values(fields.where).includes(null)) return 'A value in "where" is null, which would match every chat; give the value to match.';
+
+  return fields;
+}
+
+// The user's entries a question about agent `id` describes, its own and its aliases', as text to compare.
+/**
+ * @param {Entries | undefined} custom
+ * @param {string} id
+ */
+const described = (custom, id) => JSON.stringify(Object.entries(custom ?? {}).filter(([key, value]) => key === id || (object(value) && value.type === id)));
+
+/** @param {string} id */
+const changedUnder = (id) => `"${id}" or an alias of it changed in agents.json while the question was open, so nothing was changed; look at it again first.`;
 
 // The words of a command line as `sh` splits it, quotes and backslashes included; null when a quote is left open.
 /** @param {string} text */
@@ -162,6 +202,12 @@ export class SettingsDialog {
     this.menuFor = null;
     /** @type {string | null} */
     this.deleting = null;
+    // A stock agent whose Delete is being asked about.
+    /** @type {string | null} */
+    this.hiding = null;
+    // Enter in a lookup box starts a new line there, so it saves the form only from the other fields.
+    /** @type {object | null} */
+    this.lookupFocus = null;
     this.showNotInstalled = false;
     // The machine whose variables Path variables shows, "" for this computer.
     this.variableMachine = "";
@@ -210,7 +256,7 @@ export class SettingsDialog {
     });
     // A hand edit of either file shows within a few seconds (the sidebar reads `settings.json` every 3 s).
     cx.timer.every(3000, (cx) => this.showNumbers(cx));
-    cx.timer.every(5000, (cx) => { if (!this.editing && !this.deleting) this.load(cx); });
+    cx.timer.every(5000, (cx) => { if (!this.editing && !this.deleting && !this.hiding) this.load(cx); });
     cx.spawn(async (cx) => {
       const known = await knownAgents().catch(() => []);
       this.names = Object.fromEntries(known.map((program) => [program.key, { name: program.name, installed: program.installed }]));
@@ -290,13 +336,14 @@ export class SettingsDialog {
     this.saveSetting(spec, text === "" ? NaN : Number(text), cx, typing);
   }
 
-  // The agent `id` as the user's file and the stock one make it, an alias not yet filled in from its base.
+  // The agent `id` as the user's file `custom` and the stock one make it, an alias not yet filled in from its base.
   /**
    * @param {string} id
+   * @param {Entries | undefined} [custom]
    * @returns {Entries | undefined | null}
    */
-  plain(id) {
-    const own = this.custom?.[id];
+  plain(id, custom = this.custom) {
+    const own = custom?.[id];
     if (own === null) return null;
 
     return object(own) ? mergeAgent(this.stock?.[id], own) : this.stock?.[id];
@@ -316,7 +363,7 @@ export class SettingsDialog {
       const own = this.custom?.[id];
       let agent = this.plain(id);
       const base = typeof agent?.type === "string" ? this.plain(agent.type) : null;
-      if (base && !base.type) agent = { ...aliasOf(base, id), ...agent };
+      if (base && !base.type) agent = aliasWith(base, id, own);
       const state = own === undefined ? "stock" : typeof agent?.type === "string" ? "alias" : !Object.hasOwn(this.stock ?? {}, id) ? "added" : own === null ? "hidden" : "changed";
       return { id, agent, state, name: this.names[id]?.name ?? id, installed: this.names[id]?.installed === true };
     });
@@ -330,16 +377,64 @@ export class SettingsDialog {
    * @param {Context} cx
    */
   edit(id, cx, alias = false) {
-    const agent = id ? this.agents().find((row) => row.id === id)?.agent ?? {} : {};
+    const row = id ? this.agents().find((agent) => agent.id === id) : undefined;
+    // A Deleted agent opens as its stock one, the agent Save would bring back.
+    const agent = row?.state === "hidden" ? this.stock?.[row.id] ?? {} : row?.agent ?? {};
     this.editing = { id, alias: alias || typeof agent.type === "string" };
     /** @type {string | null} */
     this.worksLike = agent.type ?? this.bases()[0]?.id ?? null;
+    this.openedWorksLike = this.worksLike;
     this.problem = null;
     /** @type {TextState} */
     this.name = InputState.new({ value: "", placeholder: this.editing.alias ? "e.g. claudew" : "e.g. my-agent" });
     /** @type {Record<string, TextState>} */
-    this.inputs = Object.fromEntries(COMMANDS.map(([key, , example]) => [key, InputState.new({ value: commandLine(agent[key]), placeholder: example })]));
+    this.inputs = Object.fromEntries([...COMMANDS, ...NAMES].map(([key, , example]) => [key, InputState.new({ value: "", placeholder: example })]));
+    /** @type {import("gpui-base").TextareaState} */
+    this.script = TextareaState.new({ value: "", placeholder: 'e.g. cat -- "$HOME/.my-agent/$PID.json"' });
+    this.script.set_auto_grow(2, 10);
+    /** @type {import("gpui-base").TextareaState} */
+    this.lookupFields = TextareaState.new({ value: "", placeholder: '{ "session": "id", "folder": "cwd" }' });
+    this.lookupFields.set_auto_grow(2, 8);
+    /** @type {Record<string, string>} */
+    this.opened = {};
+    this.fill(agent);
+    // A blur clears only its own box, so moving between the two boxes works whichever event Herdr sends first.
+    this.lookupFocus = null;
+    for (const box of [this.script, this.lookupFields]) {
+      box.on("focus", () => { this.lookupFocus = box; });
+      box.on("blur", () => { if (this.lookupFocus === box) this.lookupFocus = null; });
+    }
+
     cx.notify();
+  }
+
+  // Shows `agent` in every field of the form that still holds what it opened with, so a field the person typed in keeps
+  //  their text. Every field then counts as opened with `agent`'s value, so text typed back to it is left alone.
+  /** @param {Entries} agent */
+  fill(agent) {
+    const { run, ...fields } = object(agent.find) ? agent.find : {};
+    /** @type {[string, TextState | import("gpui-base").TextareaState, string][]} */
+    const boxes = [
+      ...[...COMMANDS, ...NAMES].map(([key]) => /** @type {[string, TextState, string]} */ ([key, this.inputs[key], commandLine(agent[key])])),
+      ["script", this.script, Array.isArray(run) ? run.join("\n") : run === undefined ? "" : String(run)],
+      ["lookupFields", this.lookupFields, Object.keys(fields).length ? JSON.stringify(fields, null, 2) : ""],
+    ];
+    for (const [key, box, value] of boxes) {
+      if (box.value() === (this.opened[key] ?? "")) box.set_value(value);
+      this.opened[key] = value;
+    }
+  }
+
+  // Works like for alias `id` set to `picked`, the fields the person left alone showing the new agent's values.
+  /**
+   * @param {string} id
+   * @param {string} picked
+   */
+  worksLikeChanged(id, picked) {
+    this.worksLike = picked;
+    const base = this.plain(picked);
+    const own = this.custom?.[id];
+    if (base) this.fill(aliasWith(base, id, object(own) ? own : {}));
   }
 
   // Leaves the edit form, and the note it showed with it.
@@ -388,59 +483,108 @@ export class SettingsDialog {
     if (id === "version") return fail("version is the file's own key; pick another name.");
     if (!editing.id && (Object.hasOwn(this.stock ?? {}, id) || Object.hasOwn(this.custom ?? {}, id))) return fail(`${id} is already in the list; pick it there.`);
 
-    const base = editing.alias && this.worksLike ? this.plain(this.worksLike) : null;
-    if (editing.alias && !base) return fail("Pick the agent it works like.");
+    if (editing.alias && !this.worksLike) return fail("Pick the agent it works like.");
 
-    // A new alias takes its base's commands; they are changed after it is saved.
+    const worksLike = this.worksLike;
+    const worksLikePicked = worksLike !== this.openedWorksLike;
+    /** @type {Set<string>} */
+    const asOpened = new Set();
     /** @type {Record<string, string[] | null>} */
     const typed = {};
-    for (const [key] of editing.alias && !editing.id ? [] : COMMANDS) {
+    for (const [key] of [...COMMANDS, ...NAMES]) {
       const line = this.inputs[key].value().trim();
-      const argv = words(line);
-      if (argv === null) return fail(`A quote is left open in ${line}.`);
+      if (line === (this.opened[key] ?? "").trim()) asOpened.add(key);
+
+      const argv = words(line)?.filter((word) => word);
+      if (argv === undefined) return fail(`A quote is left open in ${line}.`);
       typed[key] = argv.length ? argv : null;
     }
 
-    const stock = base ? aliasOf(base, id) : this.stock?.[id];
-    const worksLike = this.worksLike;
-    // The entry as the user's file `custom` would keep it, built on what that file holds for the agent.
+    const script = this.script.value().trim();
+    const fieldsText = this.lookupFields.value().trim();
+    // A lookup box left as it opened stays as the file has it, a hand edit made meanwhile included.
+    const scriptTouched = script !== (this.opened.script ?? "").trim();
+    const fieldsTouched = fieldsText !== (this.opened.lookupFields ?? "").trim();
+    const touched = scriptTouched || fieldsTouched;
+    const fields = fieldsTouched ? readLookup(fieldsText) : {};
+    if (typeof fields === "string") return fail(fields);
+
+    // Left as it opened, a list stays as the file holds it at Save, a hand edit made meanwhile included, unless that
+    //  is a shape no agent can use, which is stored as the field shows it.
+    /** @param {string} key @param {Entries} entry */
+    const keeps = (key, entry) => asOpened.has(key) && (entry[key] == null || (Array.isArray(entry[key]) && entry[key].length > 0 && entry[key].every((/** @type {unknown} */ word) => typeof word === "string" && word && (key !== "env" || /^[A-Za-z_]\w*$/.test(word)))));
+    // The lookup as the form shows it, a script of several lines as one text, so a stock list compares equal.
+    /** @param {Entries | undefined} find @returns {Entries} */
+    const shownFind = (find) => (object(find) ? { ...find, run: [find.run].flat().join("\n").trim() } : {});
+    // The entry as the user's file `custom` would keep it, built and checked on what that file holds at Save: the
+    //  agent's own entry, and for an alias its base.
     /** @param {Entries} custom */
     const entry = (custom) => {
-      const kept = object(custom[id]) ? custom[id] : {};
+      const kept = editing.id && object(custom[id]) ? custom[id] : {};
+      // Works like left as it opened stays as the file has it, a hand edit made meanwhile included.
+      const type = !worksLikePicked && typeof kept.type === "string" ? kept.type : worksLike;
+      const base = editing.alias ? this.plain(type ?? "", custom) : null;
+      if (editing.alias && !base) throw new Refused("Pick the agent it works like.");
+      if (base?.type) throw new Refused(`${type} works like another agent itself now; pick the agent it works like again.`);
+
+      const stock = base ? aliasOf(base, id) : this.stock?.[id];
+      const badName = keeps("env", kept) ? undefined : typed.env?.find((name) => !/^[A-Za-z_]\w*$/.test(name));
+      if (badName !== undefined) throw new Refused(`${badName} is not a variable name: letters, digits and underscores, not starting with a digit.`);
+
       /** @type {Entries} */
-      const own = base ? { ...kept, type: worksLike } : { ...kept };
-      for (const [key] of COMMANDS) {
-        if (!(key in typed)) continue;
+      const own = base ? { ...kept, type } : { ...kept };
+      for (const [key] of [...COMMANDS, ...NAMES]) {
+        if (keeps(key, kept)) continue;
 
         delete own[key];
         if (stock && same(typed[key], stock[key])) continue;
         if (typed[key] || stock?.[key]) own[key] = typed[key];
       }
 
-      const merged = stock ? mergeAgent(stock, own) : JSON.parse(JSON.stringify(own, (_key, value) => (value === null ? undefined : value)));
-      return { own, merged };
-    };
-    // What is wrong with the agent as it would be stored: the typed commands, or a `find` kept in the file.
-    /** @param {Entries} merged */
-    const problem = (merged) => {
-      if (valid(merged)) return null;
-      if (valid({ ...merged, find: undefined })) return `The lookup (find) stored for ${id} in agents.json is not valid; fix it in the file, which Open the folder shows.`;
-      return "A new chat command is needed, and Resume a chat needs {session} where the chat's id goes.";
-    };
+      if (touched) {
+        const { run: storedRun = "", ...storedFields } = shownFind((base ? aliasWith(base, id, kept) : stock ? mergeAgent(stock, kept) : kept).find);
+        const run = scriptTouched ? script : storedRun;
+        if (fieldsTouched && !run && Object.keys(fields).length) throw new Refused("Lookup fields need a lookup script that prints the chats.");
 
-    const wrong = problem(entry(this.custom ?? {}).merged);
-    if (wrong) return fail(wrong);
+        delete own.find;
+        /** @type {Entries | null} */
+        const lookup = run ? { run, ...(fieldsTouched ? fields : storedFields) } : null;
+        const before = shownFind(stock?.find);
+        if (base) {
+          // An alias stores its whole lookup, which replaces its base's, or none while it matches the base's.
+          const shown = lookup ?? {};
+          const keys = new Set([...Object.keys(shown), ...Object.keys(before)]);
+          if ([...keys].some((key) => !same(shown[key], before[key]))) own.find = lookup;
+        } else if (!lookup) {
+          if (stock?.find) own.find = null;
+        } else {
+          // Only the keys that differ from the stock lookup, and null for a stock key taken out.
+          const changed = Object.fromEntries([...new Set([...Object.keys(before), ...Object.keys(lookup)])]
+            .filter((key) => !same(lookup[key], before[key]))
+            .map((key) => [key, lookup[key] ?? null]));
+          if (Object.keys(changed).length) own.find = changed;
+        }
+      }
+
+      const merged = base ? aliasWith(base, id, own) : stock ? mergeAgent(stock, own) : JSON.parse(JSON.stringify(own, (_key, value) => (value === null ? undefined : value)));
+      if (valid(merged)) return { own, merged, stock, base };
+
+      if (base && !valid(base)) throw new Refused(`${type}, the agent it works like, is not valid in agents.json; open it and save it first.`);
+      if (valid({ ...merged, find: undefined }) && !touched) throw new Refused(`The lookup (find) stored for ${id} in agents.json is not valid; type a new one in Lookup script and Lookup fields.`);
+      if (valid({ ...merged, find: undefined })) {
+        throw new Refused('Lookup fields need "session", the field holding the chat\'s id; "folder", "title" and "title_prefix" are text, "pick" is "title" with a "title", and "where" is an object.');
+      }
+
+      throw new Refused("A new chat command is needed, and Resume a chat needs {session} where the chat's id goes.");
+    };
 
     cx.spawn((cx) => this.save((custom) => {
-      const { own, merged } = entry(editing.id ? custom : {});
+      const { own, merged, stock, base } = entry(custom);
       // A second Save of the same new agent finds it written by the first.
       if (!editing.id && Object.hasOwn(custom, id)) {
         if (JSON.stringify(custom[id]) === JSON.stringify(stock ? own : merged)) return custom;
         throw new Refused(`${id} is already in the list; pick it there.`);
       }
-
-      const refused = problem(merged);
-      if (refused) throw new Refused(refused);
 
       if (!base && stock && Object.keys(own).length === 0) delete custom[id];
       else custom[id] = stock ? own : merged;
@@ -454,10 +598,40 @@ export class SettingsDialog {
    * @param {Context} cx
    */
   forget(id, cx) {
+    const asked = described(this.custom, id);
     cx.spawn((cx) => this.save((custom) => {
+      if (described(custom, id) !== asked) throw new Refused(changedUnder(id));
+
       delete custom[id];
       return custom;
     }, cx));
+  }
+
+  // Hides stock agent `id`: the user's file keeps it as null, so Restore leaves it out until Back to stock.
+  /**
+   * @param {string} id
+   * @param {Context} cx
+   */
+  hide(id, cx) {
+    const asked = described(this.custom, id);
+    cx.spawn((cx) => this.save((custom) => {
+      if (described(custom, id) !== asked) throw new Refused(changedUnder(id));
+
+      custom[id] = null;
+      return custom;
+    }, cx));
+  }
+
+  // Delete for a stock agent, from its menu or its edit form; asks first as the `folder_delete` setting says.
+  /**
+   * @param {string} id
+   * @param {Context} cx
+   */
+  askHide(id, cx) {
+    this.closeEdit();
+    if (setting("folder_delete") === "ask") this.hiding = id;
+    else this.hide(id, cx);
+    cx.notify();
   }
 
   // Drops the user's entry for agent `id` (Delete or Back to stock), from its menu or its edit form; asks first as the
@@ -488,6 +662,7 @@ export class SettingsDialog {
   /** @param {Theme} t */
   view(t) {
     if (this.deleting) return this.deleteView(t, this.deleting);
+    if (this.hiding) return this.hideView(t, this.hiding);
     if (this.editing) return this.editView(t, this.editing);
     if (this.variableDeleting) return this.variableDeleteView(t, this.variableDeleting);
     if (this.variableEditing) return this.variableEditView(t, this.variableEditing);
@@ -566,6 +741,7 @@ export class SettingsDialog {
       .on_mouse_down_out((_e, cx) => { this.menuFor = null; cx.notify(); })
       .child(menuItem("agent-menu-edit", "Edit…", "mods/workspace-chrome/square-pen.svg", (cx) => this.edit(id, cx)))
       .when(state === "changed" || state === "hidden", (el) => el.child(menuItem("agent-menu-stock", `Back to stock${asks}`, "mods/folders/archive-restore.svg", (cx) => this.askDelete(id, cx))))
+      .when(state === "stock" || state === "changed", (el) => el.child(menuItem("agent-menu-hide", `Delete${asks}`, "mods/folders/trash.svg", (cx) => this.askHide(id, cx), t.ansi1)))
       .when(state === "added" || state === "alias", (el) => el.child(menuItem("agent-menu-delete", `Delete${asks}`, "mods/folders/trash.svg", (cx) => this.askDelete(id, cx), t.ansi1)));
     /** @param {Row} agentRow */
     const row = (agentRow) => Popup.new(`agent-popup-${agentRow.id}`, rowView(agentRow)).anchor("top_right")
@@ -629,13 +805,41 @@ export class SettingsDialog {
     const row = this.agents().find((agent) => agent.id === id);
     const name = row?.name ?? id;
     const stock = row?.state === "changed" || row?.state === "hidden";
-    const body = !stock ? `Its commands go from ${shown(CUSTOM)}, and Restore no longer starts or resumes it.`
+    const body = !stock ? `Its entry goes from ${shown(CUSTOM)}, and Restore no longer starts or resumes it. ${this.stoppingAliases(id)}`.trim()
       : row?.state === "hidden" ? "It goes back among the built-in agents, and Restore runs its built-in commands again."
-      : `Your own commands for it go from ${shown(CUSTOM)}, and Restore runs the built-in ones again.`;
+      : `Your own commands, names and lookup for it go from ${shown(CUSTOM)}, and Restore runs the built-in ones again.`;
     return dialogParts(t).question("agent-delete-ask", "agent-delete", {
       title: stock ? `Put "${name}" back to stock?` : `Delete the agent "${name}"?`, body,
-      keep: stock ? "Keep my changes" : "Keep the agent", confirm: stock ? "Back to stock" : "Delete agent",
+      keep: row?.state === "hidden" ? "Keep it deleted" : stock ? "Keep my changes" : "Keep the agent", confirm: stock ? "Back to stock" : "Delete agent",
     }, (cx) => { this.deleting = null; cx.notify(); }, (cx) => { this.deleting = null; this.forget(id, cx); });
+  }
+
+  // The sentence naming the aliases of `id` that stop when it goes: those whose own entry is no agent without it.
+  /** @param {string} id */
+  stoppingAliases(id) {
+    const aliases = this.agents().filter((agent) => agent.state === "alias" && agent.agent?.type === id && !valid(mergeAgent(undefined, this.custom?.[agent.id] ?? {}))).map((agent) => `"${agent.name}"`);
+    if (aliases.length === 1) return `Its alias ${aliases[0]} stops too, since it runs this agent's commands.`;
+    return aliases.length ? `Its aliases ${aliases.join(", ")} stop too, since they run this agent's commands.` : "";
+  }
+
+  // The question before deleting a stock agent.
+  /**
+   * @param {Theme} t
+   * @param {string} id
+   */
+  hideView(t, id) {
+    const row = this.agents().find((agent) => agent.id === id);
+    const changed = row?.state === "changed";
+    const body = [
+      changed ? `Your own commands, names and lookup for it go from ${shown(CUSTOM)}, and Restore no longer starts or resumes it.` : "Restore no longer starts or resumes it.",
+      this.stoppingAliases(id),
+      changed ? "It stays in the list as Deleted, and Back to stock brings back only the built-in one." : "It stays in the list as Deleted, and Back to stock brings it back.",
+    ].filter(Boolean).join(" ");
+    return dialogParts(t).question("agent-hide-ask", "agent-hide", {
+      title: `Delete the agent "${row?.name ?? id}"?`,
+      body,
+      keep: "Keep the agent", confirm: "Delete agent",
+    }, (cx) => { this.hiding = null; cx.notify(); }, (cx) => { this.hiding = null; this.hide(id, cx); });
   }
 
   /**
@@ -649,20 +853,39 @@ export class SettingsDialog {
     const asks = setting("folder_delete") === "ask" ? "…" : "";
     /** @type {[string, string][]} */
     const bases = this.bases().map((base) => [base.id, base.name]);
-    return v_flex().id("agent-edit").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
+    /**
+     * @param {string} key
+     * @param {string} label
+     * @param {import("gpui-base").TextareaState} state
+     * @param {string} hint
+     */
+    const box = (key, label, state, hint) => v_flex().id(key).gap(6)
+      .child(div().text_size(12).font_medium().text_color(t.muted).child(label))
+      .child(div().px(10).py(6).rounded(8).border_1().border_color(t.input).bg(t.background)
+        .child(Textarea.new(state).w_full().text_size(12.5).text_color(t.foreground)))
+      .child(div().text_size(11.5).text_color(t.dim).child(hint));
+    const full = !alias || Boolean(id);
+    return v_flex().id("agent-edit").size_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => {
         if (e.key === "escape") { this.closeEdit(); cx.notify(); }
-        if (e.key === "enter") this.saveEdit(cx);
+        if (e.key === "enter" && !this.lookupFocus) this.saveEdit(cx);
       })
       .child(div().text_size(15).font_semibold().child(id ? row?.name ?? id : alias ? "Add alias" : "Add agent"))
-      .when(!id, (el) => el.child(field("Name", this.name, alias
-        ? "The alias's name, e.g. claudew. Herdr tells it apart when it is a symlink or a script that runs the agent without exec; a shell alias shows as the agent itself."
-        : "The program's name, as Herdr shows it.")))
-      .when(alias, (el) => el.child(choice("works-like", "Works like", bases, this.worksLike, (picked) => { this.worksLike = picked; })))
-      .when(!alias || Boolean(id), (el) => el.children(COMMANDS.map(([key, label]) => field(label, this.inputs[key], key === "resume" ? "{session} is where the chat's id goes." : null))))
+      .child(v_flex().id("agent-edit-fields").flex_1().min_h(0).overflow_y_scroll().gap(14)
+        .when(!id, (el) => el.child(field("Name", this.name, alias
+          ? "The alias's name, e.g. claudew. Herdr tells it apart when it is a symlink or a script that runs the agent without exec; a shell alias shows as the agent itself."
+          : "The program's name, as Herdr shows it.")))
+        .when(alias, (el) => el.child(choice("works-like", "Works like", bases, this.worksLike, (picked) => picked && this.worksLikeChanged(editing.id ?? "", picked))))
+        .when(full, (el) => el.children(COMMANDS.map(([key, label]) => field(label, this.inputs[key], key === "resume" ? "{session} is where the chat's id goes." : null))))
+        .when(full, (el) => el.children(NAMES.map(([key, label, , hint]) => field(label, this.inputs[key], hint))))
+        .when(full, (el) => el.child(box("agent-script", "Lookup script", this.script,
+          "A shell script that prints the agent's chats as JSON, one per line or a list; $PID, $FOLDER and $TITLE hold the running agent's.")))
+        .when(full, (el) => el.child(box("agent-fields", "Lookup fields", this.lookupFields,
+          'Which field of a printed chat holds what, as JSON: "session" (its id, needed), "folder", "title", "title_prefix", "pick", "where".'))))
       .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])
       .child(h_flex().pt(4).gap(8)
         .when(row?.state === "changed" || row?.state === "hidden", (el) => el.child(button("agent-stock", `Back to stock${asks}`, false, (_e, cx) => row && this.askDelete(row.id, cx))))
+        .when(row?.state === "stock" || row?.state === "changed", (el) => el.child(button("agent-hide", `Delete${asks}`, false, (_e, cx) => row && this.askHide(row.id, cx)).text_color(t.ansi1)))
         .when(row?.state === "added" || row?.state === "alias", (el) => el.child(button("agent-delete", `Delete${asks}`, false, (_e, cx) => row && this.askDelete(row.id, cx)).text_color(t.ansi1)))
         .child(div().flex_1())
         .child(button("agent-cancel", "Cancel", false, (_e, cx) => { this.closeEdit(); cx.notify(); }))
