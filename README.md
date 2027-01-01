@@ -195,8 +195,8 @@ The bottom of the sidebar has two buttons: Settings opens Herdr's own settings w
 | Colors | Working | `color_working` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of an agent at work, in the agent list, the inbox, the spaces, the tabs and the pane headers. |
 | Colors | Waiting for you | `color_waiting` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of an agent that waits for you, in the same places. |
 | Colors | Done | `color_done` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of an agent that finished its turn, in the same places. |
-| Colors | Idle | `color_idle` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of an idle agent, in the same places. |
-| Colors | Background work | `color_background` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of the shells, monitors and workflows an agent still runs after its turn, in the agent list; `theme` takes the Working color. |
+| Colors | Idle | `color_idle` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of an idle agent's ring in the agent list, and of its mark in the narrow spaces rail. |
+| Colors | Background work | `color_background` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of the Background section of the agent list and of the shells, monitors and workflows an agent still runs after its turn; `theme` takes the Working color. |
 | Updates | Update check | `update_check` | hours, 0 for off | 6 | How often the mods look for a new release ([Update checks](#update-checks)). 0 turns it off. |
 
 ```json
@@ -219,7 +219,11 @@ Git on spaces (`acme-web` is on `login-page` with 2 commits to push, `blog` is 1
 
 The Colors section, with Waiting for you set to `#e3814f`:
 
-<img src="docs/features/settings-colors.png" width="400" alt="Mod settings at its Colors section: Working, Waiting for you, Done, Idle and Background work, each with Theme and six colors, a field for any #rrggbb and a swatch of the color in use">
+<img src="docs/features/settings-colors.png" width="400" alt="Mod settings at its Colors section: Working, Waiting for you, Done and Idle, each with Theme and six colors, a field for any #rrggbb and a swatch of the color in use">
+
+The same setting in the lists: the Needs you head, its mark and the acme-web bar in `#e3814f`:
+
+<img src="docs/features/colors-lists.png" width="200" alt="Spaces and Agents with Waiting for you set to #e3814f: the acme-web state bar, the Needs you section head and its mark drawn in that orange">
 
 Deleting a folder, archived space or agent set to `ask`, and the Updates section:
 

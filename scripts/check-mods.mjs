@@ -1298,7 +1298,14 @@ const CASES = {
     const spaces = new Spaces();
     spaces.init({}, gpui.context());
     spaces.render();
-    expect("The folders mod shares the Colours settings", sharedState.get("state.colors"), { working: "theme", waiting: "#112233", done: "ansi2", idle: "theme", background: "ansi6" });
+    expect("The folders mod shares the Colors settings", sharedState.get("state.colors"), { working: "theme", waiting: "#112233", done: "ansi2", idle: "theme", background: "ansi6" });
+    /** @type {any} */
+    let drawn = null;
+    const view = spaces.screen.view;
+    spaces.screen.view = (/** @type {any} */ theme) => { drawn = theme; return gpui.div(); };
+    spaces.render();
+    spaces.screen.view = view;
+    expect("The Spaces sidebar draws with the set colours", [drawn?.blocked, drawn?.background_work], ["#112233", "theme.ansi6"]);
 
     const { default: Agents } = await import("../mods/agent-list/main.js");
     host.props = {};
@@ -1310,6 +1317,11 @@ const CASES = {
     const list = Object.create(Agents.prototype);
     Object.assign(list, { listed: new Map(), folded: {}, changed: {}, active: new Set(), confirmed: new Set(), background: { t1: "1 shell" }, workflows: {}, agentless: {}, ran: new Set(), hot: null, hovered: null });
     const count = gpui.byId(list.draw(gpui.context()), "bg-t1")?.props?.text_color;
+    host.agents = [{ ...host.agents[0], status: "done" }];
+    sharedState.set("agents.busy", ["t1"]);
+    const backgroundHead = [...gpui.walk(gpui.byId(list.draw(gpui.context()), "sec-1.5"))].find((el) => el.props?.text_color)?.props?.text_color;
+    sharedState.delete("agents.busy");
+    expect("The Background section's head takes the Background work colour", backgroundHead, "theme.ansi6");
 
     const { default: PaneHead } = await import("../mods/pane-head/main.js");
     host.panes = [{ pane: "p2", terminal: "t2", tab: "b", title: "pi", name: null, cwd: `${HOME}/project`, program: { key: "pi", name: "Pi", agent: true }, status: "blocked", focused: true, zoomed: false }];
@@ -1329,8 +1341,13 @@ const CASES = {
     bar.init({}, { spawn() {} });
     const dot = [...gpui.walk(gpui.byId(bar.render(), "tab-a"))].some((el) => el.props?.bg === "theme.ansi2");
     expect("The agent list, the pane header and the tab bar paint the set colours", [count, mark, dot], ["theme.ansi6", true, true]);
-
     const { stateTheme } = await import(FOLDERS + "state-colors.js");
+    const stored = sharedState.get("state.colors");
+    sharedState.set("state.colors", { working: "#445566", background: "theme" });
+    const fallback = stateTheme(t).background_work;
+    sharedState.set("state.colors", stored);
+    expect("Background work left at theme takes the Working colour", fallback, "#445566");
+
     const { dialog, cx } = await settingsDialog();
     const field = dialog.fields.color_waiting;
     dialog.section = "Colors";
@@ -1344,10 +1361,16 @@ const CASES = {
     field.emit("blur", cx);
     await cx.settle();
     const typed = json(SETTINGS).color_waiting;
+    field.set_value("#abc");
+    field.emit("submit", cx);
+    field.set_value("");
+    field.emit("submit", cx);
+    await cx.settle();
+    const cleared = [json(SETTINGS).color_waiting, dialog.settingProblems.color_waiting, field.value()];
     click(dialog.view(t), "setting-color_waiting-ansi1", cx);
     await cx.settle();
-    expect("A colour field shows a #rrggbb value and its swatch, refuses another shape, saves a typed one, and empties for a choice", [shown, refused, typed, json(SETTINGS).color_waiting, field.value()], [
-      ["#112233", "#112233", ""], ["#112233", "A color as #rrggbb, such as #e3814f."], "#00FF00", "ansi1", "",
+    expect("A colour field shows a #rrggbb value and its swatch, refuses another shape, saves a typed one, and empties for a choice; an emptied field saves nothing and drops the note", [shown, refused, typed, cleared, json(SETTINGS).color_waiting, field.value()], [
+      ["#112233", "#112233", ""], ["#112233", "A color as #rrggbb, such as #e3814f."], "#00FF00", ["#00FF00", undefined, "#00FF00"], "ansi1", "",
     ]);
   },
 

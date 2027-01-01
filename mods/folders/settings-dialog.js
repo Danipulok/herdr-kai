@@ -352,7 +352,14 @@ export class SettingsDialog {
    */
   typeSetting(spec, cx, typing = false) {
     const text = this.fields[spec.key].value().trim();
-    if (text === this.shownFields[spec.key] || ((typing || spec.color) && text === "")) return;
+    if (text === this.shownFields[spec.key] || (spec.color && text === "")) {
+      delete this.settingProblems[spec.key];
+      if (!typing) this.fields[spec.key].set_value(this.shownFields[spec.key]);
+      cx.notify();
+      return;
+    }
+
+    if (typing && text === "") return;
 
     this.saveSetting(spec, spec.color ? text : text === "" ? NaN : Number(text), cx, typing);
   }

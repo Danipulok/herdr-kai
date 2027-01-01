@@ -63,7 +63,7 @@ const BACKGROUND = 1.5;
 /** @type {Record<number, string>} */
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", [BACKGROUND]: "Background", 1: "Idle" };
 /** @type {Record<number, string>} */
-const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", [BACKGROUND]: "working" };
+const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", [BACKGROUND]: "background_work" };
 
 // The agent's icon from the app's program table: a one-color glyph or a picture.
 /**

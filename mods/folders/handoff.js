@@ -55,9 +55,9 @@ export const SETTINGS = [
     default: "theme", color: true, choices: COLOR_CHOICES },
   { key: "color_done", section: "Colors", label: "Done", description: "The color of an agent that finished its turn.",
     default: "theme", color: true, choices: COLOR_CHOICES },
-  { key: "color_idle", section: "Colors", label: "Idle", description: "The color of an agent with nothing to do.",
+  { key: "color_idle", section: "Colors", label: "Idle", description: "The color of an idle agent in the agent list and the narrow spaces rail.",
     default: "theme", color: true, choices: COLOR_CHOICES },
-  { key: "color_background", section: "Colors", label: "Background work", description: "The color of the count of shells and workflows an agent still runs after its turn. Theme takes the Working color.",
+  { key: "color_background", section: "Colors", label: "Background work", description: "The color of the Background section and of the shells and workflows an agent still runs after its turn. Theme takes the Working color.",
     default: "theme", color: true, choices: COLOR_CHOICES },
   { key: "update_check", section: "Updates", label: "Update check", description: "How often herdr-kai looks for a new release. 0 turns it off.",
     default: 6, unit: "h", min: 0, choices: [[6, "6 hours"], [24, "Daily"], [0, "Off"]] },
@@ -75,6 +75,7 @@ const SETTINGS_READ_MS = 3000;
 /** @type {Record<string, unknown>} */
 let settingValues = {};
 let settingsReadAt = 0;
+let settingsLoaded = false;
 
 /** @type {string | null} */
 let settingsBroken = null;
@@ -93,11 +94,15 @@ export async function readSettings() {
     settingValues = {};
     settingsBroken = `it is not valid JSON: ${error instanceof Error ? error.message : String(error)}`;
   }
+  settingsLoaded = true;
   return settingValues;
 }
 
 // Why the settings file was not used at the last read, so every setting is at its default; `null` when it was.
 export const settingsProblem = () => settingsBroken;
+
+// Whether the settings file has been read once, so a value shared before that is not the default standing in for it.
+export const settingsKnown = () => settingsLoaded;
 
 // Whether `value` is one `spec` takes.
 /**

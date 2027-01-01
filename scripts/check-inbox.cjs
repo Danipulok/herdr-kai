@@ -159,6 +159,28 @@ test("Needs you takes the Waiting colour set in Mod settings", () => {
   assert.equal(find(f.tree, "state-A").style.text_color[0], "#112233");
 });
 
+test("Done keeps the inbox's green until Mod settings sets a Done colour", () => {
+  const f = fixture(); f.add("A", "done");
+  f.env.theme = () => ({ done: "#0000ff", ansi2: "#00aa00", working: "#00ff00" });
+  f.render();
+  const before = find(f.tree, "state-A").style.text_color[0];
+  f.stateColors = { done: "#445566" };
+  f.render();
+  assert.deepEqual([before, find(f.tree, "state-A").style.text_color[0]], ["#00aa00", "#445566"]);
+});
+
+test("Clear's question keeps the theme's red whatever the Waiting colour", () => {
+  const f = fixture(), a = f.add("A"), b = f.add("B");
+  a.tab = "t1"; b.tab = "t2"; f.terms[0].labels.settled = "500:0";
+  f.env.spaces = () => [{ id: "s1", name: "One", active: true, tabs: [{ id: "t1" }, { id: "t2", active: true }] }];
+  f.env.panes = () => [{ pane: "A", tab: "t1" }, { pane: "B", tab: "t2" }];
+  f.env.theme = () => ({ blocked: "#ff0000", working: "#00ff00" });
+  f.stateColors = { waiting: "#112233" };
+  f.render();
+  f.event("settled-clear", "on_click"); f.render();
+  assert.equal(find(f.tree, "settled-clear").style.text_color[0], "#ff0000");
+});
+
 test("looking, seq and data order don't reshuffle; equal times go by address", () => {
   const f = fixture(), a = f.add("B", "done"); f.add("A", "done");
   f.render(); assert.deepEqual(f.order, ["A", "B"]);

@@ -3,7 +3,7 @@
 import { View } from "gpui-kit";
 import { props, theme } from "herdr";
 import { readingOnce, setShared, shared } from "./store.js";
-import { recordFailures, setting } from "./handoff.js";
+import { recordFailures, setting, settingsKnown } from "./handoff.js";
 import { STATE_COLORS, STATE_SLOTS, stateTheme } from "./state-colors.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { DeleteDialog, EditDialog, UpdateDialog } from "./dialogs.js";
@@ -41,8 +41,10 @@ function screenOf(cx) {
   return new Sidebar(cx);
 }
 
-// The Colours settings, shared for every mod that paints an agent's state.
+// The Colors settings, shared for every mod that paints an agent's state.
 function shareStateColors() {
+  if (!settingsKnown()) return;
+
   const colors = Object.fromEntries(Object.keys(STATE_SLOTS).map((state) => [state, setting(`color_${state}`)]));
   if (JSON.stringify(shared(STATE_COLORS)) !== JSON.stringify(colors)) setShared(STATE_COLORS, colors);
 }
