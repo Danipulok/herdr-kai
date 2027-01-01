@@ -9,7 +9,7 @@ How the mods look and behave for the person using them. Every change to a mod, a
 - **Every stored key has a place in the UI.** A key a person sets in the folders file, `settings.json` or `agents.json` is changed in a dialog or in Mod settings; none is hand-edit only.
 - **A bad option is not added.** An option nobody would change, one that only exists because a decision was not made, or one that makes the mods worse whichever way it is set, stays out. A new option says in its description what it changes, in one plain sentence.
 - **A field takes your own value when the setting can.** A number setting shows its presets and a field where any value can be typed; a choice setting shows its choices only. A value the setting cannot take is refused with a note under the field, and nothing is saved.
-- **Settings are grouped.** Each setting sits in the section of the thing it changes (Agents, Spaces, Updates), in the order a person would look for it.
+- **Settings are grouped.** Each setting sits in the section of the thing it changes (Agents, Spaces, Colors, Updates), in the order a person would look for it.
 - **A change shows at once.** A saved setting takes effect within a few seconds, with no restart.
 
 ## Look

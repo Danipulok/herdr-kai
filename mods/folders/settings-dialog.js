@@ -141,6 +141,10 @@ const same = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(ri
 /** @type {Record<string, string>} */
 const unitName = { s: "seconds", h: "hours" };
 
+// Why a typed value of `spec` was refused.
+/** @param {Setting} spec */
+const refusal = (spec) => spec.color ? "A color as #rrggbb, such as #e3814f." : `A whole or decimal number of ${unitName[spec.unit ?? ""]}, ${spec.min} or more.`;
+
 // A setting typed into a field: a number, or a colour as `#rrggbb`.
 /** @param {Setting} spec */
 const typed = (spec) => Boolean(spec.unit || spec.color);
@@ -323,7 +327,7 @@ export class SettingsDialog {
    */
   saveSetting(spec, value, cx, typing = false) {
     if (!settingTakes(spec, value)) {
-      this.settingProblems[spec.key] = spec.color ? "A color as #rrggbb, such as #e3814f." : `A whole or decimal number of ${unitName[spec.unit ?? ""]}, ${spec.min} or more.`;
+      this.settingProblems[spec.key] = refusal(spec);
       cx.notify();
       return;
     }
@@ -353,7 +357,7 @@ export class SettingsDialog {
   typeSetting(spec, cx, typing = false) {
     const text = this.fields[spec.key].value().trim();
     if (text === this.shownFields[spec.key] || (spec.color && text === "")) {
-      delete this.settingProblems[spec.key];
+      if (this.settingProblems[spec.key] === refusal(spec)) delete this.settingProblems[spec.key];
       if (!typing) this.fields[spec.key].set_value(this.shownFields[spec.key]);
       cx.notify();
       return;

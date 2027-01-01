@@ -143,6 +143,8 @@ async function writeNotes(how) {
   }
   dialog.saveSetting(SPECS.find((spec) => spec.key === "finish_wait"), 7, cx);
   await cx.settle();
+  // Leaving the field keeps the note: nothing was saved.
+  dialog.fields.finish_wait.emit("blur", cx);
   dialog.section = "Agent commands";
   dialog.forget("mine", cx);
   await cx.settle();

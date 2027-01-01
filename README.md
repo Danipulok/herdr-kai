@@ -221,7 +221,11 @@ The Colors section, with Waiting for you set to `#e3814f`:
 
 <img src="docs/features/settings-colors.png" width="400" alt="Mod settings at its Colors section: Working, Waiting for you, Done and Idle, each with Theme and six colors, a field for any #rrggbb and a swatch of the color in use">
 
-The same setting in the lists: the Needs you head, its mark and the acme-web bar in `#e3814f`:
+Further down, Done, Idle and Background work, here set to Cyan:
+
+<img src="docs/features/settings-colors-more.png" width="400" alt="Mod settings at its Colors section scrolled down: Done, Idle and Background work, each with Theme and six colors and a field for any #rrggbb, Background work on Cyan">
+
+Waiting for you in the lists: the Needs you head, its mark and the acme-web bar in `#e3814f`:
 
 <img src="docs/features/colors-lists.png" width="200" alt="Spaces and Agents with Waiting for you set to #e3814f: the acme-web state bar, the Needs you section head and its mark drawn in that orange">
 
