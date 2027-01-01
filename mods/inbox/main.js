@@ -774,7 +774,7 @@ export default class Inbox extends View {
         .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(lit("inbox-search", t.dim)))
         .child(div().child("Search")))
       .child(filter)
-      .child(tool("inbox-new-space", "New space", "folder-plus", () => run("space.new")))
+      .child(tool("inbox-new-space", "New space", "folder-plus", () => run("folders.new")))
       .child(tool("inbox-new-tab", "New tab", "square-pen", () => run("mod.open", { name: "new-tab" })));
 
     // The lifted row moves only up and down, inside the list and below the Pinned label (T3's clamps).

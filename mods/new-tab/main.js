@@ -4,14 +4,16 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, spaces, panes, run, closeOverlay, props, window, keys, shared, home, layout } from "herdr";
 import { MARK } from "./colors.js";
 
-/** @typedef {{ id?: string, active?: string, children?: LayoutNode[] }} LayoutNode */
+/** @typedef {{ id?: string, active?: string, hidden?: boolean, children?: LayoutNode[] }} LayoutNode */
 // Herdr's `theme()` names every color as a plain string; each one is a `#rrggbb` or `#rrggbbaa` value.
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
 /** @typedef {import("herdr").SpaceInfo | typeof NEW} Item */
 
+const hiddenSidebar = () => Boolean(find(/** @type {LayoutNode} */ (layout()), "sidebar")?.hidden);
+
 /** @param {string} name */
 function shortcut(name) {
-  const k = keys().find((b) => b.section === "global" && b.action === name);
+  const k = keys().find((b) => (b.section === "global" || b.section === `layout:${shared("layout")}`) && b.action === name);
   if (!k?.keys.trim()) return "";
   const mac = window()?.platform === "macos";
   /** @type {Record<string, string>} */
@@ -80,7 +82,10 @@ export default class NewTab extends View {
     closeOverlay(props().overlay);
     // Opening a tab means seeing it: the agent view would keep it out of sight.
     if (find(/** @type {LayoutNode} */ (layout()), "view")?.active === "agent") run("layout.select", { stack: "view", child: "main" });
-    if (s === NEW) run("space.new");
+    // Through the folders mod, so the space starts in the front space's folder, or else in New space start folder of
+    //  Mod settings, never in the focused terminal's folder as Herdr's own `space.new` would. Herdr hands `folders.new`
+    //  only to copies of that mod on screen, all in the sidebar, so with the sidebar hidden Herdr's own makes the space.
+    if (s === NEW) run(hiddenSidebar() ? "space.new" : "folders.new");
     else run("tab.new", { space: s.id });
   }
 
@@ -116,7 +121,7 @@ export default class NewTab extends View {
     const bySpace = items.filter((s) => s !== NEW);
     let n = 0;
     const rows = items.map((s, i) => {
-      if (s === NEW) return this.row("space-new", i, svg("mods/workspace-chrome/folder-plus.svg").size(16).text_color(t.muted), "New space", null, shortcut("space.new"), () => this.choose(NEW));
+      if (s === NEW) return this.row("space-new", i, svg("mods/workspace-chrome/folder-plus.svg").size(16).text_color(t.muted), "New space", null, shortcut(hiddenSidebar() ? "space.new" : "folders.new"), () => this.choose(NEW));
       const space = /** @type {import("herdr").SpaceInfo} */ (s);
       const color = colors[space.id] ?? "ansi6", fill = /** @type {import("gpui-kit").Color} */ (color.startsWith("#") ? color : MARK[color] ?? t[color]);
       const num = ++n;

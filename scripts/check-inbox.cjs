@@ -446,10 +446,10 @@ test("the settle key settles the agent in view", async () => {
   assert.match(f.mod.pending.A ?? "", /^\d+:0$/);
 });
 
-test("Search opens the picker and New space makes a space", () => {
+test("Search opens the picker and New space makes a space through the folders mod, in the start folder", () => {
   const f = fixture(); f.add("A");
   f.render();
   f.event("inbox-search", "on_click");
   f.event("inbox-new-space", "on_click");
-  assert.equal(JSON.stringify(f.calls.slice(-2)), JSON.stringify([["mod.open", { name: "picker" }], ["space.new"]]));
+  assert.equal(JSON.stringify(f.calls.slice(-2)), JSON.stringify([["mod.open", { name: "picker" }], ["folders.new"]]));
 });

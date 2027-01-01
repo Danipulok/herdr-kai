@@ -20,11 +20,12 @@ export const SPACE_FOLDERS = "space.folders";
 export const spaceFolders = () => /** @type {SpaceFolders} */ (shared(SPACE_FOLDERS) ?? { order: [], of: {} });
 
 // Every setting of the mods, as the folders mod's Settings dialog shows it under its `section` and `SETTINGS_FILE` keeps the user's values.
-//  A setting with a `unit` takes any number from `min` up, its `choices` being presets; without, only one of its choices.
+//  A setting with a `unit` takes any number from `min` up, and one with a `text` placeholder any text that is not blank,
+//  its `choices` being presets; without either, only one of its choices.
 /**
  * @typedef {string | number} SettingValue
  * @typedef {{ key: string, section: string, label: string, description: string, default: SettingValue,
- *   unit?: string, min?: number, choices: [SettingValue, string][] }} Setting
+ *   unit?: string, min?: number, text?: string, choices: [SettingValue, string][] }} Setting
  */
 /** @type {Setting[]} */
 export const SETTINGS = [
@@ -44,6 +45,8 @@ export const SETTINGS = [
     default: "ask", choices: [["ask", "Ask first"], ["now", "Delete at once"]] },
   { key: "git_refresh", section: "Spaces", label: "Git refresh", description: "How often the spaces' git status is read again when nothing in the folder changed.",
     default: 60, unit: "s", min: 5, choices: [[30, "30 s"], [60, "1 min"], [300, "5 min"]] },
+  { key: "space_start", section: "Spaces", label: "New space start folder", description: "Where a space in no folder starts, and a folder's space when the folder has no start folder and no space to follow. ~ is home, {NAME} a path variable.",
+    default: "~", text: "e.g. ~/code", choices: [["~", "Home"]] },
   { key: "update_check", section: "Updates", label: "Update check", description: "How often herdr-kai looks for a new release. 0 turns it off.",
     default: 6, unit: "h", min: 0, choices: [[6, "6 hours"], [24, "Daily"], [0, "Off"]] },
 ];
@@ -91,6 +94,7 @@ export const settingsProblem = () => settingsBroken;
  * @returns {value is SettingValue}
  */
 export function settingTakes(spec, value) {
+  if (spec.text) return typeof value === "string" && value.trim() !== "";
   return spec.unit
     ? typeof value === "number" && Number.isFinite(value) && value >= (spec.min ?? 0)
     : spec.choices.some(([choice]) => choice === value);

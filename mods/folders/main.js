@@ -8,7 +8,7 @@ import { SettingsDialog } from "./settings-dialog.js";
 import { DeleteDialog, EditDialog, UpdateDialog } from "./dialogs.js";
 import { archiveMenuView, archivedMenuView, folderMenuView, spaceMenuView } from "./menus.js";
 import { Sidebar } from "./sidebar.js";
-import { footerView } from "./footer.js";
+import { footerView, newSpaceWhileInbox } from "./footer.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {{ view: (t: Theme) => import("gpui-kit").NativeElement }} Screen */
@@ -28,7 +28,10 @@ const menu = (view, state) => ({ view: (t) => view(t, state) });
  */
 function screenOf(cx) {
   const { footer, update, settings, deleteFolder = null, deleteArchived = null, folderMenu, archivedMenu, archiveMenu, spaceMenu, editSpace, editArchived, git = null, folder = null, edit, machine = null, fresh = false, overlay } = props() ?? {};
-  if (footer) return { view: footerView };
+  if (footer) {
+    newSpaceWhileInbox(cx);
+    return { view: footerView };
+  }
   if (settings) return new SettingsDialog(overlay, cx);
   if (deleteFolder || deleteArchived) return new DeleteDialog({ folder: deleteFolder, archived: deleteArchived, machine, overlay });
   if (update) return new UpdateDialog(overlay);

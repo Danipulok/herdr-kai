@@ -2,7 +2,9 @@
 
 import { notify, run } from "herdr";
 import { agentSession } from "./sessions.js";
-import { expand, fillVars, folders, isFolder, localId, panes, pathVars, setShared, spaces } from "./store.js";
+import { setting } from "./handoff.js";
+import { expand, fillVars, folders, isFolder, localId, panes, pathVars, saveFolders, setShared, shared, spaces } from "./store.js";
+import { forget } from "./archive.js";
 
 /** @typedef {import("./types.js").Folder} Folder */
 /** @typedef {import("herdr").SpaceInfo} Space */
@@ -132,32 +134,68 @@ export async function agentStartFolder(machine, terminals) {
 export const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 
 // Herdr's `space.new` starts a space without `folder` in the focused terminal's folder, whatever project that is,
-//  so a folder's space starts in its start folder, else where a space of that folder works, else in home.
+//  so a folder's space starts in its start folder, else where a space of that folder works, else, as a space in no
+//  folder, in the New space start folder of Mod settings (`space_start`, home unless set), filled and expanded on its
+//  machine. `fix` says where the person changes the folder it starts in.
 /**
  * @param {string | null} machine
  * @param {string | null} id
+ * @returns {Promise<{ folder: string | null, fix: string }>}
  */
 async function startFolder(machine, id) {
   const f = folders(machine), path = id && f.list.find((x) => x.id === id)?.path;
-  if (path) return expand(machine, path).catch(() => null);
+  if (path) return { folder: (await expand(machine, path).catch(() => null)) ?? null, fix: "Fix it in Edit folder." };
 
   const ps = panes(), member = id && spaces().find((s) => (s.machine ?? null) === machine && folderOf(s, f, ps) === id);
-  if (member) return place(member, ps);
+  if (member) return { folder: place(member, ps) ?? null, fix: "Fix it in Edit folder." };
 
-  return id || machine ? expand(machine, "~") : null;
+  const start = String(setting("space_start"));
+  return { folder: (await expand(machine, start).catch(() => null)) ?? null, fix: `Fix New space start folder in Mod settings${machine ? `, or make ${start} on ${machine}` : ""}.` };
 }
 
-// Herdr names no id back, so the sidebar gives the first space that appears on that machine its place (see `adopt` in `sidebar.js`).
+// Files the space `restore` in `restore.js` or `newSpaceIn` below made once Herdr shows it: the first new space on that
+//  machine goes in the folder it was made for. The Spaces list runs it on its timer, and the footer before a New space
+//  while the inbox hides the list, so a second press finds the first space filed.
+/**
+ * @param {Space[]} sp
+ * @param {number} now
+ */
+export function adoptNew(sp, now) {
+  // What `restore` in `restore.js` and `newSpaceIn` in `rules.js` leave for the space they make.
+  const want = /** @type {{ machine: string | null, id: string | null, before: string[], until: number, restored?: string,
+    tabs?: Record<string, unknown>[], own?: Partial<Record<"restores" | "colors" | "pins", string | null>> } | null} */ (shared("space-folders.new"));
+  if (!want) return;
+  const before = new Set(want.before), fresh = sp.find((s) => !before.has(s.id) && (s.machine ?? null) === (want.machine ?? null));
+  if (fresh || now > want.until) setShared("space-folders.new", null);
+  if (!fresh) return;
+  // The footer adopts too while the inbox shows, so the list learns that space was made by a press, not from the front one.
+  setShared("space-folders.made", fresh.id);
+
+  if (want.restored) forget(want.machine, want.restored);
+  for (const tab of want.tabs ?? []) run("tab.new", { ...tab, space: fresh.id, focus: false });
+
+  const spaceId = localId(fresh), inFolder = folders(want.machine).list.some((x) => x.id === want.id);
+  const own = /** @type {["restores" | "colors" | "pins", string][]} */ (Object.entries(want.own ?? {}).filter(([, value]) => value));
+  if (!inFolder && own.length === 0) return;
+
+  saveFolders(want.machine, (data) => ({
+    ...data,
+    ...(inFolder && want.id ? { folder_by_space: { ...data.folder_by_space, [spaceId]: want.id } } : {}),
+    ...Object.fromEntries(own.map(([map, value]) => [map, { ...data[map], [spaceId]: value }])),
+  }));
+}
+
+// Herdr names no id back, so the sidebar gives the first space that appears on that machine its place (see `adoptNew` above).
 /**
  * @param {string | null} machine
  * @param {string | null} id
  */
 export async function newSpaceIn(machine, id) {
-  const folder = await startFolder(machine, id);
-  if (folder && !(await isFolder(machine, folder))) {
-    notify({ title: "Can't make a space there", body: `${folder} is not a folder. Fix it in Edit folder.`, level: "error" });
+  const { folder, fix } = await startFolder(machine, id);
+  if (!(await isFolder(machine, folder))) {
+    notify({ title: "Can't make a space there", body: folder ? `${folder} is not a folder. ${fix}` : `Its start folder could not be read${machine ? ` on ${machine}` : ""}. ${fix}`, level: "error" });
     return;
   }
   setShared("space-folders.new", { machine, id, before: spaces().map((s) => s.id), until: Date.now() + 60000 });
-  run("space.new", { machine: machine ?? "", ...(folder ? { folder } : {}) });
+  run("space.new", { machine: machine ?? "", folder });
 }

@@ -14,14 +14,14 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, openOverlay, hc, terminals, watchFolder, home, nextCommand } from "herdr";
-import { FILE, JOB, agents, folders, key, layout, localId, machines, panes, pin, readSettled, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
-import { archive, forget } from "./archive.js";
+import { CHECKOUTS, FILE, JOB, agents, folders, key, layout, localId, machines, panes, pin, readSettled, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
+import { archive } from "./archive.js";
 import { keepChats } from "./recovery.js";
 import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor, fillOf } from "./colors.js";
 import { inside } from "./hover.js";
-import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
+import { adoptNew, agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
 import { SETTINGS, SETTINGS_FILE, SPACE_FOLDERS, busyAgents, readSettings, setting, settingsProblem, spaceFolders } from "./handoff.js";
 import { report } from "./agents.js";
 import { upgradeFiles } from "./migrations.js";
@@ -39,6 +39,7 @@ import { UPDATE, announceInstalled, checkUpdate } from "./update.js";
  * @typedef {{ w: Space, i: number, g: Git | null, tree: string | null, kids: number, folder?: string | null,
  *   nested?: boolean, under?: string[] }} Row
  * @typedef {{ id: string, shown: boolean, folder: string | null }} Seen
+ * @typedef {Record<string, string>} Checkouts
  * @typedef {import("./handoff.js").SpaceFolders} Named
  * @typedef {{ m: string, rows: Row[], folder: string | null }} Guest
  * @typedef {{ name: string, state: string, temporary?: boolean }} Machine
@@ -313,16 +314,38 @@ export class Sidebar {
     }
   }
 
+  // One pass of the list's timer, which reads each of Herdr's values once.
   /** @param {Context} cx */
   checkNew(cx) {
+    readingOnce(() => this.checkOnce(cx));
+  }
+
+  /** @param {Context} cx */
+  checkOnce(cx) {
     const now = Date.now();
     const sp = spaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     this.closed(sp);
-    this.join(sp, now, this.adopt(sp, now));
+    adoptNew(sp, now);
+    this.join(sp, now);
     const due = this.repos.due(now, sp, panes(), this.folded);
     if (due.size) this.repos.refreshGit(due, cx);
-    if (sp.some((s) => !this.shown.has(s.id))) cx.notify();
+    const fresh = sp.some((s) => !this.shown.has(s.id));
+    this.shareCheckouts();
+    if (fresh) cx.notify();
+  }
+
+  // Each worktree's checkout space, as the list orders them, for the footer's New space. The timer runs it too, so a
+  //  worktree made while the inbox hides the list is in it.
+  shareCheckouts() {
+    /** @type {Checkouts} */
+    const checkouts = {};
+    let checkout = "";
+    for (const r of this.ordered()) {
+      if (!r.tree) checkout = r.w.id;
+      for (const id of [r.w.id, ...(r.under ?? [])]) if (id !== checkout) checkouts[id] = checkout;
+    }
+    if (JSON.stringify(checkouts) !== JSON.stringify(shared(CHECKOUTS))) setShared(CHECKOUTS, checkouts);
   }
 
   /** @param {Context} cx */
@@ -455,51 +478,19 @@ export class Sidebar {
     });
   }
 
-  // A space made from a folder (its + or its menu) goes in it: the first new space
-  // on that machine, once Herdr has made it. Returns that space's id, also for
-  // one made in no folder (a machine's +), so join leaves it alone.
-  /**
-   * @param {Space[]} sp
-   * @param {number} now
-   */
-  adopt(sp, now) {
-    // What `restore` in `restore.js` and `newSpaceIn` in `rules.js` leave for the space they make.
-    const want = /** @type {{ machine: string | null, id: string | null, before: string[], until: number, restored?: string,
-      tabs?: Record<string, unknown>[], own?: Partial<Record<"restores" | "colors" | "pins", string | null>> } | null} */ (shared("space-folders.new"));
-    if (!want) return null;
-    const before = new Set(want.before), fresh = sp.find((s) => !before.has(s.id) && (s.machine ?? null) === (want.machine ?? null));
-    if (fresh || now > want.until) setShared("space-folders.new", null);
-    if (!fresh) return null;
-
-    if (want.restored) forget(want.machine, want.restored);
-    for (const tab of want.tabs ?? []) run("tab.new", { ...tab, space: fresh.id, focus: false });
-
-    const spaceId = localId(fresh), inFolder = folders(want.machine).list.some((x) => x.id === want.id);
-    const own = /** @type {["restores" | "colors" | "pins", string][]} */ (Object.entries(want.own ?? {}).filter(([, value]) => value));
-    if (!inFolder && own.length === 0) return fresh.id;
-
-    saveFolders(want.machine, (data) => ({
-      ...data,
-      ...(inFolder && want.id ? { folder_by_space: { ...data.folder_by_space, [spaceId]: want.id } } : {}),
-      ...Object.fromEntries(own.map(([map, value]) => [map, { ...data[map], [spaceId]: value }])),
-    }));
-    return fresh.id;
-  }
-
   // A space made from the one in front (Herdr's new-space keys, the palette)
   // goes right under it (see settle): a new space that comes up in front
   // within a few seconds, on the same machine, the only one that appeared then.
-  // Not one a + made (`made`), nor the spaces of a machine coming in.
+  // Not one a + made (`space-folders.made`), nor the spaces of a machine coming in.
   /**
    * @param {Space[]} sp
    * @param {number} now
-   * @param {string | null} made
    */
-  join(sp, now, made) {
+  join(sp, now) {
     const fresh = sp.filter((s) => !this.known.has(s.id));
     for (const s of fresh) {
       this.known.add(s.id);
-      if (fresh.length === 1 && s.id !== made && this.front) this.coming[s.id] = { at: now, from: this.front };
+      if (fresh.length === 1 && s.id !== shared("space-folders.made") && this.front) this.coming[s.id] = { at: now, from: this.front };
     }
     for (const [id, c] of Object.entries(this.coming)) if (now - c.at > 3000) delete this.coming[id];
     const front = sp.find((s) => s.active), c = front && this.coming[front.id];
@@ -744,7 +735,7 @@ export class Sidebar {
 
   // The rows, under a header per machine once one isn't this computer. A
   // machine a folder here takes in shows in that folder instead. `seen`
-  // collects the spaces in this order, `named` their folders (see foldered).
+  // collects the spaces in this order, and `named` their folders (see foldered).
   /**
    * @param {Theme} t
    * @param {boolean} collapsed
@@ -1056,6 +1047,7 @@ export class Sidebar {
     const named = { order: [], of: {} };
     const rows = this.grouped(t, collapsed, seen, named);
     this.seen = seen;
+    this.shareCheckouts();
     if (JSON.stringify(named) !== JSON.stringify(spaceFolders())) setShared(SPACE_FOLDERS, named);
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .child(h_flex().id("spaces-heading").h(32).flex_none().pl(16).pr(10).items_center().justify_between().text_size(12).font_medium().text_color(t.dim)

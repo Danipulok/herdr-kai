@@ -1,5 +1,5 @@
 // The mods' Settings dialog: a list of sections at the left. Each section of `SETTINGS` shows its
-//  settings, a number one typed freely and a choice one picked, written to `SETTINGS_FILE`. Agent commands: every
+//  settings, a number or a folder one typed freely and a choice one picked, written to `SETTINGS_FILE`. Agent commands: every
 //  agent the mod knows with the commands that start, resume and continue its chats, and the user's changes and
 //  aliases, written to the user's `agents.json` over the stock one. Path variables: each machine's `path_vars`, written to
 //  its folders file.
@@ -16,7 +16,7 @@ import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes, settingsP
 import { parsed, unusable, writeJson } from "./migrations.js";
 import { UPDATE, checkUpdate, lastCheck, running } from "./update.js";
 import { VERSION } from "./version.js";
-import { FILE, NAME, folders, foldersProblem, machines, pathVars, replaceVar, saveFolders, unknownVar } from "./store.js";
+import { FILE, NAME, fillVars, folders, foldersProblem, machines, pathVars, replaceVar, saveFolders, unknownVar } from "./store.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {import("gpui-kit").Context} Context */
@@ -147,19 +147,41 @@ const TYPING_PAUSE = 500;
 // An agent change the file as read just before the write does not allow; its message is shown in the form.
 class Refused extends Error {}
 
+// Why `folder` cannot be a start folder of this computer's, as a path variable's folder is held to; `null` when it can be.
+/** @param {string} folder */
+function folderShape(folder) {
+  const start = new RegExp(`^(~(?=/|$)|/(?!$)|\\{${NAME}\\}(?=/|$))`);
+  if (!start.test(folder) || /[*?[]/.test(folder) || /[{}]/.test(folder.replace(new RegExp(`\\{${NAME}\\}`, "g"), ""))) return "Start the folder with ~, / and a name, or a path variable, with no *, ?, [ or stray brace, e.g. ~/code.";
+  if (folder.indexOf("{", 1) !== -1) return "Use a variable only at the start of the folder, e.g. {CODE}/web.";
+  return unknownVar(folder, null);
+}
+
 // What a delete question showed of a variable: its folder as written and the folders and variables that use it.
 /** @typedef {{ value: unknown, users: string[] }} Asked */
 /**
  * @param {import("./types.js").Folders} data
  * @param {string} name
+ * @param {string | null} machine
  */
-const usersIn = (data, name) => {
+const usersIn = (data, name, machine) => {
   const named = `{${name}}`;
   return [
     ...data.list.filter((f) => f.path?.includes(named) || f.match?.includes(named)).map((f) => `the folder "${f.name}"`),
     ...Object.entries(data.path_vars ?? {}).filter(([other, value]) => other !== name && typeof value === "string" && value.includes(named)).map(([other]) => `{${other}}`),
+    ...!machine && String(setting("space_start")).includes(named) ? ["New space start folder"] : [],
   ];
 };
+// New space start folder is one setting for every machine, each filling it in with its own path variables, so a
+//  rewrite from `start` to `next` can move it on another connected machine: what it does there, one line each.
+/** @param {unknown} start @param {unknown} next */
+const startMoves = (start, next) => (typeof start !== "string" || typeof next !== "string" ? [] : machines().flatMap((each) => {
+  if (!each.name || each.layout !== "ready") return [];
+  const vars = pathVars(folders(each.name)), was = fillVars(start, vars), now = fillVars(next, vars);
+  if (was === now) return [];
+  return [unknownVar(next, each.name, vars) ? `on ${each.name} New space will make no space, since ${next} has no folder there` : `on ${each.name} New space will start in ${now} instead of ${was}`];
+}));
+/** @param {string[]} moves */
+const startMoved = (moves) => `New space start folder is one setting for every machine, so ${moves.join(", and ")}.`;
 // This computer, or a machine that is connected now.
 /** @param {string | null} machine */
 const connected = (machine) => !machine || machines().some((each) => each.name === machine && each.layout === "ready");
@@ -241,15 +263,15 @@ export class SettingsDialog {
     // One agent save at a time, each applied to the file as it is just before its write.
     /** @type {Promise<unknown>} */
     this.savingAgents = Promise.resolve();
-    // What each number field was last set to; only a text that differs is the person's own and saved.
+    // What each number or text field was last set to; only a text that differs is the person's own and saved.
     /** @type {Record<string, string>} */
     this.shownNumbers = {};
     this.search = InputState.new({ value: "", placeholder: "Search agents" });
     this.search.on("change", (_e, cx) => cx.notify());
     /** @type {Record<string, TextState>} */
-    this.numbers = Object.fromEntries(SETTINGS.filter((spec) => spec.unit).map((spec) => {
+    this.numbers = Object.fromEntries(SETTINGS.filter((spec) => spec.unit || spec.text).map((spec) => {
       this.shownNumbers[spec.key] = String(setting(spec.key));
-      const input = InputState.new({ value: this.shownNumbers[spec.key], placeholder: String(spec.default) });
+      const input = InputState.new({ value: this.shownNumbers[spec.key], placeholder: spec.text ?? String(spec.default) });
       input.on("submit", (_e, cx) => this.typeSetting(spec, cx));
       input.on("blur", (_e, cx) => this.typeSetting(spec, cx));
       input.on("change", (_e, cx) => {
@@ -311,7 +333,14 @@ export class SettingsDialog {
    */
   saveSetting(spec, value, cx, typing = false) {
     if (!settingTakes(spec, value)) {
-      this.settingProblems[spec.key] = `A whole or decimal number of ${unitName[spec.unit ?? ""]}, ${spec.min} or more.`;
+      this.settingProblems[spec.key] = spec.text ? "A folder, such as ~ or ~/code." : `A whole or decimal number of ${unitName[spec.unit ?? ""]}, ${spec.min} or more.`;
+      cx.notify();
+      return;
+    }
+    // The one start folder serves every machine, so its form and variables are checked here and whether it exists only by New space's toast.
+    const shape = spec.text ? folderShape(String(value).trim()) : null;
+    if (shape) {
+      this.settingProblems[spec.key] = shape;
       cx.notify();
       return;
     }
@@ -342,7 +371,7 @@ export class SettingsDialog {
     const text = this.numbers[spec.key].value().trim();
     if (text === this.shownNumbers[spec.key] || (typing && text === "")) return;
 
-    this.saveSetting(spec, text === "" ? NaN : Number(text), cx, typing);
+    this.saveSetting(spec, spec.text ? text : text === "" ? NaN : Number(text), cx, typing);
   }
 
   // The agent `id` as the user's file `custom` and the stock one make it, an alias not yet filled in from its base.
@@ -720,10 +749,10 @@ export class SettingsDialog {
     /** @param {Setting} spec */
     const row = (spec) => {
       const value = setting(spec.key);
-      const input = spec.unit ? h_flex().gap(6).items_center()
-        .child(div().w(90).h(30).px(8).flex().items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
+      const input = spec.unit || spec.text ? h_flex().gap(6).items_center()
+        .child(div().w(spec.text ? 200 : 90).h(30).px(8).flex().items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
           .child(Input.new(this.numbers[spec.key]).w_full().text_size(12.5).text_color(t.foreground)))
-        .child(div().w(56).text_size(12).text_color(t.dim).child(unitName[spec.unit])) : null;
+        .when(Boolean(spec.unit), (el) => el.child(div().w(56).text_size(12).text_color(t.dim).child(unitName[spec.unit ?? ""]))) : null;
       return v_flex().gap(4)
         .child(h_flex().gap(10).items_end()
           .child(div().flex_1().min_w(0).child(choice(`setting-${spec.key}`, spec.label, spec.choices, value, (picked, cx) => this.saveSetting(spec, picked, cx))))
@@ -1055,8 +1084,9 @@ export class SettingsDialog {
     change(folders(machine));
     if (kept) return fail(kept);
 
-    saveFolders(machine, change).then(() => {
+    saveFolders(machine, change).then((stored) => {
       if (kept) notify({ title: "Variable not saved", body: kept, level: "error" });
+      else if (stored && old && old !== name && !machine) this.swapStart(old, `{${name}}`);
     });
     this.closeVariable();
     cx.notify();
@@ -1074,21 +1104,52 @@ export class SettingsDialog {
 
     /** @type {string | null} */
     let kept = null;
+    /** @type {string | null} */
+    let folder = null;
     saveFolders(machine, (data) => {
       kept = null;
+      folder = null;
       if (typeof data.path_vars?.[name] !== "string") return data;
 
       const value = pathVars(data)[name];
+      folder = value;
       const ruled = data.list.filter((f) => f.match?.includes(`{${name}}`)).map((f) => `the folder "${f.name}"`);
-      if (asked && (data.path_vars[name] !== asked.value || usersIn(data, name).join() !== asked.users.join())) kept = `{${name}} changed in ${FILE}${machine ? ` on ${machine}` : ""} since you were asked, so it was kept; delete it again.`;
+      if (asked && (data.path_vars[name] !== asked.value || usersIn(data, name, machine).join() !== asked.users.join())) kept = `{${name}} changed in ${FILE}${machine ? ` on ${machine}` : ""} since you were asked, so it was kept; delete it again.`;
       else if (value.includes(",") && ruled.length) kept = `{${name}} is kept: its folder, ${value}, holds a comma, and written into the rules of ${ruled.join(", ")} it would split them in two. Take it out of those rules first.`;
       if (kept) return data;
 
       const filled = replaceVar(data, name, value);
       const { [name]: _, ...others } = filled.path_vars ?? {};
       return { ...filled, path_vars: others };
-    }).then(() => {
+    }).then((stored) => {
       if (kept) notify({ title: "Variable not deleted", body: kept, level: "error" });
+      else if (stored && folder !== null && !machine) this.swapStart(name, folder);
+    });
+  }
+
+  // New space start folder names this computer's variables as a folder does, so a renamed or deleted one is written
+  //  there too, as `replaceVar` writes the folders file, and a rewrite that moves New space on another connected
+  //  machine says where in a toast.
+  /** @param {string} name @param {string} by */
+  swapStart(name, by) {
+    /** @param {unknown} start */
+    const swap = (start) => (typeof start === "string" ? start.split(`{${name}}`).join(by) : start);
+    // Asked of the file inside the queue, not of the settings read before it: a rename queued right after another
+    //  (A to B, then B to C) finds B there only once the first write is stored.
+    const write = this.saving.then(async () => {
+      const before = await readTextFile(SETTINGS_FILE).catch(() => null);
+      // A file that does not parse goes on to `writeJson`, which refuses it and says so.
+      const start = unusable(before) === null ? parsed(before).space_start : undefined;
+      if (unusable(before) === null && !String(start ?? "").includes(`{${name}}`)) return null;
+      const failure = await writeJson("settings", before, (values) => ({ ...values, ...Object.hasOwn(values, "space_start") ? { space_start: swap(values.space_start) } : {} }));
+      return { failure, moves: startMoves(start, swap(start)) };
+    });
+    this.saving = write.catch(() => null);
+    write.then(async (done) => {
+      const failure = done?.failure ?? null;
+      if (done && failure === null && done.moves.length) notify({ title: "New space moved on other machines", body: startMoved(done.moves), level: "warning" });
+      if (failure !== null) notify({ title: "Start folder not changed", body: `New space start folder still names {${name}}: ${notWritten(SETTINGS_FILE, failure)}`, level: "error" });
+      await readSettings();
     });
   }
 
@@ -1107,7 +1168,7 @@ export class SettingsDialog {
 
     this.closeVariable();
     const data = folders(machine);
-    if (setting("folder_delete") === "ask") this.variableDeleting = { name, machine, value: data.path_vars?.[name], users: usersIn(data, name) };
+    if (setting("folder_delete") === "ask") this.variableDeleting = { name, machine, value: data.path_vars?.[name], users: usersIn(data, name, machine) };
     else this.dropVariable(name, machine);
     cx.notify();
   }
@@ -1180,7 +1241,9 @@ export class SettingsDialog {
    */
   variableDeleteView(t, deleting) {
     const { name, machine, value, users } = deleting;
-    const body = users.length ? `Its folder, ${value ?? ""}, is written in its place in ${users.join(", ")}.` : "No folder or variable uses it.";
+    const start = setting("space_start"), moves = !machine && typeof value === "string" ? startMoves(start, String(start).split(`{${name}}`).join(value.replace(/(.)\/+$/, "$1"))) : [];
+    const shared = moves.length ? ` ${startMoved(moves)}` : "";
+    const body = (users.length ? `Its folder, ${value ?? ""}, is written in its place in ${users.join(", ")}.` : "No folder or variable uses it.") + shared;
     return dialogParts(t).question("variable-delete-ask", "variable-delete", {
       title: `Delete the variable {${name}}${machine ? ` on ${machine}` : ""}?`, body, keep: "Keep the variable", confirm: "Delete variable",
     }, (cx) => { this.variableDeleting = null; cx.notify(); }, (cx) => { this.variableDeleting = null; this.dropVariable(name, machine, deleting); cx.notify(); });

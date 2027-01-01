@@ -79,7 +79,7 @@ export async function restore(machine, entry, mode) {
   if (lost.length) notify({ title: `${entry.label}: no command for ${lost.join(", ")}`, body: `Those tabs open as a shell. ${CUSTOM} can add one.`, level: "warning" });
 
   // `run` names no result, so the entry leaves the archive, and the other tabs open, only once its space shows up
-  //  (see `adopt` in `sidebar.js`): a `space.new` that fails (`cannot start a terminal`) keeps it, and opens no tab in another space.
+  //  (see `adoptNew` in `rules.js`): a `space.new` that fails (`cannot start a terminal`) keeps it, and opens no tab in another space.
   /** @param {ArchivedTab} c */
   const start = (c) => ({ ...(startIn(c) ? { folder: startIn(c) } : {}), ...(argv(c) ? { argv: argv(c) } : {}) });
   const [first, ...rest] = entry.tabs;

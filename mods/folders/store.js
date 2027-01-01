@@ -289,8 +289,10 @@ export const homes = {};
 export async function expand(machine, path) {
   path = path && fillVars(path, pathVars(folders(machine)));
   if (!path?.startsWith("~")) return path;
-  homes[key(machine)] ??= (await exec("sh", ["-c", 'printf %s "$HOME"'], { on: machine })).stdout.trim();
-  return homes[key(machine)] + path.slice(1);
+  const home = homes[key(machine)] || (await exec("sh", ["-c", 'printf %s "$HOME"'], { on: machine }))?.stdout.trim();
+  // An empty home would make `~/tmp` into `/tmp`.
+  if (!home) throw new Error(`the home folder of ${machine ?? "this computer"} could not be read`);
+  return (homes[key(machine)] = home) + path.slice(1);
 }
 
 /**
@@ -304,6 +306,8 @@ export async function isFolder(machine, folder) {
 }
 
 export const JOB = "folders.job";
+// Each worktree's checkout space in the Spaces list's order, drawn or not, for the footer's New space.
+export const CHECKOUTS = "space-folders.checkouts";
 
 // Hands a menu's action to the sidebar (see `job` in `sidebar.js`).
 /** @param {Record<string, unknown>} job */
@@ -322,7 +326,7 @@ export function sidebarJob(job) {
 //  so a run that has not moved for STUCK ms is stranded: a new one takes the changes still waiting.
 const STUCK = 45000;
 /**
- * @typedef {{ change: (data: Folders) => Folders, shown: Folders }} Waiting
+ * @typedef {{ change: (data: Folders) => Folders, shown: Folders, done?: (stored: boolean) => void }} Waiting
  * @typedef {{ waiting: Waiting[], running: Promise<void> | null, moved: number, started: number }} Queue
  */
 /** @type {Record<string, Queue>} */
@@ -356,9 +360,11 @@ export async function readSettled(machine) {
   return data;
 }
 
+// Shows `change` at once and queues its write; true once the file holds it.
 /**
  * @param {string | null} machine
  * @param {(data: Folders) => Folders} change
+ * @returns {Promise<boolean>}
  */
 export function saveFolders(machine, change) {
   const shown = apply(folders(machine), [{ change, shown: folders(machine) }]);
@@ -370,10 +376,14 @@ export function saveFolders(machine, change) {
     queue = saving[key(machine)] = { waiting: queue.waiting.splice(0), running: null, moved: 0, started: queue.started };
   }
 
-  queue.waiting.push({ change, shown });
+  // Its own promise, not the run's: a change moved off a stranded run is stored by the next one.
+  /** @type {(stored: boolean) => void} */
+  let done = () => {};
+  const stored = new Promise((resolve) => { done = resolve; });
+  queue.waiting.push({ change, shown, done });
   queue.started++;
   queue.running ??= drain(machine, queue);
-  return queue.running;
+  return stored;
 }
 
 /**
@@ -384,7 +394,10 @@ async function drain(machine, queue) {
   queue.moved = Date.now();
   try {
     while (queue.waiting.length) {
-      const failure = await store(machine, queue, queue.waiting.splice(0)).catch((error) => (error instanceof Broken ? null : `${where(machine)}: ${message(error)}`));
+      const batch = queue.waiting.splice(0);
+      let stored = false;
+      const failure = await store(machine, queue, batch).then((problem) => { stored = problem === null; return problem; }, (error) => (error instanceof Broken ? null : `${where(machine)}: ${message(error)}`));
+      for (const waiting of batch) waiting.done?.(stored);
       report(`folders write ${key(machine)}`, "Folders not saved", failure);
     }
   } finally {

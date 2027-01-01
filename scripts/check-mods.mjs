@@ -416,7 +416,19 @@ const CASES = {
     host.layout = {};
     menu.input.type("new", cx);
     menu.input.emit("submit", cx);
-    expect("Typing filters the rows, and Enter takes the first left", actions.splice(0), [["space.new", undefined]]);
+    expect("Typing filters the rows, and Enter takes the first left: New space, made by the folders mod in the start folder, not by Herdr in the focused terminal's", actions.splice(0), [["folders.new", undefined]]);
+
+    herdr.sharedState.set("layout", "herdr-kai");
+    host.keys = [{ section: "global", action: "space.new", keys: "ctrl-n" }, { section: "layout:mine", action: "folders.new", keys: "ctrl-x" }, { section: "layout:herdr-kai", action: "folders.new", keys: "alt-shift-s" }];
+    const hint = () => gpui.text(gpui.byId(menu.render(), "space-new"));
+    const shown = hint();
+    host.layout = { id: "root", children: [{ id: "sidebar", hidden: true }] };
+    expect("New space's hint shows the key of what it runs: the shown layout's folders.new, not another layout's, and Herdr's space.new while the sidebar is hidden", [shown.includes("Alt") || shown.includes("⌥"), hint().includes("Ctrl+N") || hint().includes("⌃N")], [true, true]);
+    menu.input.emit("submit", cx);
+    expect("With the sidebar hidden, which holds every copy of the folders mod, New space is Herdr's own", actions.splice(0), [["space.new", undefined]]);
+    host.keys = [];
+    host.layout = {};
+    herdr.sharedState.delete("layout");
 
     menu.input.type("", cx);
     menu.render().handlers.on_key_down({ key: "2", modifiers: { platform: true } }, cx);
@@ -1858,6 +1870,116 @@ const CASES = {
     expect("With no path variables named, the help does not offer them", gpui.text(dialog.view(t)).includes("Type {"), false);
   },
 
+  async "new-space-start"() {
+    sharedState.set("space-folders", { "": { version: 4, list: [{ id: "f1", name: "work", folded: false }], folder_by_space: {}, archive: [], path_vars: { PROJECTS_DIR: "~/Projects" } } });
+    host.spaces = [];
+    host.panes = [{ pane: "p1", terminal: "t1", tab: "a", cwd: "/srv/other-project", focused: true }];
+    const folders = new Set([HOME, `${HOME}/Projects/web`]);
+    hooks.exec = (command, args) => {
+      if (command === "sh" && args[1].includes("$HOME")) return { code: 0, stdout: HOME, stderr: "" };
+      if (command === "test") return { code: folders.has(args[1]) ? 0 : 1, stdout: "", stderr: "" };
+      return command === "sh" ? null : { code: 1, stdout: "", stderr: "" };
+    };
+    const { readSettings } = await import(FOLDERS + "handoff.js");
+    const { newSpaceIn } = await import(FOLDERS + "rules.js");
+    /** @param {Record<string, unknown>} settings @param {string | null} id */
+    const made = async (settings, id = null) => {
+      files.set(SETTINGS, JSON.stringify({ version: 2, ...settings }));
+      await readSettings();
+      await newSpaceIn(null, id);
+      return actions.splice(0);
+    };
+    expect("New space in no folder starts in home, not in the focused terminal's project", await made({}), [["space.new", { machine: "", folder: HOME }]]);
+    expect("The New space start folder of Mod settings fills its path variables", await made({ space_start: "{PROJECTS_DIR}/web" }), [["space.new", { machine: "", folder: `${HOME}/Projects/web` }]]);
+    expect("A folder with no start folder and no space starts there too", await made({ space_start: "{PROJECTS_DIR}/web" }, "f1"), [["space.new", { machine: "", folder: `${HOME}/Projects/web` }]]);
+    const before = notified.length;
+    expect("A start folder that is not there makes no space", await made({ space_start: "~/gone" }), []);
+    expect("and its toast says to fix it in Mod settings", notified.slice(before).map((toast) => toast.body), [`${HOME}/gone is not a folder. Fix New space start folder in Mod settings.`]);
+    const home = hooks.exec;
+    hooks.exec = (command, args, options) => (command === "sh" && options?.on === "box" ? { code: 0, stdout: "/home/box", stderr: "" } : home(command, args, options));
+    const onBox = notified.length;
+    await newSpaceIn("box", null);
+    hooks.exec = (command, args, options) => { if (options?.on === "vm") throw new Error("vm is offline"); return home(command, args, options); };
+    await newSpaceIn("vm", null);
+    expect("On another machine the toast says to make the folder there, or that the start folder could not be read there", [actions.splice(0), notified.slice(onBox).map((toast) => toast.body)], [[], [
+      "/home/box/gone is not a folder. Fix New space start folder in Mod settings, or make ~/gone on box.",
+      "Its start folder could not be read on vm. Fix New space start folder in Mod settings, or make ~/gone on vm.",
+    ]]);
+
+    const { dialog, cx } = await settingsDialog();
+    const field = dialog.numbers.space_start;
+    field.type("~/code", cx);
+    field.emit("blur", cx);
+    await cx.settle();
+    const typed = json(SETTINGS).space_start;
+    field.type("  ", cx);
+    field.emit("blur", cx);
+    await cx.settle();
+    expect("Mod settings saves a typed start folder and refuses a blank one with a note", [typed, json(SETTINGS).space_start, dialog.settingProblems.space_start], ["~/code", "~/code", "A folder, such as ~ or ~/code."]);
+    const notes = [];
+    for (const bad of ["{PROJECT_DIR}/web", "my code", "~/code*", "~/code?", "~/code[", "~/code}", "~/{PROJECTS_DIR}", "/{PROJECTS_DIR}/web"]) {
+      field.type(bad, cx);
+      field.emit("blur", cx);
+      await cx.settle();
+      notes.push([json(SETTINGS).space_start, dialog.settingProblems.space_start]);
+    }
+    expect("A start folder with an unknown variable, no ~ or / at its start, a *, ? or [, a stray brace or a variable past its start is refused with a note, and nothing is saved", notes, [
+      ["~/code", "{PROJECT_DIR} is not a path variable: add it in Mod settings, Path variables."],
+      ["~/code", "Start the folder with ~, / and a name, or a path variable, with no *, ?, [ or stray brace, e.g. ~/code."],
+      ["~/code", "Start the folder with ~, / and a name, or a path variable, with no *, ?, [ or stray brace, e.g. ~/code."],
+      ["~/code", "Start the folder with ~, / and a name, or a path variable, with no *, ?, [ or stray brace, e.g. ~/code."],
+      ["~/code", "Start the folder with ~, / and a name, or a path variable, with no *, ?, [ or stray brace, e.g. ~/code."],
+      ["~/code", "Start the folder with ~, / and a name, or a path variable, with no *, ?, [ or stray brace, e.g. ~/code."],
+      ["~/code", "Use a variable only at the start of the folder, e.g. {CODE}/web."],
+      ["~/code", "Use a variable only at the start of the folder, e.g. {CODE}/web."],
+    ]);
+  },
+
+  async "new-space-inbox"() {
+    sharedState.set("space-folders", { "": { version: 4, list: [{ id: "f1", name: "work", folded: false, path: "~/Projects/web" }, { id: "f2", name: "api", folded: false, path: "~/Projects/api" }], folder_by_space: { s1: "f1" }, archive: [], path_vars: {} } });
+    host.spaces = [{ id: "s1", name: "web", active: true, machine: null, tabs: [] }];
+    host.panes = [];
+    hooks.exec = (command, args) => {
+      if (command === "sh" && args[1].includes("$HOME")) return { code: 0, stdout: HOME, stderr: "" };
+      if (command === "test") return { code: [`${HOME}/Projects/web`, `${HOME}/Projects/api`, HOME].includes(args[1]) ? 0 : 1, stdout: "", stderr: "" };
+      return command === "sh" ? null : { code: 1, stdout: "", stderr: "" };
+    };
+    const { default: Spaces } = await import(FOLDERS + "main.js");
+    host.props = { footer: true };
+    /** @param {string} shown @param {string} command */
+    const footerGets = async (shown, command = "folders.new") => {
+      host.layout = { id: "root", children: [{ id: "sidebar-lists", active: shown }] };
+      host.commands.push(command);
+      new Spaces().init({}, gpui.context());
+      await tick();
+      return actions.splice(0);
+    };
+    expect("With the Spaces list shown, the footer leaves New space to it", await footerGets("lists"), []);
+    expect("With the inbox shown, the footer makes the new space in the front space's folder", await footerGets("inbox"), [["space.new", { machine: "", folder: `${HOME}/Projects/web` }]]);
+    expect("and leaves the folders mod's other commands to the Spaces list", await footerGets("inbox", "folders.next"), []);
+    const folders = /** @type {any} */ (sharedState.get("space-folders"))[""];
+    sharedState.set("space-folders", { "": { ...folders, folder_by_space: { s1: "f2" } } });
+    expect("The front space's folder is worked out at the press, so a change made while the inbox hid the list counts",
+      await footerGets("inbox"), [["space.new", { machine: "", folder: `${HOME}/Projects/api` }]]);
+    // The worktree below was not made by the press before, so nothing waits to be filed.
+    sharedState.delete("space-folders.new");
+    host.spaces = [{ id: "s1", name: "web", active: false, machine: null, tabs: [] }, { id: "w1", name: "web-fix", active: true, machine: null, tabs: [] }];
+    sharedState.set("space-folders.checkouts", { w1: "s1" });
+    expect("A worktree in front gets the new space in its checkout's folder, the one the list draws it in",
+      await footerGets("inbox"), [["space.new", { machine: "", folder: `${HOME}/Projects/api` }]]);
+    sharedState.set("space-folders.checkouts", {});
+    expect("A front space in no folder gets the new space in the start folder", await footerGets("inbox"), [["space.new", { machine: "", folder: HOME }]]);
+    host.spaces = [];
+    expect("With no space at all, the footer makes one in the start folder", await footerGets("inbox"), [["space.new", { machine: "", folder: HOME }]]);
+
+    sharedState.set("space-folders", { "": { ...folders, folder_by_space: { s1: "f1" } } });
+    host.spaces = [{ id: "s1", name: "web", active: true, machine: null, tabs: [] }];
+    const first = await footerGets("inbox");
+    host.spaces = [{ id: "s1", name: "web", active: false, machine: null, tabs: [] }, { id: "s2", name: "web 2", active: true, machine: null, tabs: [] }];
+    const web = [["space.new", { machine: "", folder: `${HOME}/Projects/web` }]];
+    expect("A second press before the list opens files the first new space in its folder, so the next starts there too", [first, await footerGets("inbox")], [web, web]);
+  },
+
   async "path-variables"() {
     const vars = { PROJECTS_DIR: "~/Projects", CLIENTS: "{PROJECTS_DIR}/clients", LOOP: "{LOOP}/x" };
     sharedState.set("space-folders", { "": { version: 4, list: [{ id: "f1", name: "work", folded: false }], folder_by_space: {}, archive: [], path_vars: vars } });
@@ -2078,6 +2200,16 @@ const CASES = {
     });
     expect("The sidebar shares its folders in the order it draws them, a housed machine's inside the folder taking it in, and the folder each space is drawn in: a worktree, folded or not, its checkout's, another machine's space its own folder, else the folder taking the machine in",
       named, { order: ["work", "lab", "home"], of: { s1: "home", s5: "home", s4: "home", s2: "work", s3: "", "vm/r1": "work", "vm/r2": "lab" } });
+
+    // The footer's map: each worktree to its checkout, folded or not, another machine's included.
+    /** @param {string} id @param {Partial<Record<string, any>>} more */
+    const remote = (id, more = {}) => row(id, { w: { id, machine: "vm", name: id, tabs: [] }, ...more });
+    bar.ordered = () => [row("s1", { kids: 2, under: ["s5"] }), row("s4", { tree: "└─" }), row("s2"), remote("vm/r1", { kids: 1 }), remote("vm/w2", { tree: "└─" }), row("s3")];
+    bar.shareCheckouts();
+    const shared = sharedState.get("space-folders.checkouts");
+    expect("Each worktree's checkout is shared, folded or not, another machine's too", shared, { s5: "s1", s4: "s1", "vm/w2": "vm/r1" });
+    bar.shareCheckouts();
+    expect("An unchanged map is not shared again", sharedState.get("space-folders.checkouts") === shared, true);
   },
 
   async "folder-groups"() {
@@ -2112,15 +2244,40 @@ const CASES = {
     });
     bar.view(t);
     expect("With every other machine housed, the list shares its folders", sharedState.get("space.folders")?.order, ["work", "lab", "home"]);
+    expect("and, with no machine header, each worktree's checkout for the footer", sharedState.get("space-folders.checkouts"), { w1: "s1" });
     host.spaces = [...host.spaces, space("box/r1", { machine: "box" })];
     bar.machines = [...bar.machines, { name: "box", state: "connected" }];
     bar.shown.add("box/r1");
     bar.view(t);
     expect("The Spaces list shares its folders in drawn order, a housed machine's inside the folder taking it in, and each space's folder, a folded worktree's included",
       sharedState.get("space.folders"), { order: ["work", "lab", "home", "dock"], of: { s1: "work", w1: "work", s2: "home", s3: "", "vm/r1": "lab", "box/r1": "dock" } });
+    expect("and, for the footer, the checkout each worktree is drawn under, a folded one's included", sharedState.get("space-folders.checkouts"), { w1: "s1" });
     const written = sharedState.get("space.folders");
     bar.view(t);
     expect("An unchanged list is not shared again", sharedState.get("space.folders") === written, true);
+
+    // A worktree made while the inbox hides the list: the list's timer shares its checkout with no draw.
+    host.spaces = [...host.spaces, space("w2")];
+    bar.repos.git['[null,"/w/w2"]'] = { name: "r", branch: "c", ahead: 0, behind: 0, repo, linked: true };
+    // Only the share is checked here: the timer's other steps (closing, joining, git reads) have their own cases.
+    Object.assign(bar, { closed() {}, join() {} });
+    bar.repos.due = () => new Set();
+    const timer = gpui.context();
+    bar.checkNew(timer);
+    expect("The list's timer shares a new worktree's checkout while the list is not drawn, and still redraws the list for it", [sharedState.get("space-folders.checkouts"), timer.notified > 0], [{ w1: "s1", w2: "s1" }, true]);
+    // A worktree listed before its git came in (the list's wait ran out) becomes one a pass later, with no new space.
+    host.spaces = [...host.spaces, space("w4")];
+    bar.shown.add("w4");
+    bar.checkNew(gpui.context());
+    bar.repos.git['[null,"/w/w4"]'] = { name: "r", branch: "d", ahead: 0, behind: 0, repo, linked: true };
+    bar.checkNew(gpui.context());
+    expect("and shares a worktree's checkout once its git comes in, with no new space", sharedState.get("space-folders.checkouts"), { w1: "s1", w2: "s1", w4: "s1" });
+    const listed = host.spaces;
+    let reads = 0;
+    Object.defineProperty(host, "spaces", { configurable: true, enumerable: true, get() { reads++; return listed; }, set(v) { Object.defineProperty(host, "spaces", { configurable: true, enumerable: true, writable: true, value: v }); } });
+    bar.checkNew(gpui.context());
+    expect("A pass of the list's timer reads the spaces once", reads, 1);
+    Object.defineProperty(host, "spaces", { configurable: true, enumerable: true, writable: true, value: listed });
 
     /** @param {string} address @param {string} space */
     const agent = (address, space) => ({ address, space, space_name: space, status: "idle", app: "claude-code", tab: `c-${address}`, seq: 1 });
@@ -2562,14 +2719,214 @@ const CASES = {
 
     start({});
     sharedState.set("space-folders.new", { machine: null, id: "f2", before: ["s1"], until: Number.MAX_SAFE_INTEGER });
-    bar.adopt(host.spaces, 0);
+    (await import(FOLDERS + "rules.js")).adoptNew(host.spaces, 0);
     expect("A new space made in a folder is stored in folder_by_space", await stored(), { s2: "f2" });
+
+    start({});
+    sharedState.set("space-folders.new", { machine: null, id: null, before: ["s1"], until: Number.MAX_SAFE_INTEGER });
+    host.spaces = [{ ...host.spaces[0], active: false }, { ...host.spaces[1], active: true }];
+    Object.assign(bar, { known: new Set(["s1"]), front: { id: "s1", machine: null, folder: "f1", near: null }, coming: {} });
+    sharedState.set("space-folders.made", null);
+    (await import(FOLDERS + "rules.js")).adoptNew(host.spaces, 0);
+    actions.splice(0);
+    // The list's next check, which finds the record already taken by the footer.
+    bar.join(host.spaces, 0);
+    expect("A space made outside folders that the footer filed before the list saw it stays outside folders", [await stored(), actions.filter((a) => a[0] === "space.move")], [{}, []]);
+
+    start({});
+    sharedState.set("space-folders.new", { machine: null, id: null, before: ["s1"], until: Number.MAX_SAFE_INTEGER });
+    sharedState.set("space-folders.made", null);
+    // Only the order of filing and joining is checked here: the pass's other steps have their own cases.
+    Object.assign(bar, { repos: { due: () => new Set(), refreshGit() {} }, shareCheckouts() {}, closed() {}, shown: new Set(["s1"]), born: {}, seen: [], known: new Set(["s1"]), front: { id: "s1", machine: null, folder: "f1", near: null }, coming: {} });
+    actions.splice(0);
+    bar.checkOnce(gpui.context());
+    expect("A space made outside folders that the list's own pass finds first stays outside folders too", [await stored(), actions.filter((a) => a[0] === "space.move")], [{}, []]);
 
     const { agentSession } = await import(FOLDERS + "sessions.js");
     const chats = [{ id: "ses-1", directory: "/w", title: "fix bug" }, { id: "ses-2", directory: "/w", title: "other" }];
     hooks.exec = (command, args) => (command === "sh" && args[1].startsWith("pid=$1") ? { code: 0, stdout: "6\n-\n", stderr: "" } : { code: 0, stdout: JSON.stringify(chats), stderr: "" });
     hooks.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: 5, foreground: { pid: 6, name: "opencode", argv: ["opencode"], cwd: "/w" }, cwd: "/w", title: "OC | fix bug", status: { app: "opencode" } }), stderr: "" });
     expect("OpenCode's chat is found by the title after its title_prefix", (await agentSession(null, "t1"))?.session, "ses-1");
+  },
+
+  async "start-after-stranded-save"() {
+    const { FOLDERS_FILE } = herdr;
+    const start = { version: 4, folder_by_space: {}, archive: [], list: [], path_vars: { PROJECTS_DIR: "~/Projects" } };
+    files.set(FOLDERS_FILE, JSON.stringify(start));
+    sharedState.set("space-folders", { "": start });
+    files.set(SETTINGS, JSON.stringify({ version: 2, space_start: "{PROJECTS_DIR}/web" }));
+    const { readSettings } = await import(FOLDERS + "handoff.js");
+    await readSettings();
+    const { saveFolders } = await import(FOLDERS + "store.js");
+    const { dialog, cx } = await settingsDialog({ version: 2 });
+    dialog.section = "Path variables";
+    // A save whose read never settles, as a reload strands it.
+    hooks.afterRead = () => new Promise(() => {});
+    saveFolders(null, (data) => data);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    hooks.afterRead = null;
+    dialog.editVariable("PROJECTS_DIR", cx);
+    dialog.variableName.set_value("CODE");
+    click(dialog.view(t), "variable-save", cx);
+    const realNow = Date.now;
+    Date.now = () => realNow() + 46000;
+    saveFolders(null, (data) => data);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    Date.now = realNow;
+    expect("A rename held behind a stranded save reaches New space start folder once the next save stores it", [json(FOLDERS_FILE).path_vars, json(SETTINGS).space_start], [{ CODE: "~/Projects" }, "{CODE}/web"]);
+  },
+
+  async "start-broken-folders"() {
+    const { FOLDERS_FILE } = herdr;
+    const local = { version: 4, folder_by_space: {}, archive: [], list: [], path_vars: { PROJECTS_DIR: "~/Projects" } };
+    files.set(FOLDERS_FILE, JSON.stringify(local));
+    sharedState.set("space-folders", { "": local });
+    files.set(SETTINGS, JSON.stringify({ version: 2, space_start: "{PROJECTS_DIR}/web" }));
+    const { readSettings } = await import(FOLDERS + "handoff.js");
+    await readSettings();
+    const { dialog, cx } = await settingsDialog({ version: 2 });
+    dialog.section = "Path variables";
+    // A hand edit with a typo made after the dialog read the file.
+    files.set(FOLDERS_FILE, "{ hand edit with a typo");
+    const before = notified.length;
+    dialog.editVariable("PROJECTS_DIR", cx);
+    dialog.variableName.set_value("CODE");
+    click(dialog.view(t), "variable-save", cx);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect("A rename refused because the folders file does not parse leaves the file and New space start folder as they were", [files.get(FOLDERS_FILE), json(SETTINGS).space_start, notified.slice(before).map((toast) => toast.title)],
+      ["{ hand edit with a typo", "{PROJECTS_DIR}/web", ["Folders not saved"]]);
+  },
+
+  async "start-empty-home"() {
+    sharedState.set("space-folders", { "": { version: 4, list: [], folder_by_space: {}, archive: [], path_vars: {} } });
+    host.spaces = [];
+    host.panes = [];
+    hooks.exec = (command, args) => {
+      if (command === "sh" && args[1].includes("$HOME")) return { code: 0, stdout: "", stderr: "" };
+      if (command === "test") return { code: args[1] === "/tmp" ? 0 : 1, stdout: "", stderr: "" };
+      return command === "sh" ? null : { code: 1, stdout: "", stderr: "" };
+    };
+    const { readSettings } = await import(FOLDERS + "handoff.js");
+    const { newSpaceIn } = await import(FOLDERS + "rules.js");
+    files.set(SETTINGS, JSON.stringify({ version: 2, space_start: "~/tmp" }));
+    await readSettings();
+    const before = notified.length;
+    await newSpaceIn(null, null);
+    expect("An empty home makes no space in /tmp for ~/tmp, and says the start folder could not be read", [actions.splice(0), notified.slice(before).map((toast) => toast.body)],
+      [[], ["Its start folder could not be read. Fix New space start folder in Mod settings."]]);
+  },
+
+  async "path-variables-start"() {
+    const { FOLDERS_FILE, remoteFiles } = herdr;
+    const local = { version: 4, folder_by_space: {}, archive: [], list: [], path_vars: { PROJECTS_DIR: "~/Projects" } };
+    const box = { version: 4, folder_by_space: {}, archive: [], list: [], path_vars: { PROJECTS_DIR: "/srv" } };
+    files.set(FOLDERS_FILE, JSON.stringify(local));
+    remoteFiles.set("box", JSON.stringify(box));
+    herdr.host.machines = [{ name: null, layout: "ready" }, { name: "box", layout: "ready" }];
+    sharedState.set("space-folders", { "": local, box });
+    files.set(SETTINGS, JSON.stringify({ version: 2, space_start: "{PROJECTS_DIR}/web" }));
+    const { readSettings } = await import(FOLDERS + "handoff.js");
+    await readSettings();
+    const { dialog, cx } = await settingsDialog({ version: 2 });
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
+    dialog.section = "Path variables";
+
+    click(dialog.view(t), "variable-machine-box", cx);
+    dialog.editVariable("PROJECTS_DIR", cx);
+    dialog.variableName.set_value("CODE");
+    click(dialog.view(t), "variable-save", cx);
+    await settled();
+    const renamed = json(SETTINGS).space_start;
+    dialog.editVariable("CODE", cx);
+    dialog.variableName.set_value("PROJECTS_DIR");
+    click(dialog.view(t), "variable-save", cx);
+    await settled();
+    dialog.editVariable("PROJECTS_DIR", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    const question = gpui.text(dialog.view(t));
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    await settled();
+    expect("Renaming or deleting another machine's variable of the same name leaves New space start folder, which is this computer's, alone",
+      [renamed, JSON.parse(remoteFiles.get("box") ?? "null")?.path_vars, question.includes("New space start folder"), json(SETTINGS).space_start], ["{PROJECTS_DIR}/web", {}, false, "{PROJECTS_DIR}/web"]);
+
+    dialog.variableMachine = "";
+    let edits = 0;
+    hooks.afterRead = () => { files.set(FOLDERS_FILE, JSON.stringify({ ...local, list: [{ id: "f1", name: `hand ${++edits}`, folded: false }] })); };
+    const unsaved = notified.length;
+    dialog.editVariable("PROJECTS_DIR", cx);
+    dialog.variableName.set_value("CODE");
+    click(dialog.view(t), "variable-save", cx);
+    await settled();
+    const notRenamed = json(SETTINGS).space_start;
+    files.set(SETTINGS, JSON.stringify({ version: 2, space_start: "{PROJECTS_DIR}/web", folder_delete: "now" }));
+    await readSettings();
+    dialog.editVariable("PROJECTS_DIR", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    await settled();
+    hooks.afterRead = null;
+    expect("A rename or a delete whose folders file could not be written leaves New space start folder naming the variable",
+      [json(FOLDERS_FILE).path_vars, notRenamed, json(SETTINGS).space_start, notified.slice(unsaved).map((toast) => toast.title)], [{ PROJECTS_DIR: "~/Projects" }, "{PROJECTS_DIR}/web", "{PROJECTS_DIR}/web", ["Folders not saved"]]);
+
+    sharedState.set("space-folders", { ...sharedState.get("space-folders"), "": json(FOLDERS_FILE) });
+    files.set(SETTINGS, "{ broken");
+    const broken = notified.length;
+    dialog.editVariable("PROJECTS_DIR", cx);
+    dialog.variableName.set_value("CODE");
+    click(dialog.view(t), "variable-save", cx);
+    await settled();
+    expect("A start folder that could not be rewritten says so in a toast, and the settings file is left as it was",
+      [json(FOLDERS_FILE).path_vars, files.get(SETTINGS), notified.slice(broken).map((toast) => toast.title)], [{ CODE: "~/Projects" }, "{ broken", ["Start folder not changed"]]);
+
+    /** @param {Record<string, string>} vars @param {string} start @param {string} [remove] */
+    const onBox = async (vars, start, remove = "ask") => {
+      const boxVars = { ...box, path_vars: vars };
+      remoteFiles.set("box", JSON.stringify(boxVars));
+      sharedState.set("space-folders", { "": json(FOLDERS_FILE), box: boxVars });
+      files.set(SETTINGS, JSON.stringify({ version: 2, space_start: start, folder_delete: remove }));
+      await readSettings();
+      return notified.length;
+    };
+    const toasts = (from) => notified.slice(from).map((toast) => toast.body);
+
+    await onBox({ CODE: "/srv" }, "{CODE}/web");
+    dialog.editVariable("CODE", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    const shared = gpui.text(dialog.view(t));
+    click(dialog.view(t), "variable-delete-keep", cx);
+    expect("Deleting this computer's variable that New space start folder names says, before it deletes, where New space will start on each connected machine it moves",
+      shared.includes("New space start folder is one setting for every machine, so on box New space will start in ~/Projects/web instead of /srv/web."), true);
+
+    let warned = await onBox({ CODE: "/srv" }, "{CODE}/web");
+    dialog.editVariable("CODE", cx);
+    dialog.variableName.set_value("APPS");
+    click(dialog.view(t), "variable-save", cx);
+    await settled();
+    expect("Renaming it to a name box lacks says in a toast that New space there makes no space",
+      [json(SETTINGS).space_start, toasts(warned)], ["{APPS}/web", ["New space start folder is one setting for every machine, so on box New space will make no space, since {APPS}/web has no folder there."]]);
+
+    warned = await onBox({ APPS: "/srv/apps", CODE: "/srv/code" }, "{APPS}/web");
+    dialog.editVariable("APPS", cx);
+    dialog.variableName.set_value("CODE");
+    click(dialog.view(t), "variable-save", cx);
+    await settled();
+    expect("Renaming it to a name box has with another folder says where New space there moves",
+      toasts(warned), ["New space start folder is one setting for every machine, so on box New space will start in /srv/code/web instead of /srv/apps/web."]);
+
+    warned = await onBox({ CODE: "/srv/code" }, "{CODE}/web", "now");
+    dialog.editVariable("CODE", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    await settled();
+    expect("Deleting it with no question says the same in a toast",
+      [json(SETTINGS).space_start, toasts(warned)], ["~/Projects/web", ["New space start folder is one setting for every machine, so on box New space will start in ~/Projects/web instead of /srv/code/web."]]);
+
+    files.set(FOLDERS_FILE, JSON.stringify({ ...local, path_vars: { BASE: "~/b", CODE: "{BASE}/code" } }));
+    await onBox({ CODE: "/srv/code" }, "{CODE}/web");
+    dialog.editVariable("CODE", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    const nested = gpui.text(dialog.view(t));
+    click(dialog.view(t), "variable-delete-keep", cx);
+    expect("A deleted variable built on another is written as it is, so the question says box, which lacks that other one, makes no space",
+      nested.includes("on box New space will make no space, since {BASE}/code/web has no folder there."), true);
   },
 
   async "path-variables-dialog"() {
@@ -2581,6 +2938,9 @@ const CASES = {
     };
     files.set(FOLDERS_FILE, JSON.stringify(start));
     sharedState.set("space-folders", { "": start });
+    files.set(SETTINGS, JSON.stringify({ version: 2, space_start: "{PROJECTS_DIR}/web" }));
+    const { readSettings } = await import(FOLDERS + "handoff.js");
+    await readSettings();
     const { dialog, cx } = await settingsDialog({ version: 2 });
     const written = async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -2603,6 +2963,13 @@ const CASES = {
     expect("A rename is written into the folder's start folder and rules and into the variable that used it", await written(), {
       path: "{CODE}/web", match: "{CODE}/web, api", vars: { CLIENTS_DIR: "{CODE}/clients", WORK: "{HOME_DIR}/work", CODE: "~/Projects" },
     });
+    expect("and into New space start folder", json(SETTINGS).space_start, "{CODE}/web");
+    dialog.swapStart("CODE", "{ONE}");
+    dialog.swapStart("ONE", "{TWO}");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect("Two renames queued at once, CODE to ONE then ONE to TWO, both reach New space start folder", json(SETTINGS).space_start, "{TWO}/web");
+    dialog.swapStart("TWO", "{CODE}");
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const before = files.get(FOLDERS_FILE);
     /** @param {string} name @param {string} folder */
@@ -2623,11 +2990,12 @@ const CASES = {
     dialog.editVariable("CODE", cx);
     click(dialog.view(t), "variable-delete", cx);
     expect("Delete asks first, naming the folders and variables that use it", gpui.text(dialog.view(t)),
-      'Delete the variable {CODE}? | Its folder, ~/Projects, is written in its place in the folder "web", {CLIENTS_DIR}. | Keep the variable | Delete variable');
+      'Delete the variable {CODE}? | Its folder, ~/Projects, is written in its place in the folder "web", {CLIENTS_DIR}, New space start folder. | Keep the variable | Delete variable');
     click(dialog.view(t), "variable-delete-confirm", cx);
     expect("A deleted variable's folder is written where it was used", await written(), {
       path: "~/Projects/web", match: "~/Projects/web, api", vars: { CLIENTS_DIR: "~/Projects/clients", WORK: "{HOME_DIR}/work" },
     });
+    expect("New space start folder included", json(SETTINGS).space_start, "~/Projects/web");
 
     const typed = json(FOLDERS_FILE);
     files.set(FOLDERS_FILE, JSON.stringify({ ...typed, path_vars: { ...typed.path_vars, SLASHED: "/srv/", BUILD: "{SLASHED}/build" } }));
@@ -2708,10 +3076,13 @@ const CASES = {
     handEdit((data) => ({ ...data, list: [{ ...data.list[0], path: "{GHOST}/a" }], path_vars: { ...data.path_vars, GHOST: "/ghost" } }));
     const { GHOST: _, ...withoutGhost } = json(FOLDERS_FILE).path_vars;
     files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), path_vars: withoutGhost }));
+    files.set(SETTINGS, JSON.stringify({ ...json(SETTINGS), space_start: "{GHOST}/s" }));
+    await readSettings();
     dialog.editVariable("GHOST", cx);
     click(dialog.view(t), "variable-delete", cx);
     click(dialog.view(t), "variable-delete-confirm", cx);
-    expect("Deleting a variable already removed from the file by hand leaves its uses as they are", (await written()).path, "{GHOST}/a");
+    expect("Deleting a variable already removed from the file by hand leaves its uses as they are, New space start folder included",
+      [(await written()).path, json(SETTINGS).space_start], ["{GHOST}/a", "{GHOST}/s"]);
 
     files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), path_vars: { ...json(FOLDERS_FILE).path_vars, HAND: "/hand" } }));
     dialog.editVariable(null, cx);

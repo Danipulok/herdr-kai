@@ -27,7 +27,7 @@ export const oldRemoteFiles = new Map();
  * @type {{
  *   afterRead: (() => Promise<void> | void) | null,
  *   beforeSh: ((home: string) => void) | null,
- *   exec: ((command: string, args: string[]) => Reply | Promise<Reply> | null) | null,
+ *   exec: ((command: string, args: string[], options: { on?: string | null }) => Reply | Promise<Reply> | null) | null,
  *   hc: ((args: string[]) => Reply | null) | null,
  * }}
  */
@@ -119,10 +119,10 @@ export async function exec(command, args, options = {}) {
  * @type {{
  *   platform: string, active: boolean, window: Record<string, any>, commands: string[], props: Record<string, any>, agents: Record<string, any>[], terminals: Record<string, any>[],
  *   known: { key: string, name: string, installed: boolean }[], updates: { app: { ready: boolean } }, spaces: Record<string, any>[],
- *   order: string[], panes: Record<string, any>[], layout: Record<string, any>,
+ *   order: string[], panes: Record<string, any>[], layout: Record<string, any>, keys: { section: string, action: string, keys: string }[],
  * }}
  */
-export const host = { platform: "linux", active: true, window: {}, commands: [], props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, machines: [], pick: null, spaces: [], order: [], panes: [], layout: {} };
+export const host = { platform: "linux", active: true, window: {}, commands: [], props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, machines: [], pick: null, spaces: [], order: [], panes: [], layout: {}, keys: [] };
 /** @type {unknown[]} */
 export const opened = [];
 /** @type {string[]} */
@@ -142,7 +142,7 @@ export const terminals = () => host.terminals;
 export const layout = () => host.layout;
 export const focused = () => null;
 export const settings = () => ({});
-export const keys = () => [];
+export const keys = () => host.keys;
 export const updates = () => host.updates;
 export const pickFolder = async () => (host.pick ? host.pick() : null);
 export const playSound = () => null;
