@@ -7,7 +7,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, terminals, agents, props, run, theme, home, layout } from "herdr";
-import { stateTheme } from "./state-colors.js";
+import { alpha, stateTheme } from "./state-colors.js";
 import { namer } from "./name.js";
 import { ownStatus, subAgents, treeStatus } from "./tree.js";
 import { inside } from "./hover.js";
@@ -108,7 +108,7 @@ export default class PaneHead extends View {
       .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
       .when(st === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       // The same marks as the agents list and tabs.
-      .when(st === "blocked", (el) => el.child(div().size(14).flex_none().rounded(4).bg(/** @type {import("gpui-kit").Color} */ (t.blocked + "26")).text_size(11).font_bold().text_color(t.blocked).flex().items_center().justify_center().accessibility_label("Needs you").child("!")))
+      .when(st === "blocked", (el) => el.child(div().size(14).flex_none().rounded(4).bg(alpha(t.blocked, "26")).text_size(11).font_bold().text_color(t.blocked).flex().items_center().justify_center().accessibility_label("Needs you").child("!")))
       .when(st === "done" && !settled(p), (el) => el.child(div().size(7).flex_none().rounded_full().bg(t.done)))
       .when(this.hovered, (el) => el.child(h_flex().flex_none().gap(4).items_center()
         .child(this.button(t, `ph-r-${pane}`, "mods/pane-head/split-right.svg", "Split right", () => run("pane.split", { direction: "right", pane })))

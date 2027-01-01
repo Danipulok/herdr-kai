@@ -1298,20 +1298,18 @@ const CASES = {
     const { default: Spaces } = await import(FOLDERS + "main.js");
     host.props = { footer: true };
     const spaces = new Spaces();
-    /** @type {((cx: any) => void)[]} */
+    /** @type {((cx: any) => unknown)[]} */
     const ticks = [];
     const footerCx = gpui.context();
-    footerCx.timer.every = (/** @type {number} */ _ms, /** @type {(cx: any) => void} */ tick) => { ticks.push(tick); return { cancel() {} }; };
+    footerCx.timer.every = (/** @type {number} */ _ms, /** @type {(cx: any) => unknown} */ tick) => { ticks.push(tick); return { cancel() {} }; };
     spaces.init({}, footerCx);
     spaces.render();
     expect("The folders mod shares the Colors settings", sharedState.get("state.colors"), { working: "theme", waiting: "#112233", done: "ansi2", idle: "theme", background: "ansi6" });
     files.set(SETTINGS, JSON.stringify({ version: 2, color_waiting: "#ff00ff", color_done: "ansi2", color_background: "ansi6" }));
-    await readSettings();
-    for (const tick of ticks) tick(footerCx);
+    for (const tick of ticks) await tick(footerCx);
     const edited = sharedState.get("state.colors").waiting;
     files.set(SETTINGS, JSON.stringify({ version: 2, color_waiting: "#112233", color_done: "ansi2", color_background: "ansi6" }));
-    await readSettings();
-    for (const tick of ticks) tick(footerCx);
+    for (const tick of ticks) await tick(footerCx);
     expect("The footer alone, as under the inbox, shares a colour edited in the file without a redraw", edited, "#ff00ff");
     /** @type {any} */
     let drawn = null;
@@ -1356,6 +1354,17 @@ const CASES = {
     bar.init({}, { spawn() {} });
     const dot = [...gpui.walk(gpui.byId(bar.render(), "tab-a"))].some((el) => el.props?.bg === "theme.ansi2");
     expect("The agent list, the pane header and the tab bar paint the set colours", [count, mark, dot], [["theme.ansi6", "theme.ansi6"], true, true]);
+    const coloursBefore = sharedState.get("state.colors");
+    sharedState.set("state.colors", { waiting: "#11223380" });
+    host.panes = [{ pane: "p2", terminal: "t2", tab: "b", title: "pi", name: null, cwd: `${HOME}/project`, program: { key: "pi", name: "Pi", agent: true }, status: "blocked", focused: true, zoomed: false }];
+    host.terminals = [{ address: "t2", labels: {} }];
+    host.props = { pane: "p2" };
+    const headTint = [...gpui.walk(head.render())].find((el) => String(el.props?.bg ?? "").startsWith("#112233"))?.props?.bg;
+    host.agents = [{ address: "t1", tab: "a", status: "blocked" }];
+    host.terminals = [{ address: "t1", labels: {} }];
+    const barTint = [...gpui.walk(gpui.byId(bar.render(), "tab-a"))].find((el) => String(el.props?.bg ?? "").startsWith("#112233"))?.props?.bg;
+    sharedState.set("state.colors", coloursBefore);
+    expect("A Waiting colour with its own alpha is tinted by scaling that alpha, not by two more digits", [headTint, barTint], ["#11223313", "#11223313"]);
     const { stateTheme } = await import(FOLDERS + "state-colors.js");
     const stored = sharedState.get("state.colors");
     sharedState.set("state.colors", { working: "#445566", background: "theme", idle: "#778899" });

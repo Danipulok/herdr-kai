@@ -4,7 +4,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, agents, terminals, focused, run, openOverlay, theme, window, layout, settings, nextCommand } from "herdr";
-import { stateTheme } from "./state-colors.js";
+import { alpha, stateTheme } from "./state-colors.js";
 import { namer } from "./name.js";
 import { ownStatus, subAgents, treeStatus } from "./tree.js";
 
@@ -41,7 +41,7 @@ function awake() {
 
 // "Needs you", drawn as the agents list and pane headers draw it.
 /** @param {Theme} t */
-const blockedMark = (t) => div().size(14).flex_none().rounded(4).bg(/** @type {import("gpui-kit").Color} */ (t.blocked + "26")).text_size(11).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+const blockedMark = (t) => div().size(14).flex_none().rounded(4).bg(alpha(t.blocked, "26")).text_size(11).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
 /**
  * @param {Theme} t
  * @param {string} s

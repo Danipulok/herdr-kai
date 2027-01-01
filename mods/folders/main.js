@@ -3,7 +3,7 @@
 import { View } from "gpui-kit";
 import { props, theme } from "herdr";
 import { readingOnce, setShared, shared } from "./store.js";
-import { recordFailures, setting, settingsKnown } from "./handoff.js";
+import { readSettings, recordFailures, setting, settingsKnown } from "./handoff.js";
 import { STATE_COLORS, STATE_SLOTS, stateTheme } from "./state-colors.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { DeleteDialog, EditDialog, UpdateDialog } from "./dialogs.js";
@@ -58,7 +58,7 @@ export default class Spaces extends View {
     /** @type {Screen} */
     this.screen = screenOf(cx);
     // Under the inbox only the footer is mounted, and it redraws on no setting change.
-    cx.timer.every(3000, () => readingOnce(shareStateColors));
+    cx.timer.every(3000, () => readSettings().then(() => readingOnce(shareStateColors)));
   }
 
   render() {

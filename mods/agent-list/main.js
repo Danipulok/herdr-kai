@@ -4,13 +4,12 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, spaces, focused, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, hc } from "herdr";
-import { stateTheme } from "./state-colors.js";
+import { alpha, stateTheme } from "./state-colors.js";
 import { FinishAlerts } from "./finish.js";
 import { providerOf } from "./providers/index.js";
 import { namer } from "./name.js";
 import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { BUSY, busyAgents, recordFailures, spaceFolders } from "./handoff.js";
-import { alpha } from "./color.js";
 import { inside } from "./hover.js";
 
 /** @typedef {import("gpui-kit").Context} Context */

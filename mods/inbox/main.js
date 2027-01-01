@@ -6,7 +6,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, run, hc, notify, theme, shared, setShared, setAgentOrder, nextCommand, settings, layout } from "herdr";
-import { stateTheme } from "./state-colors.js";
+import { alpha, stateTheme } from "./state-colors.js";
 import { namer } from "./name.js";
 import { MARK } from "./colors.js";
 import { inside } from "./hover.js";
@@ -569,7 +569,7 @@ export default class Inbox extends View {
           ? pill(t.working, svg("mods/workspace-chrome/spinner.svg").size(16).flex_none().text_color(t.working).spin(900),
             "Working", started(a) > 0 && started(a) < Infinity ? took(started(a), now) : null)
           : st === "blocked"
-            ? pill(t.blocked, div().size(14).flex_none().rounded(4).bg(fade(t.blocked, "26")).text_size(11).font_bold().flex().items_center().justify_center().child("!"), "Needs you")
+            ? pill(t.blocked, div().size(14).flex_none().rounded(4).bg(alpha(t.blocked, "26")).text_size(11).font_bold().flex().items_center().justify_center().child("!"), "Needs you")
             : st === "done"
               ? pill(t.done, svg("mods/workspace-chrome/circle-check.svg").size(16).flex_none().text_color(t.done), "Done")
               : div().id(`state-${a.address}`).flex_none().child(since(a) > 0 ? ago(since(a), now) : "");
