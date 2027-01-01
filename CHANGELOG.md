@@ -1,5 +1,33 @@
 # Changelog
 
+## [3.1.0](https://github.com/Danipulok/herdr-kai/compare/v3.0.0...v3.1.0) (2027-01-01)
+
+
+### Features
+
+* **agent-list:** priority order inside space and folder groups ([#13](https://github.com/Danipulok/herdr-kai/issues/13)) ([fe4b947](https://github.com/Danipulok/herdr-kai/commit/fe4b9476351849fe600a217fa1e4c15b6e7d3a5d))
+* **agent-list:** reorder pinned agents by dragging one onto another ([#36](https://github.com/Danipulok/herdr-kai/issues/36)) ([5bbbd8e](https://github.com/Danipulok/herdr-kai/commit/5bbbd8e17ddbd9e57bfcbfc01f6267c847d0e23c))
+* **agent-list:** sort and group agents by recent activity ([#34](https://github.com/Danipulok/herdr-kai/issues/34)) ([6b7e2ce](https://github.com/Danipulok/herdr-kai/commit/6b7e2cea6532604f0920acaac5650f0d9bb7bb7e))
+* **folders:** check for and install updates from the Updates section of Mod settings ([06b0042](https://github.com/Danipulok/herdr-kai/commit/06b0042e472be4da8bd35a42c5c74d25935d37d0))
+* **folders:** check for and install updates from the Updates section of Mod settings ([#68](https://github.com/Danipulok/herdr-kai/issues/68)) ([66dde46](https://github.com/Danipulok/herdr-kai/commit/66dde46262a3955fa76fca482b2c73c29bc01f66))
+* **keys:** cmd-shift twins of the ctrl-shift keys for macOS ([#15](https://github.com/Danipulok/herdr-kai/issues/15)) ([7a5188c](https://github.com/Danipulok/herdr-kai/commit/7a5188c68d2adccd239b12f21159b99852493c65))
+
+
+### Bug Fixes
+
+* **agent-list:** date Recent activity by work seen after the start, and by a question asked again after unseen work ([335177c](https://github.com/Danipulok/herdr-kai/commit/335177c113de2224d0bc2eaf483475a207f0f302))
+* **agent-list:** dim the Priority inside groups switch under Recent activity, which has no groups to order inside ([951e4ad](https://github.com/Danipulok/herdr-kai/commit/951e4ad46e7d3f3d7af651667df52155ef45bc1e))
+* **agent-list:** drop a Waiting mark of an agent that quit while the list is not drawn, and keep it on a chat brought back after a restart ([a724698](https://github.com/Danipulok/herdr-kai/commit/a724698c745ac0db16a612cb302f380531115225))
+* **agent-list:** focus no agent when a drag ends back on the row it started from ([7db431b](https://github.com/Danipulok/herdr-kai/commit/7db431b557211c09dfb0b72c30fd5dfd6256e32b))
+* **agent-list:** let a row activation with no press focus its agent after a drag ([2e51cf0](https://github.com/Danipulok/herdr-kai/commit/2e51cf0040080b70ac4a971b66223fba542ab30b))
+* **agent-list:** tell a screen reader the `Priority inside groups` switch is unavailable while the sort is Priority ([f666024](https://github.com/Danipulok/herdr-kai/commit/f666024b86df46ec96c5097045f088ff694c2507))
+* **folders:** let the check command re-arm the toast of a check already running, and test the running mark and redraws ([08c7bf9](https://github.com/Danipulok/herdr-kai/commit/08c7bf9696e388507324ad60126f54445a5b97ba))
+* **folders:** say a failed check after a found release, and keep Check now from sticking or running twice ([95b63d8](https://github.com/Danipulok/herdr-kai/commit/95b63d8a7d586f1f8e8899b773f6bc4ed724aeb7))
+* **folders:** show and respect a check running anywhere, and say "1 day ago" ([2535ffe](https://github.com/Danipulok/herdr-kai/commit/2535ffefb306e01488a6566c12d59ec9620010b1))
+* **folders:** stamp an update check when it ends, so one a reload cut short does not read as just checked ([2e2d6fc](https://github.com/Danipulok/herdr-kai/commit/2e2d6fc8dfda4b2896f7de48672138bcf5d61285))
+* **folders:** stamp an update check with its start time, so the check interval does not slip by an hour ([2f19e62](https://github.com/Danipulok/herdr-kai/commit/2f19e6295cf615800f6ca3d4cc0dcbc74c9b49e3))
+* **folders:** stop offering a release no newer than the installed one after an update by hand ([1c25cf4](https://github.com/Danipulok/herdr-kai/commit/1c25cf4642fd634d1d33209f5367b703ab80ddf7))
+
 ## [3.0.0](https://github.com/Danipulok/herdr-kai/compare/v2.0.0...v3.0.0) (2026-12-30)
 
 
