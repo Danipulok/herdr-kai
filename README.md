@@ -50,7 +50,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 <summary><b>Folders</b>: name, color, rules that collect spaces, a start folder</summary>
 
 <img src="docs/features/folder-menu.png" width="350" alt="The right-click menu of a folder: color swatches, New space here, Edit folder, Delete folder">
-<img src="docs/features/folder-edit.png" width="350" alt="The Edit folder dialog with a name, a start folder and the rules it collects spaces by">
+<img src="docs/features/folder-edit.png" width="350" alt="The Edit folder dialog with a name, a start folder, the rules it collects spaces by and an environment file">
 
 - New folder from the `folder-plus` button at the top of the list.
 - A folder head shows a colored tile, the name, a `+` for a new space in it, the count of its spaces and a fold arrow. Click the head to fold it.
@@ -61,6 +61,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
   - Name.
   - Start new spaces in: the directory its `+` and New space here open a space in, with Choose… and path completion. It may start from a path variable such as `{PROJECTS_DIR}`; typing `{` lists them. A path that is not a directory shows an error.
   - Collect spaces from: comma-separated rules, explained with examples under [Configuration](#configuration). It follows the start folder until you edit it.
+  - Environment file: the full path of a file of `KEY=value` lines, such as an `ANTHROPIC_API_KEY`, that the agents Restore starts in this folder and the first shell of a space its `+` or New space here opens read first. It may start from a path variable, as the start folder can. See [Environment files](#environment-files). A path that is not a readable file shows an error.
   - Color: the presets and grey, a `#rrggbb` field, and hue, saturation and lightness sliders, each track drawn in the colors it gives.
   - Restoring an agent's chat from the archive: as in Mod settings, resume it, or start a new one.
   - Tab and Shift+Tab move between fields; Up, Down and Tab pick a completion.
@@ -234,11 +235,11 @@ A space dragged into a folder by hand stays there, whatever the rules say. A fol
 
 ### Path variables
 
-As in an IDE, a path can start from a named directory instead of the root: `{PROJECTS_DIR}/acme` in Start new spaces in, in Collect spaces from, and in a space's Folder. `{HOME_DIR}` is always home; add your own in Mod settings, Path variables:
+As in an IDE, a path can start from a named directory instead of the root: `{PROJECTS_DIR}/acme` in Start new spaces in, in Collect spaces from, in Environment file, and in a space's Folder. `{HOME_DIR}` is always home; add your own in Mod settings, Path variables:
 
 <img src="docs/features/settings-path-variables.png" width="400" alt="The Path variables section of Mod settings: CLIENTS_DIR and CODE_DIR with their folders, HOME_DIR last as always your home, and an Add variable button">
 
-Click a variable to change its name or folder; Choose… picks the folder on this computer. Renaming one writes the new name wherever a folder's start folder, its rules or another variable used the old one, and deleting one writes its folder there instead, after asking as `folder_delete` says. A folder must be `~` or start with `~/`, `/` or a whole variable such as `{CODE}/`, be more than `/`, hold no `*` or stray brace and use a variable only at its start; one that does not, names an unknown variable, leads back to its own variable, goes through more than 8 variables, grows past 4096 characters once filled in, or leaves another variable without its folder is refused with a note under the field, and nothing is saved. A doubled `/` and a trailing `/` are dropped as it saves. With another machine connected, Machine picks whose variables you edit; a machine that disconnects leaves the list, and the section goes back to this computer; a form or delete question still open for it saves and deletes nothing and says why. While a folders file does not parse, the section says so in red where it would say where it saves, and Save and Delete are refused. They are stored under `path_vars` in that machine's `~/.config/herdr-kai/folders.json`:
+Click a variable to change its name or folder; Choose… picks the folder on this computer. Renaming one writes the new name wherever a folder's start folder, its rules, its environment file or another variable used the old one, and deleting one writes its folder there instead, after asking as `folder_delete` says. A folder must be `~` or start with `~/`, `/` or a whole variable such as `{CODE}/`, be more than `/`, hold no `*` or stray brace and use a variable only at its start; one that does not, names an unknown variable, leads back to its own variable, goes through more than 8 variables, grows past 4096 characters once filled in, or leaves another variable without its folder is refused with a note under the field, and nothing is saved. A doubled `/` and a trailing `/` are dropped as it saves. With another machine connected, Machine picks whose variables you edit; a machine that disconnects leaves the list, and the section goes back to this computer; a form or delete question still open for it saves and deletes nothing and says why. While a folders file does not parse, the section says so in red where it would say where it saves, and Save and Delete are refused. They are stored under `path_vars` in that machine's `~/.config/herdr-kai/folders.json`:
 
 ```json
 {
@@ -250,7 +251,7 @@ Click a variable to change its name or folder; Choose… picks the folder on thi
 }
 ```
 
-A name is letters, digits and `_`, not starting with a digit. A variable may use another. Each machine has its own, in its own folders file, so the same folder setup can point at different directories on each. In the dialogs and in a variable's Folder, a folder field starting with `{` lists the variables, never the one being edited; Tab takes one, and completion goes on after it. Once a machine names a variable, the help under its folder fields says so. In a folder's dialog, Choose… writes the picked directory from the variable that holds it most closely, else from `~`; in a variable's form it writes it from `~`. Saving a path with a variable that is not defined, that loops, that goes through more than 8 variables, or that grows past 4096 characters once filled in shows an error. A start folder or a space's Folder whose own name holds braces, such as a template's `{{project_name}}`, still saves when that folder exists; a rule newly typed into Collect spaces from that names it is refused, since a rule is a pattern and not one folder; rules already stored keep saving until you edit that field. A new folder started in a variable is named after the directory it stands for. A space's Folder is read once, when you save it, so changing a variable later moves start folders and rules, not that space.
+A name is letters, digits and `_`, not starting with a digit. A variable may use another. Each machine has its own, in its own folders file, so the same folder setup can point at different directories on each. In the dialogs and in a variable's Folder, a path field starting with `{` lists the variables, never the one being edited; Tab takes one, and completion goes on after it. Once a machine names a variable, the help under its path fields says so. In a folder's dialog, Choose… writes the picked directory from the variable that holds it most closely, else from `~`; in a variable's form it writes it from `~`. Saving a path with a variable that is not defined, that loops, that goes through more than 8 variables, or that grows past 4096 characters once filled in shows an error. A start folder, a space's Folder or an environment file whose path holds braces, such as a template's `{{project_name}}`, still saves when that folder or file exists; a rule newly typed into Collect spaces from that names it is refused, since a rule is a pattern and not one folder; rules already stored keep saving until you edit that field. A new folder started in a variable is named after the directory it stands for. A space's Folder is read once, when you save it, so changing a variable later moves start folders, rules and environment files, not that space.
 
 ### Restoring chats
 
@@ -266,6 +267,18 @@ A restored tab that had an agent either resumes its chat, with the agent's `resu
 | Every folder | Restored agent tab in [Mod settings](#settings); resume unless set |
 
 Shift-click a restore button, or pick from an archived space's right-click menu, to restore the other way once.
+
+### Environment files
+
+A folder can give its agents an environment of their own, such as another API key, from a file named in Edit folder… under Environment file:
+
+```sh
+# ~/.config/herdr-kai/acme.env
+ANTHROPIC_API_KEY=sk-ant-***
+CLAUDE_CONFIG_DIR=$HOME/.claude-c
+```
+
+Your own shell reads it with `set -a` (`sh` does when that shell is not a POSIX one, such as `fish`, or when the file's path, or for a restore an argument or `env` value of its agent, holds a `'`, a `\` or a control character, so syntax only your shell knows can fail there), so each line is exported, and `$HOME` and quotes work as in a shell; a line setting a name your shell keeps read only, such as `UID` in `bash`, stops the agent from starting. Restore reads it before each agent it starts in the folder, and a new space its `+`, New space here or `alt-shift-s` opens reads it in its first shell. A resumed chat keeps the values of its agent's `env` names it ran with, since its chat lives only there, so a `CLAUDE_CONFIG_DIR` in the file moves only new chats. Those values are known only on Linux, for a space archived since 2.0.0; for any other chat the file's values apply to the resume too. In a restored tab the values last while the agent runs: the tab's shell does not keep them once it quits. A name your shell's startup files set, such as an `ANTHROPIC_API_KEY` exported in `~/.bashrc`, wins in a new space, since the shell reads them after the file. Tabs Herdr opens later, spaces made from Herdr's own keys or palette, New worktree and Open worktree, and chats typed back after a recovery, do not read it. A folder keeps only the path, never the values, since the folders file is plain JSON; archiving a space on Linux does store the values of its agents' Account variables, such as `CLAUDE_CONFIG_DIR`, which is how a resume keeps them. A file that is missing or cannot be read stops the restore or the new space with an error toast; a space with no agent restores without it.
 
 ### Agent commands
 
@@ -288,7 +301,7 @@ Which programs are agents, and how each starts, resumes and finds its chat, is d
 
 An alias such as `claudew` names with `type` the agent it works like: it takes all of that agent's fields, with its own name in place of the program in each command (`claudew --resume {session}`), and any field it sets itself wins, its own `find` replacing the agent's whole. Herdr tells an alias apart by the program's name, so it works for a symlink (`ln -s claude claudew`) and for a script that runs the agent without `exec`; a script ending in `exec claude "$@"` and a shell `alias` show as the agent itself.
 
-A second account of an agent needs no entry: a shell function such as `claudec() ( CLAUDE_CONFIG_DIR=~/.claude-c claude "$@" )`, or a script on the `PATH` doing the same, runs the agent itself under a shell, and the agent's `env` names the variables that pick its account. On Linux the mod reads their values from the agent's own process, finds its chat with them, and brings the chat back with them: Restore starts `CLAUDE_CONFIG_DIR=~/.claude-c claude --resume <id>` through `eval` in your shell, and after a recovery that line is typed, so a shell alias or function of the agent's name still runs; in `fish` and other shells, where Herdr itself starts a command past any function, both run `env CLAUDE_CONFIG_DIR=~/.claude-c claude --resume <id>`. Both unset, for the agent alone, those of them it did not have (`(unset CLAUDE_CONFIG_DIR; claude ...)`, or `env -u`), so the tab's shell keeps its own value once the chat ends. Other variables the function sets or unsets are not carried over. Elsewhere the values cannot be read, and the chat is looked for, and restored, with Herdr's own.
+A second account of an agent needs no entry: a shell function such as `claudec() ( CLAUDE_CONFIG_DIR=~/.claude-c claude "$@" )`, or a script on the `PATH` doing the same, runs the agent itself under a shell, and the agent's `env` names the variables that pick its account. On Linux the mod reads their values from the agent's own process, finds its chat with them, and brings the chat back with them: Restore starts `CLAUDE_CONFIG_DIR=~/.claude-c claude --resume <id>` through `eval` in your shell, and after a recovery that line is typed, so a shell alias or function of the agent's name still runs; in `fish` and other shells, where Herdr itself starts a command past any function, both run `env CLAUDE_CONFIG_DIR=~/.claude-c claude --resume <id>`. So does Restore in any shell when the line or its folder's environment file path holds a `'`, a `\` or a control character. A recovery types nothing when the line or the tab's working directory holds one, and says why. Both unset, for the agent alone, those of them it did not have (`(unset CLAUDE_CONFIG_DIR; claude ...)`, or `env -u`), so the tab's shell keeps its own value once the chat ends. Other variables the function sets or unsets are not carried over. Elsewhere the values cannot be read: the chat is looked for with Herdr's own, and restored with them, or with those of its folder's [environment file](#environment-files) when it has one.
 
 | Field | Holds |
 | --- | --- |
@@ -331,6 +344,7 @@ How often, or 0 for never, is Update check in [Mod settings](#settings). See Upd
 | Path | Holds |
 | --- | --- |
 | `~/.config/herdr-kai/folders.json` | Folders, rules, colors, restore choices, archived spaces and path variables (`path_vars`); re-read every 15 seconds and on change; a change made by hand or by another program wins, and deleting it while Herdr runs, with no file left at the old path `~/.config/herdr-space-folders.json`, starts over with no folders; one that does not parse or holds the wrong shape is left as it is, with a toast that changes are not saved until it is fixed |
+| A folder's environment file, wherever Edit folder names it | `KEY=value` lines its restored agents and new spaces read first. See [Environment files](#environment-files). |
 | `~/.config/herdr-app/` (or `$XDG_CONFIG_HOME/herdr-app`) | The deployed mods and layout, `keys.json`, `settings.json` |
 | `~/.local/state/herdr-kai/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-kai`) | The notification log, one JSON line each, the newest 2000 to 2400 kept. See Agents. |
 | `~/.cache/herdr-kai/<version>` (or `$XDG_CACHE_HOME/herdr-kai`) | Releases Update downloaded |

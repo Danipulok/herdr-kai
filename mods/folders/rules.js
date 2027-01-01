@@ -1,8 +1,9 @@
 // Where a space belongs: the folder whose rules take it, the folder it works in, and where a new one starts.
 
 import { notify, run } from "herdr";
+import { shellArgv, shellOf } from "./agents.js";
 import { agentSession } from "./sessions.js";
-import { expand, fillVars, folders, isFolder, localId, panes, pathVars, setShared, spaces } from "./store.js";
+import { expand, fillVars, folders, isFile, isFolder, localId, panes, pathVars, setShared, spaces, unknownVar } from "./store.js";
 
 /** @typedef {import("./types.js").Folder} Folder */
 /** @typedef {import("herdr").SpaceInfo} Space */
@@ -147,6 +148,25 @@ async function startFolder(machine, id) {
   return id || machine ? expand(machine, "~") : null;
 }
 
+// A folder's environment file (`env` on its `list` entry): a path on its machine whose `KEY=value` lines, such as an
+//  API key, the agents Restore starts in the folder and the first shell of a space New space here opens read first. Only
+//  the path is kept, since the folders file is plain JSON, no place for a key. Null without one; false, with a toast,
+//  when it can't be read.
+/**
+ * @param {string | null} machine
+ * @param {string | null} id
+ */
+export async function envFile(machine, id) {
+  const file = id && folders(machine).list.find((x) => x.id === id)?.env;
+  if (!file) return null;
+
+  const full = await expand(machine, file).catch(() => null);
+  if (await isFile(machine, full)) return full;
+
+  notify({ title: "Can't read the environment file", body: `${unknownVar(file, machine) ?? `${file} is not a readable file.`} Fix it in Edit folder.`, level: "error" });
+  return false;
+}
+
 // Herdr names no id back, so the sidebar gives the first space that appears on that machine its place (see `adopt` in `sidebar.js`).
 /**
  * @param {string | null} machine
@@ -158,6 +178,10 @@ export async function newSpaceIn(machine, id) {
     notify({ title: "Can't make a space there", body: `${folder} is not a folder. Fix it in Edit folder.`, level: "error" });
     return;
   }
+  const file = await envFile(machine, id);
+  if (file === false) return;
+
+  const argv = file ? { argv: shellArgv(await shellOf(machine), file) } : {};
   setShared("space-folders.new", { machine, id, before: spaces().map((s) => s.id), until: Date.now() + 60000 });
-  run("space.new", { machine: machine ?? "", ...(folder ? { folder } : {}) });
+  run("space.new", { machine: machine ?? "", ...(folder ? { folder } : {}), ...argv });
 }

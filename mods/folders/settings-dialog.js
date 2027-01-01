@@ -156,7 +156,7 @@ class Refused extends Error {}
 const usersIn = (data, name) => {
   const named = `{${name}}`;
   return [
-    ...data.list.filter((f) => f.path?.includes(named) || f.match?.includes(named)).map((f) => `the folder "${f.name}"`),
+    ...data.list.filter((f) => f.path?.includes(named) || f.match?.includes(named) || f.env?.includes(named)).map((f) => `the folder "${f.name}"`),
     ...Object.entries(data.path_vars ?? {}).filter(([other, value]) => other !== name && typeof value === "string" && value.includes(named)).map(([other]) => `{${other}}`),
   ];
 };

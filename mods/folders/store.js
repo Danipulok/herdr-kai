@@ -190,7 +190,7 @@ export async function readFolders(machine) {
   return { ...upgraded, version: versionOf(upgraded), list: upgraded.list ?? [], folder_by_space: upgraded.folder_by_space ?? {}, archive: upgraded.archive ?? [] };
 }
 
-// Path variables, as IDEs have them: "{NAME}" in a start folder, a space's folder or a rule stands for a directory
+// Path variables, as IDEs have them: "{NAME}" in a start folder, a space's folder, a rule or an environment file stands for a directory
 //  named once under `path_vars` in the machine's folders file ({ "PROJECTS_DIR": "~/Projects" }), set in Mod settings, so
 //  a path is typed from there and not from the root each time. {HOME_DIR} is always home. A variable may use another;
 //  an unknown one, or one that loops, is left as written and named by `unknownVar`.
@@ -262,7 +262,7 @@ const loops = (name, vars, seen = new Set(), done = new Set()) => {
   return found;
 };
 
-// `data` with "{name}" written as `by` in every folder's start folder and rules and in every variable's folder.
+// `data` with "{name}" written as `by` in every folder's start folder, rules and environment file and in every variable's folder.
 /**
  * @param {Folders} data
  * @param {string} name
@@ -274,12 +274,12 @@ export function replaceVar(data, name, by) {
   const swap = (text) => text.split(`{${name}}`).join(by);
   return {
     ...data,
-    list: data.list.map((f) => ({ ...f, ...f.path ? { path: swap(f.path) } : {}, ...f.match ? { match: swap(f.match) } : {} })),
+    list: data.list.map((f) => ({ ...f, ...f.path ? { path: swap(f.path) } : {}, ...f.match ? { match: swap(f.match) } : {}, ...f.env ? { env: swap(f.env) } : {} })),
     path_vars: Object.fromEntries(Object.entries(data.path_vars ?? {}).map(([other, value]) => [other, typeof value === "string" ? swap(value) : value])),
   };
 }
 
-// A machine's home, asked once, for a start folder written with "~" or a path variable.
+// A machine's home, asked once, for a start folder or an environment file written with "~" or a path variable.
 /** @type {Record<string, string>} */
 export const homes = {};
 /**
@@ -300,6 +300,18 @@ export async function expand(machine, path) {
 export async function isFolder(machine, folder) {
   if (!folder || /[*?[]/.test(folder)) return false;
   const r = await exec("test", ["-d", folder], { on: machine }).catch(() => null);
+  return r?.code === 0;
+}
+
+// A file there that can be read, as a folder's environment file must be.
+/**
+ * @param {string | null} machine
+ * @param {string | null | undefined} file
+ */
+export async function isFile(machine, file) {
+  if (!file) return false;
+
+  const r = await exec("test", ["-f", file, "-a", "-r", file], { on: machine }).catch(() => null);
   return r?.code === 0;
 }
 
