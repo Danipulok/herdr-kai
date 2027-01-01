@@ -17,6 +17,7 @@ import { run, openOverlay, hc, terminals, watchFolder, home, nextCommand } from 
 import { FILE, JOB, agents, folders, key, layout, localId, machines, panes, pin, readSettled, readingOnce, saveFolders, setShared, shared, spaces } from "./store.js";
 import { archive, forget } from "./archive.js";
 import { keepChats } from "./recovery.js";
+import { watchLost } from "./lost.js";
 import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor, fillOf } from "./colors.js";
@@ -193,6 +194,7 @@ export class Sidebar {
     this.watching = false;
     cx.timer.every(1000, (cx) => readingOnce(() => this.pinAgentSpaces(spaces(), cx)));
     cx.timer.every(1000, () => readingOnce(() => this.keepChats()));
+    watchLost(cx);
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Another screen may have changed them: read every machine's file again now and then.

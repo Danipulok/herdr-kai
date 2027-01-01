@@ -37,8 +37,9 @@ export const RESTORE_LABEL = { resume: "Restore, resume the chat", new: "Restore
  * @param {string | null} machine
  * @param {Archived} entry
  * @param {unknown} mode
+ * @param {{ focus?: boolean }} [how]
  */
-export async function restore(machine, entry, mode) {
+export async function restore(machine, entry, mode, { focus = true } = {}) {
   const agents = await agentTable();
   // The shell Herdr starts each argv through.
   const shell = (await exec("sh", ["-c", 'printf %s "${SHELL##*/}"'], { on: machine }).catch(() => null))?.stdout ?? "";
@@ -86,7 +87,7 @@ export async function restore(machine, entry, mode) {
   const tabs = rest.map((c) => ({ ...(c.name ? { name: c.name } : {}), ...start(c) }));
   const own = { restores: entry.restore, colors: entry.color, pins: entry.pin };
   setShared("space-folders.new", { machine, id: entry.folder, before: spaces().map((s) => s.id), until: Date.now() + 60000, restored: entry.id, tabs, own });
-  run("space.new", { machine: machine ?? "", ...(entry.name ? { name: entry.name } : {}), ...(first.name ? { tab: first.name } : {}), ...start(first) });
+  run("space.new", { machine: machine ?? "", ...(entry.name ? { name: entry.name } : {}), ...(first.name ? { tab: first.name } : {}), ...start(first), ...(focus ? {} : { focus }) });
   return true;
 }
 

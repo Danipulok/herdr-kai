@@ -1220,6 +1220,77 @@ const CASES = {
     ]);
   },
 
+  async "lost-spaces"() {
+    const store = await import(FOLDERS + "store.js");
+    const { LABEL } = await import(FOLDERS + "recovery.js");
+    const { look } = await import(FOLDERS + "lost.js");
+    await stock({ claude: { fresh: ["claude"], resume: ["claude", "--resume", "{session}"] } });
+    const data = { list: [{ id: "f1", name: "web", folded: false }], folder_by_space: { s1: "f1" }, archive: [], colors: { s1: "ansi2" }, version: 4 };
+    sharedState.set("space-folders", { [store.key(null)]: data });
+    files.set(herdr.FOLDERS_FILE, JSON.stringify(data));
+    /** @type {string[] | null} */
+    let up = ["h1"];
+    hooks.hc = (args) => (args[0] === "server" ? { code: up ? 0 : 1, stdout: up ? JSON.stringify({ holder: { instance: up[0] }, holders: up.map((instance) => ({ instance })) }) : "", stderr: "" } : null);
+    const space = (/** @type {string} */ id, tabs = 1) => ({ id, name: id, named: false, machine: null, folder: "/w", tabs: Array.from({ length: tabs }, (_, i) => ({ id: `${id}-${i}`, name: "1", named: false })) });
+    const chat = (/** @type {string} */ session) => ({ labels: { [LABEL]: JSON.stringify({ agent: "claude", session, folder: "/w", shell: 1 }) } });
+    const all = { spaces: [space("s1", 2), space("s2"), space("s3"), space("s4")], terminals: [{ address: "t1", ...chat("c1") }, { address: "t2", ...chat("c2") }, { address: "t3", ...chat("c3") }, { address: "t4", labels: {} }] };
+    host.panes = [["s1-0", "t1"], ["s2-0", "t2"], ["s3-0", "t3"], ["s4-0", "t4"]].map(([tab, terminal]) => ({ pane: tab, tab, terminal, cwd: "/w" }));
+    // Each space with its own terminal, unless `terminals` says otherwise.
+    const show = (/** @type {string[]} */ ids, terminals = all.terminals.filter((t) => ids.includes(t.address.replace("t", "s")))) => {
+      host.spaces = all.spaces.filter((s) => ids.includes(s.id));
+      host.terminals = terminals;
+    };
+    const kept = () => /** @type {any} */ (sharedState.get("folders.open"))?.spaces.map((/** @type {any} */ s) => s.id);
+    const cx = gpui.context();
+    const made = () => actions.filter(([name]) => name === "space.new").map(([, args]) => /** @type {any} */ (args));
+
+    show(["s1", "s2", "s3", "s4"]);
+    await look(cx);
+    expect("The spaces holding a chat are recorded", kept(), ["s1", "s2", "s3"]);
+    up = null;
+    show([]);
+    await look(cx);
+    up = ["h1"];
+    await look(cx);
+    expect("A shutdown, the core not answering or listing nothing, leaves the record", kept(), ["s1", "s2", "s3"]);
+
+    show(["s1", "s2", "s4"]);
+    await look(cx);
+    await cx.settle();
+    expect("A space closed while the core ran stays closed", [kept(), made()], [["s1", "s2"], []]);
+
+    up = ["h2", "h1"];
+    show(["s1", "s4"]);
+    await look(cx);
+    shift += 21000;
+    await look(cx);
+    await cx.settle();
+    expect("A space closed during a core update, the old holder still up, stays closed too", [kept(), made()], [["s1"], []]);
+    show(["s1", "s2", "s4"]);
+    await look(cx);
+
+    // A reboot: a new holder, s1 and s2 gone, and the chat of s2 back in a terminal of s4.
+    up = ["h3"];
+    show(["s4"], [{ address: "t4", ...chat("c2") }]);
+    await look(cx);
+    expect("Herdr is given time to list what the core kept", [kept(), made()], [["s1", "s2"], []]);
+    shift += 21000;
+    await look(cx);
+    await cx.settle();
+    const want = /** @type {any} */ (sharedState.get("space-folders.new"));
+    expect("The lost space is made again, its chat resumed, in its folder and color, without taking focus; a chat carried elsewhere is not",
+      [made().map((args) => [args.argv, args.folder, args.focus]), want.id, want.tabs.length, want.own.colors, notified.map((/** @type {any} */ toast) => toast.title)],
+      [[[["claude", "--resume", "c1"], "/w", false]], "f1", 1, "ansi2", ["Making 1 lost space again"]]);
+    expect("Until it shows up it waits in the archive", store.folders(null).archive.map((/** @type {any} */ entry) => [entry.id === want.restored, entry.folder]), [[true, "f1"]]);
+
+    await look(cx);
+    shift += 21000;
+    await look(cx);
+    await cx.settle();
+    expect("It is brought back once", made().length, 1);
+    shift = 0;
+  },
+
   async "archive-env"() {
     const store = await import(FOLDERS + "store.js");
     const data = { list: [], folder_by_space: {}, archive: [], colors: {}, version: 4 };
