@@ -526,7 +526,7 @@ const CASES = {
     const row = { w: { id: "s1", name: "acme-api", status: "blocked", tabs: [], active: false }, i: 0, g: null, tree: null, kids: 0, folder: "f1" };
     /** @param {any} root */
     const marks = (root) => [...gpui.walk(root)].filter((el) => el.kids?.includes("●") || el.props?.icon?.endsWith("spinner.svg")).length;
-    const head = bar.folderHead({ id: "f1", name: "work", folded: true }, 0, null, [row], t, false);
+    const head = bar.folderHead({ id: "f1", name: "work", folded: true }, 0, null, [row], t, false, 0);
     /** @param {any} root */
     const blocked = (root) => [...gpui.walk(root)].some((el) => el.props?.bg === "theme.blocked");
     expect("space_status hide shows no state on a row, the rail or a folded folder", [marks(bar.row(row, t)), blocked(bar.row(row, t)), marks(bar.compact(row, t)), blocked(bar.compact(row, t)), marks(head)], [0, false, 0, false, 0]);
@@ -2080,6 +2080,23 @@ const CASES = {
       named, { order: ["work", "lab", "home"], of: { s1: "home", s5: "home", s4: "home", s2: "work", s3: "", "vm/r1": "work", "vm/r2": "lab" } });
   },
 
+  async "nested-folder-names"() {
+    const bar = await sidebar({});
+    Object.assign(bar, { machines: [], folded: new Set(), seen: [] });
+    const store = await import(FOLDERS + "store.js");
+    // home sits inside work but comes first in the file's list; s1 is in home, s2 in work.
+    sharedState.set("space-folders", {
+      [store.key(null)]: { version: 4, list: [{ id: "f2", name: "home", parent: "f1" }, { id: "f1", name: "work" }], folder_by_space: { s1: "f2", s2: "f1" }, archive: [] },
+    });
+    /** @param {string} id */
+    const row = (id) => ({ w: { id, name: id, status: "idle", tabs: [], active: false }, i: 0, g: null, tree: null, kids: 0 });
+    /** @type {{ order: string[], of: Record<string, string> }} */
+    const named = { order: [], of: {} };
+    bar.foldered([row("s1"), row("s2")], null, t, false, { named });
+    expect("The sidebar shares a folder inside another right after it, as it draws them, by its path, and each space's own folder",
+      named, { order: ["work", "work / home"], of: { s1: "work / home", s2: "work" } });
+  },
+
   async "folder-groups"() {
     const { default: Agents } = await import("../mods/agent-list/main.js");
     sharedState.set("space.folders", { order: ["work", "lab", "home"], of: { s1: "home", s2: "work", s3: "", s5: "home", "vm/r2": "lab" } });
@@ -2198,6 +2215,190 @@ const CASES = {
     host.layout.children[0].active = "lists";
     list.draw(gpui.context());
     expect("The agents list sets the order next and prev walk only while it shows, since the inbox sets its own", [underInbox, host.order], [[], ["t1"]]);
+  },
+
+  async "nested-folders-variable"() {
+    const { FOLDERS_FILE } = herdr;
+    const start = {
+      version: 4, folder_by_space: {}, archive: [], path_vars: { CODE: "~/Projects" },
+      list: [
+        { id: "a", name: "client", folded: false }, { id: "b", name: "backend", folded: false, parent: "a", path: "{CODE}/client/backend" },
+        { id: "c", name: "shop", folded: false }, { id: "d", name: "backend", folded: false, parent: "c", path: "{CODE}/shop/backend" },
+      ],
+    };
+    files.set(FOLDERS_FILE, JSON.stringify(start));
+    sharedState.set("space-folders", { "": start });
+    const { dialog, cx } = await settingsDialog({ version: 2 });
+    dialog.section = "Path variables";
+    dialog.editVariable("CODE", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    expect("A variable's delete question names two nested folders of one name by their path", gpui.text(dialog.view(t)),
+      'Delete the variable {CODE}? | Its folder, ~/Projects, is written in its place in the folder "client / backend", the folder "shop / backend". | Keep the variable | Delete variable');
+    const comma = { ...start, path_vars: { CODE: "/srv/a,b" }, list: start.list.map((f) => f.parent ? { ...f, path: undefined, match: "{CODE}/web" } : f) };
+    files.set(FOLDERS_FILE, JSON.stringify(comma));
+    sharedState.set("space-folders", { "": comma });
+    dialog.variableDeleting = null;
+    dialog.editVariable("CODE", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    await tick();
+    expect("A variable kept for the comma in its folder names two nested folders of one name by their path", notified.at(-1)?.body,
+      '{CODE} is kept: its folder, /srv/a,b, holds a comma, and written into the rules of the folder "client / backend", the folder "shop / backend" it would split them in two. Take it out of those rules first.');
+  },
+
+  async "nested-folders"() {
+    const store = await import(FOLDERS + "store.js");
+    const { folderMenuView, deleteFolder } = await import(FOLDERS + "menus.js");
+    const { DeleteDialog, EditDialog } = await import(FOLDERS + "dialogs.js");
+    const chain = [{ id: "a", name: "client", folded: false }, { id: "b", name: "backend", folded: false, parent: "a" }, { id: "c", name: "api", folded: false, parent: "b" }, { id: "d", name: "infra", folded: false }];
+    const shape = store.nesting([...chain, { id: "x", name: "lost", folded: false, parent: "gone" }, { id: "l1", name: "one", folded: false, parent: "l2" }, { id: "l2", name: "two", folded: false, parent: "l1" }]);
+    expect("A chain nests, a missing parent and a loop sit at the top", ["a", "b", "c", "x", "l1", "l2"].map((id) => [shape.depth(id), shape.up.get(id)]), [[0, null], [1, "a"], [2, "b"], [0, null], [0, null], [0, null]]);
+    const homes = store.nesting(chain);
+    expect("A folder goes only where it and the folders in it fit three deep, never into itself", [homes.homesFor("a").map((x) => x.id), homes.homesFor("d").map((x) => x.id), homes.homesFor("c").map((x) => x.id)], [[], ["a", "b"], ["a", "b", "d"]]);
+
+    const data = { version: 4, list: chain, folder_by_space: { s1: "c", s2: "a" }, archive: [] };
+    // The folders as `list`, once every save still running has written the file.
+    const reset = async (/** @type {any[]} */ list) => {
+      await tick();
+      sharedState.set("space-folders", { [store.key(null)]: { ...data, list } });
+      files.set(herdr.FOLDERS_FILE, JSON.stringify({ ...data, list }));
+    };
+    await reset(chain);
+    const items = (/** @type {string} */ id) => gpui.text(folderMenuView(t, { id, machine: null, overlay: "m" }));
+    expect("New folder here shows while a folder can take one more level", ["a", "b", "c"].map((id) => items(id).includes("New folder here…")), [true, true, false]);
+    click(folderMenuView(t, { id: "b", machine: null, overlay: "m" }), "folder-folder");
+    const asked = /** @type {any} */ (opened.at(-1)?.props);
+    expect("New folder here opens a new folder's dialog inside that folder", [asked.fresh, asked.parent, asked.machine], [true, "b", null]);
+    const before = sharedState.get("space-folders");
+    sharedState.set("space-folders", { ...before, [store.key("vm1")]: { ...data, list: chain } });
+    click(folderMenuView(t, { id: "b", machine: "vm1", overlay: "m" }), "folder-folder");
+    expect("New folder here on another machine's folder makes it on that machine", [opened.at(-1)?.props.machine, opened.at(-1)?.props.parent], ["vm1", "b"]);
+    sharedState.set("space-folders", before);
+
+    const { default: Spaces } = await import(FOLDERS + "main.js");
+    host.props = { ...asked, overlay: "e" };
+    const view = new Spaces();
+    view.init(null, gpui.context());
+    const fresh = /** @type {any} */ (view.screen);
+    expect("Inside folder offers the folders with room by their path, the new one's chosen", [gpui.text(fresh.view(t)).includes("Inside folder | None | client | client / backend | infra"), fresh.chosenParent], [true, "b"]);
+    await reset([]);
+    const first = new EditDialog({ edit: "n1", machine: null, fresh: true, overlay: "e6" }, gpui.context());
+    expect("The first folder's dialog has no Inside folder row, since there is nothing to go in", gpui.text(first.view(t)).includes("Inside folder"), false);
+    await reset(chain);
+    fresh.saveFolder(gpui.context());
+    expect("Saved, the new folder sits in that folder", store.folders(null).list.find((/** @type {any} */ x) => x.id === asked.edit)?.parent, "b");
+    await reset(chain);
+
+    const renamed = new EditDialog({ edit: "b", machine: null, fresh: false, overlay: "e3" }, gpui.context());
+    renamed.name.set_value("back");
+    renamed.saveFolder(gpui.context());
+    expect("Renaming a nested folder keeps it where it is", store.folders(null).list.find((/** @type {any} */ x) => x.id === "b"), { id: "b", name: "back", folded: false, parent: "a", path: null, match: null, color: null, restore: null });
+    await reset(chain);
+
+    const stale = new EditDialog({ edit: "c", machine: null, fresh: false, overlay: "e4" }, gpui.context());
+    stale.chosenParent = "gone";
+    stale.saveFolder(gpui.context());
+    expect("A folder chosen in the dialog and deleted before Save leaves the folder where it was", store.folders(null).list.find((/** @type {any} */ x) => x.id === "c")?.parent, "b");
+    await reset(chain);
+
+    const moved = new EditDialog({ edit: "c", machine: null, fresh: false, overlay: "e2" }, gpui.context());
+    moved.chosenParent = null;
+    moved.saveFolder(gpui.context());
+    expect("Inside folder set to None moves a folder to the top and drops its parent", "parent" in store.folders(null).list.find((/** @type {any} */ x) => x.id === "c"), false);
+    await reset(chain);
+
+    const behind = new EditDialog({ edit: "c", machine: null, fresh: false, overlay: "e7" }, gpui.context());
+    behind.name.set_value("apis");
+    await reset(chain.map((x) => x.id === "c" ? { ...x, parent: "a" } : x));
+    behind.saveFolder(gpui.context());
+    expect("A folder another window moved while its dialog was open stays there when Inside folder was left as shown", store.folders(null).list.find((/** @type {any} */ x) => x.id === "c")?.parent, "a");
+    await reset(chain);
+
+    const bar = await sidebar({});
+    Object.assign(bar, { openArchives: new Set() });
+    bar.reorder(null, "d", "c");
+    expect("A head dropped on a head inside another folder moves into that folder", store.folders(null).list.map((/** @type {any} */ x) => [x.id, x.parent ?? null]), [["a", null], ["b", "a"], ["d", "b"], ["c", "b"]]);
+    await reset(chain);
+    const line = (/** @type {string} */ from, /** @type {string} */ to) => {
+      Object.assign(bar, { moving: { machine: null, id: from, index: 9 }, overMove: to });
+      const head = bar.folderHead(chain.find((x) => x.id === to), 0, null, [], t, false, 0);
+      bar.endDrag();
+      return head.kids.some((/** @type {any} */ el) => el.props?.bg === "theme.accent");
+    };
+    expect("The drop line shows only where the folder may go, never on the dragged folder's own head", [line("d", "c"), line("a", "c"), line("c", "d"), line("d", "d")], [true, false, true, false]);
+    bar.reorder(null, "a", "c");
+    expect("A head dropped on a folder inside it stays where it was", store.folders(null).list, chain);
+    bar.reorder(null, "c", "a");
+    expect("A nested head dropped on a top-level head moves out to the top", store.folders(null).list.map((/** @type {any} */ x) => [x.id, x.parent ?? null]), [["c", null], ["a", null], ["b", "a"], ["d", null]]);
+    await reset(chain);
+    const roots = [{ id: "a", name: "a", folded: false }, { id: "b", name: "b", folded: false }, { id: "c", name: "c", folded: false, parent: "b" }];
+    await reset(roots);
+    files.set(herdr.FOLDERS_FILE, JSON.stringify({ ...data, list: roots.map((x) => x.id === "b" ? { ...x, parent: "a" } : x) }));
+    bar.reorder(null, "a", "c");
+    await tick();
+    expect("A head dropped where another window has since made it fit no more stays where it was", JSON.parse(files.get(herdr.FOLDERS_FILE)).list.map((/** @type {any} */ x) => [x.id, x.parent ?? null]), [["a", null], ["b", "a"], ["c", "b"]]);
+    await reset(chain);
+
+    const space = (/** @type {string} */ id, /** @type {string} */ status) => ({ w: { id, name: id, status, tabs: [], active: false, machine: null }, i: 0, g: null, tree: null, kids: 0 });
+    await reset(chain.map((x) => x.id === "a" ? { ...x, folded: true } : x));
+    /** @type {any[]} */
+    const seen = [];
+    const drawn = bar.foldered([space("s1", "blocked"), space("s2", "idle")], null, t, false, { seen });
+    const ids = drawn.map((/** @type {any} */ el) => el.props.id);
+    expect("A folded folder hides the folders in it and their spaces", [ids, seen.map((e) => [e.id, e.shown])], [["folder-a", "folder-d"], [["s1", false], ["s2", false]]]);
+    const head = gpui.byId(drawn[0], "folder-a");
+    expect("A folded head counts and shows the state of every folder inside it", [gpui.text(head).includes("2"), [...gpui.walk(head)].some((el) => el.props?.text_color === "theme.blocked")], [true, true]);
+
+    await reset(chain);
+    const open = bar.foldered([space("s1", "idle"), space("s2", "idle")], null, t, false, { seen: [] });
+    expect("Each level sits 18px further in", open.map((/** @type {any} */ el) => [el.props.id, el.props.pl]), [["folder-a", 8], ["folder-b", 26], ["folder-c", 44], ["space-s1", 62], ["space-s2", 26], ["folder-d", 8]]);
+    Object.assign(bar, { machines: [], folded: new Set() });
+    expect("An empty machine taken in by a nested folder puts its New space there row one level further in", gpui.byId(bar.machineSection("vm1", [], t, false, { nested: true, depth: 1 })[1], "machine-new-vm1")?.props.pl, 44);
+
+    const twins = [...chain, { id: "e", name: "shop", folded: false }, { id: "f", name: "backend", folded: false, parent: "e" }];
+    data.folder_by_space = { s1: "b", s3: "f" };
+    await reset(twins);
+    const named = { order: [], of: {} };
+    bar.foldered([space("s1", "idle"), space("s3", "idle")], null, t, false, { seen: [], named, guests: [{ m: "vm1", folder: "f", rows: [space("s4", "idle")] }] });
+    expect("Two nested folders of one name reach the agents list by their path, so each gets its own group", named, {
+      order: ["client", "client / backend", "client / backend / api", "infra", "shop", "shop / backend"], of: { s1: "client / backend", s3: "shop / backend", s4: "shop / backend" },
+    });
+    data.folder_by_space = { s1: "c", s2: "a" };
+    await reset(chain);
+    const deep = ["e1", "e2", "e3", "e4", "e5"].map((id, n) => ({ id, name: id, folded: false, ...(n ? { parent: `e${n}` } : {}) }));
+    await reset(deep);
+    expect("A chain written deeper by hand stops moving in at three levels", bar.foldered([], null, t, false, { seen: [] }).map((/** @type {any} */ el) => el.props.pl), [8, 26, 44, 62, 62]);
+
+    await reset(chain);
+    data.archive = [{ id: "r1", name: null, label: "old", folder: "c", archived_at: 1, restore: null, color: null, pin: null, tabs: [] }];
+    await reset(chain);
+    const archived = bar.foldered([], null, t, false, { seen: [] }).find((/** @type {any} */ el) => el.props.id === "archive-/c");
+    expect("A nested folder's archive sits with its spaces", archived?.props.pl, 62);
+    await reset(chain.map((x) => x.id === "a" ? { ...x, folded: true } : x));
+    expect("A folded folder hides the archive of a folder inside it", bar.foldered([], null, t, false, { seen: [] }).map((/** @type {any} */ el) => el.props.id), ["folder-a", "folder-d"]);
+    data.archive = [];
+
+    Object.assign(bar, { machines: [{ name: "vm1", state: "connected" }], folded: new Set() });
+    const guest = { m: "vm1", rows: [{ ...space("vm1:s9", "working"), w: { ...space("vm1:s9", "working").w, machine: "vm1" } }], folder: "b" };
+    await reset(chain);
+    const withMachine = bar.foldered([space("s1", "idle"), space("s2", "idle")], null, t, false, { guests: [guest], seen: [] });
+    const machineHead = withMachine.find((/** @type {any} */ el) => el.props.id === "machine-vm1");
+    const machineSpace = withMachine.find((/** @type {any} */ el) => el.props.id === "space-vm1:s9");
+    expect("A machine in a nested folder sits with that folder's spaces", [machineHead?.props.pl, machineSpace?.props.pl], [44, 44]);
+    sharedState.set("space-folders", { ...sharedState.get("space-folders"), [store.key("vm1")]: { version: 4, list: [{ id: "r1", name: "own", folded: false }], folder_by_space: { "vm1:s9": "r1" }, archive: [] } });
+    const ownFolder = bar.foldered([], null, t, false, { guests: [guest], seen: [] }).find((/** @type {any} */ el) => el.props.id === "folder-r1");
+    expect("A machine's own folders sit level with the nested folder that machine is in", ownFolder?.props.pl, 26);
+    await reset(chain);
+    await reset(chain.map((x) => x.id === "a" ? { ...x, folded: true } : x));
+    /** @type {any[]} */
+    const steps = [];
+    const shut = bar.foldered([space("s1", "idle"), space("s2", "idle")], null, t, false, { guests: [guest], seen: steps });
+    expect("A folded head counts a machine in a folder inside it, and the keys skip its spaces", [gpui.text(shut[0]).includes("3"), [...gpui.walk(shut[0])].some((el) => el.props?.icon?.endsWith("spinner.svg")), steps.find((e) => e.id === "vm1:s9")?.shown], [true, true, false]);
+
+    const asks = (/** @type {string} */ folder) => gpui.text(new DeleteDialog({ folder, archived: null, machine: null, overlay: "q" }).view(t)).includes("The folders in it move up a level.");
+    expect("The delete question says the folders in it move up, only when it has some", [asks("b"), asks("d")], [true, false]);
+    deleteFolder(null, "b");
+    expect("Deleting a folder moves the folders in it up into its own", store.folders(null).list.map((/** @type {any} */ x) => [x.id, x.parent ?? null]), [["a", null], ["c", "a"], ["d", null]]);
   },
 
   async "pin-drag"() {
@@ -2789,6 +2990,14 @@ const CASES = {
     expect("A delete confirmed after the variable's folder changed in the file is not done, and a toast says so", [(await written()).vars.FIRST, notified.at(-1)?.body],
       ["/moved", "{FIRST} changed in ~/.config/herdr-kai/folders.json since you were asked, so it was kept; delete it again."]);
 
+    handEdit((data) => ({ ...data, list: [{ id: "a", name: "A", folded: false }, { id: "ab", name: "A / B", folded: false, path: "{FIRST}/x" }, { id: "b", name: "B", folded: false, parent: "a" }] }));
+    dialog.editVariable("FIRST", cx);
+    click(dialog.view(t), "variable-delete", cx);
+    files.set(FOLDERS_FILE, JSON.stringify({ ...json(FOLDERS_FILE), list: [{ id: "a", name: "A", folded: false }, { id: "ab", name: "A / B", folded: false }, { id: "b", name: "B", folded: false, parent: "a", path: "{FIRST}/x" }] }));
+    click(dialog.view(t), "variable-delete-confirm", cx);
+    expect("A delete confirmed after the variable moved to another folder of the same path is not done", [(await written()).vars.FIRST, notified.at(-1)?.body],
+      ["/moved", "{FIRST} changed in ~/.config/herdr-kai/folders.json since you were asked, so it was kept; delete it again."]);
+
     handEdit((data) => ({ ...data, path_vars: { ...data.path_vars, LONE: "/srv/c,d" } }));
     dialog.editVariable("LONE", cx);
     click(dialog.view(t), "variable-delete", cx);
@@ -2836,7 +3045,7 @@ const CASES = {
     files.set(SETTINGS, JSON.stringify({ version: 2 }));
     await (await import(FOLDERS + "handoff.js")).readSettings();
 
-    const box = { version: 4, list: [{ name: "shop", path: "{SITES}/shop", match: "" }], folder_by_space: {}, archive: [], path_vars: { SITES: "/srv/sites" } };
+    const box = { version: 4, list: [{ id: "f1", name: "shop", path: "{SITES}/shop", match: "" }], folder_by_space: {}, archive: [], path_vars: { SITES: "/srv/sites" } };
     remoteFiles.set("box", JSON.stringify(box));
     herdr.host.machines = [{ name: null, layout: "ready" }, { name: "box", layout: "ready" }];
     sharedState.set("space-folders", { ...sharedState.get("space-folders"), box });

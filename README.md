@@ -49,22 +49,25 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 <details>
 <summary><b>Folders</b>: name, color, rules that collect spaces, a start folder</summary>
 
-<img src="docs/features/folder-menu.png" width="350" alt="The right-click menu of a folder: color swatches, New space here, Edit folder, Delete folder">
-<img src="docs/features/folder-edit.png" width="350" alt="The Edit folder dialog with a name, a start folder and the rules it collects spaces by">
+<img src="docs/features/folder-menu.png" width="350" alt="The right-click menu of a folder: color swatches, New space here, New folder here…, Edit folder, Delete folder">
+<img src="docs/features/folder-edit.png" width="350" alt="The Edit folder dialog with a name, a start folder, the rules it collects spaces by and the folder it sits inside">
+<img src="docs/features/folder-nested.png" width="300" alt="The frontend folder nested inside the acme folder, one step further in, with its space acme-web under it">
 
 - New folder from the `folder-plus` button at the top of the list.
 - A folder head shows a colored tile, the name, a `+` for a new space in it, the count of its spaces and a fold arrow. Click the head to fold it.
 - Folded, the head still shows the most urgent agent state of its spaces (a spinner or a dot).
-- Drag a head to reorder folders.
-- Right-click a head: color swatches, New space here, Edit folder…, Delete folder… in red. Delete asks first (Deleting a folder, archived space or agent in [Mod settings](#settings) can turn that off).
+- Drag a head to reorder folders. Dropped on a head inside another folder, it moves into that folder.
+- Right-click a head: color swatches, New space here, New folder here…, Edit folder…, Delete folder… in red. Delete asks first (Deleting a folder, archived space or agent in [Mod settings](#settings) can turn that off).
+- Folders nest three levels deep: New folder here… makes one inside, and Edit folder moves one. A folder inside another sits one step further in, folds with it, and its head counts the spaces of every folder inside it.
 - Edit folder:
   - Name.
   - Start new spaces in: the directory its `+` and New space here open a space in, with Choose… and path completion. It may start from a path variable such as `{PROJECTS_DIR}`; typing `{` lists them. A path that is not a directory shows an error.
   - Collect spaces from: comma-separated rules, explained with examples under [Configuration](#configuration). It follows the start folder until you edit it.
+  - Inside folder: None, or a folder to put it in, among those with room for it and the folders in it.
   - Color: the presets and grey, a `#rrggbb` field, and hue, saturation and lightness sliders, each track drawn in the colors it gives.
   - Restoring an agent's chat from the archive: as in Mod settings, resume it, or start a new one.
   - Tab and Shift+Tab move between fields; Up, Down and Tab pick a completion.
-- Delete a folder and its spaces go where the other folders' rules put them.
+- Delete a folder and its spaces go where the other folders' rules put them; the folders inside it move up into the one it sat in.
 - The folders live in `~/.config/herdr-kai/folders.json`, on each machine its own; a file at the old path `~/.config/herdr-space-folders.json` is moved there the first time the mods read it. If the old path is a link (to a dotfiles repo, say), its content is copied instead and the link is left alone, so point your link at the new path.
 
 </details>
@@ -115,7 +118,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 
 - Sections by priority: Needs you, Done, Working, Background, Idle, each with its count. Idle starts folded.
 - Background holds idle and done agents that still run a shell, a monitor or a workflow, so a finished turn with work left behind it goes straight there.
-- The sort button switches to grouping by space or by folder, or to Recent activity. By folder, each folder of the Spaces list with agents in it gets a section in that list's order, holding the agents whose space sits in it, and agents in no folder end the list under No folder. Recent activity puts agents by when they were last active, most recent first, in sections Active now (working, or with a sub-agent, a shell, a monitor or a workflow still running), Last hour, Today and Earlier. Earlier starts folded.
+- The sort button switches to grouping by space or by folder, or to Recent activity. By folder, each folder of the Spaces list with agents in it gets a section in that list's order, a folder inside another headed by its path (client / backend), holding the agents whose space sits in it, and agents in no folder end the list under No folder. Recent activity puts agents by when they were last active, most recent first, in sections Active now (working, or with a sub-agent, a shell, a monitor or a workflow still running), Last hour, Today and Earlier. Earlier starts folded.
 - Priority inside groups, under the sorts in the same popup, orders the agents inside each space or folder section as the priority view does: what needs you first, then the most recent change. Off, they keep Herdr's order.
 - Each row: what the agent is on (its tab name, a telling title, else the program), its space when the section does not say it, the machine for a remote agent, the time in its state (under Recent activity, past Active now, since it was last active), and a state mark: a spinner, a `!` badge, a dot or a ring.
 - For a Claude Code agent the list reads its footer every 5 seconds and shows what still runs behind it (`1 shell, 2 monitors`) and each running workflow with its steps done (`review-round 2/5`).
@@ -230,7 +233,11 @@ A folder collects every space working in a directory its rules match; when sever
 | `{PROJECTS_DIR}/client-*` | the same as the rule with the variable's directory in its place; see [Path variables](#path-variables) |
 | `vm-*` | also another machine whose name matches, with all its spaces |
 
-A space dragged into a folder by hand stays there, whatever the rules say. A folder without rules follows its start folder.
+A space dragged into a folder by hand stays there, whatever the rules say. A folder without rules follows its start folder. A folder inside another collects by its own rules only: the deepest rule wins whatever level its folder sits at.
+
+### Folders in folders
+
+A folder's `parent` in the folders file names the folder it sits in, three levels at most; New folder here…, Edit folder… and dragging a head set it. A `parent` that names a folder no longer there, or a chain that loops back, puts the folder at the top.
 
 ### Path variables
 
@@ -330,7 +337,7 @@ How often, or 0 for never, is Update check in [Mod settings](#settings). See Upd
 
 | Path | Holds |
 | --- | --- |
-| `~/.config/herdr-kai/folders.json` | Folders, rules, colors, restore choices, archived spaces and path variables (`path_vars`); re-read every 15 seconds and on change; a change made by hand or by another program wins, and deleting it while Herdr runs, with no file left at the old path `~/.config/herdr-space-folders.json`, starts over with no folders; one that does not parse or holds the wrong shape is left as it is, with a toast that changes are not saved until it is fixed |
+| `~/.config/herdr-kai/folders.json` | Folders, the folder each sits in, rules, colors, restore choices, archived spaces and path variables (`path_vars`); re-read every 15 seconds and on change; a change made by hand or by another program wins, and deleting it while Herdr runs, with no file left at the old path `~/.config/herdr-space-folders.json`, starts over with no folders; one that does not parse or holds the wrong shape is left as it is, with a toast that changes are not saved until it is fixed |
 | `~/.config/herdr-app/` (or `$XDG_CONFIG_HOME/herdr-app`) | The deployed mods and layout, `keys.json`, `settings.json` |
 | `~/.local/state/herdr-kai/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-kai`) | The notification log, one JSON line each, the newest 2000 to 2400 kept. See Agents. |
 | `~/.cache/herdr-kai/<version>` (or `$XDG_CACHE_HOME/herdr-kai`) | Releases Update downloaded |

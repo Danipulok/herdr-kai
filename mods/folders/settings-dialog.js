@@ -16,7 +16,7 @@ import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes, settingsP
 import { parsed, unusable, writeJson } from "./migrations.js";
 import { UPDATE, checkUpdate, lastCheck, running } from "./update.js";
 import { VERSION } from "./version.js";
-import { FILE, NAME, folders, foldersProblem, machines, pathVars, replaceVar, saveFolders, unknownVar } from "./store.js";
+import { FILE, NAME, folders, foldersProblem, machines, nesting, pathVars, replaceVar, saveFolders, unknownVar } from "./store.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {import("gpui-kit").Context} Context */
@@ -147,16 +147,22 @@ const TYPING_PAUSE = 500;
 // An agent change the file as read just before the write does not allow; its message is shown in the form.
 class Refused extends Error {}
 
-// What a delete question showed of a variable: its folder as written and the folders and variables that use it.
-/** @typedef {{ value: unknown, users: string[] }} Asked */
+// What a delete question showed of a variable: its folder as written, the folders and variables that use it, and
+//  those folders' ids, since a root named "work / api" and a folder "api" inside "work" show the same path.
+/** @typedef {{ value: unknown, users: string[], ids: string[] }} Asked */
+/**
+ * @param {import("./types.js").Folders} data
+ * @param {string} name
+ */
+const foldersUsing = (data, name) => data.list.filter((f) => f.path?.includes(`{${name}}`) || f.match?.includes(`{${name}}`));
 /**
  * @param {import("./types.js").Folders} data
  * @param {string} name
  */
 const usersIn = (data, name) => {
-  const named = `{${name}}`;
+  const named = `{${name}}`, shape = nesting(data.list);
   return [
-    ...data.list.filter((f) => f.path?.includes(named) || f.match?.includes(named)).map((f) => `the folder "${f.name}"`),
+    ...foldersUsing(data, name).map((f) => `the folder "${shape.path(f.id)}"`),
     ...Object.entries(data.path_vars ?? {}).filter(([other, value]) => other !== name && typeof value === "string" && value.includes(named)).map(([other]) => `{${other}}`),
   ];
 };
@@ -1079,8 +1085,8 @@ export class SettingsDialog {
       if (typeof data.path_vars?.[name] !== "string") return data;
 
       const value = pathVars(data)[name];
-      const ruled = data.list.filter((f) => f.match?.includes(`{${name}}`)).map((f) => `the folder "${f.name}"`);
-      if (asked && (data.path_vars[name] !== asked.value || usersIn(data, name).join() !== asked.users.join())) kept = `{${name}} changed in ${FILE}${machine ? ` on ${machine}` : ""} since you were asked, so it was kept; delete it again.`;
+      const shape = nesting(data.list), ruled = data.list.filter((f) => f.match?.includes(`{${name}}`)).map((f) => `the folder "${shape.path(f.id)}"`);
+      if (asked && (data.path_vars[name] !== asked.value || usersIn(data, name).join() !== asked.users.join() || foldersUsing(data, name).map((f) => f.id).join() !== asked.ids.join())) kept = `{${name}} changed in ${FILE}${machine ? ` on ${machine}` : ""} since you were asked, so it was kept; delete it again.`;
       else if (value.includes(",") && ruled.length) kept = `{${name}} is kept: its folder, ${value}, holds a comma, and written into the rules of ${ruled.join(", ")} it would split them in two. Take it out of those rules first.`;
       if (kept) return data;
 
@@ -1107,7 +1113,7 @@ export class SettingsDialog {
 
     this.closeVariable();
     const data = folders(machine);
-    if (setting("folder_delete") === "ask") this.variableDeleting = { name, machine, value: data.path_vars?.[name], users: usersIn(data, name) };
+    if (setting("folder_delete") === "ask") this.variableDeleting = { name, machine, value: data.path_vars?.[name], users: usersIn(data, name), ids: foldersUsing(data, name).map((f) => f.id) };
     else this.dropVariable(name, machine);
     cx.notify();
   }
