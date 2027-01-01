@@ -57,7 +57,7 @@ export const setShared = (name, value) => {
 };
 
 // A machine's folders live in a file in its home, so every screen showing its
-// spaces shows the same folders: `{ list: [{ id, name, folded }], folder_by_space: { spaceId: folderId },
+// spaces shows the same folders: `{ list: [{ id, name, folded, agent, agent_start, ... }], folder_by_space: { spaceId: folderId },
 // archive }`, with space ids as that machine knows them. While this runs,
 // shared state holds them per machine ("" is this computer), so the sidebar, a
 // folder's menu and its edit dialog see a change at once.

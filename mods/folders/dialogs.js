@@ -2,7 +2,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
-import { run, closeOverlay, exec, theme, pickFolder, home } from "herdr";
+import { run, closeOverlay, exec, theme, pickFolder, home, knownAgents } from "herdr";
 import { agents, expand, fillVars, folders, homes, isFolder, key, localId, paintSpace, panes, pathVars, pin, saveFolders, shared, sidebarJob, spaces, unknownVar } from "./store.js";
 import { MODE_NAME } from "./restore.js";
 import { HEX, MARK, fillOf, hexHsl, hslHex } from "./colors.js";
@@ -10,6 +10,9 @@ import { agentStartFolder, place } from "./rules.js";
 import { UPDATE, install, updatePrompt } from "./update.js";
 import { deleteFolder } from "./menus.js";
 import { forget } from "./archive.js";
+import { agentTable } from "./agents.js";
+import { AGENT_START } from "./autostart.js";
+import { STOCK } from "./providers/index.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {import("gpui-kit").Context} Context */
@@ -184,6 +187,13 @@ export class EditDialog {
     this.match = InputState.new({ value: f.match ?? "", placeholder: "e.g. web, ~/code/client-*" });
     /** @type {string | null} */
     this.chosenMode = f.restore ?? null;
+    /** @type {string | null} */
+    this.chosenAgent = f.agent ?? null;
+    /** @type {string | null} */
+    this.chosenStart = f.agent_start ?? null;
+    /** @type {[string, string][]} */
+    this.agentChoices = f.agent ? [[f.agent, f.agent]] : [];
+    this.loadAgentChoices(machine, cx);
     this.colorState(f.color ?? null, /** @type {Theme} */ (theme()).dim);
     // The rules follow the start folder until they're given rules of their own.
     /** @type {boolean} */
@@ -200,6 +210,25 @@ export class EditDialog {
     this.name.on("change", () => { this.nameMirror = named(this.name.value()); });
     this.name.set_selected_range({ start: 0, end: this.name.value().length });
     this.dialogFields("name", (cx) => this.saveFolder(cx), cx);
+  }
+
+  // The agents a folder can start: those of Agent commands installed on its machine, the user's own, and the one it
+  //  names, by the name Herdr gives them.
+  /**
+   * @param {string | null} machine
+   * @param {Context} cx
+   */
+  loadAgentChoices(machine, cx) {
+    cx.spawn(async (cx) => {
+      const [table, known] = await Promise.all([agentTable(), knownAgents({ on: machine }).catch(() => [])]);
+      /** @type {Record<string, { name: string, installed: boolean }>} */
+      const programs = {};
+      for (const program of known) programs[program.key] = program;
+      this.agentChoices = Object.keys(table)
+        .filter((id) => programs[id]?.installed || !Object.hasOwn(STOCK, id) || id === this.chosenAgent)
+        .map((id) => [id, programs[id]?.name ?? id]);
+      cx.notify();
+    });
   }
 
   /** @param {Theme} t */
@@ -536,7 +565,14 @@ export class EditDialog {
       // A folder deleted while its dialog was open isn't made again; a new one is made now.
       saveFolders(machine, (f) => {
         const list = fresh && !f.list.some((x) => x.id === id) ? [...f.list, { id, name: NEW_FOLDER, folded: false }] : f.list;
-        return { ...f, list: list.map((x) => x.id === id ? { ...x, name: name || x.name, path, match, color: this.color, restore: this.chosenMode } : x) };
+        // No agent, no start: `agent_start` goes with it.
+        const agent = this.chosenAgent ? { agent: this.chosenAgent, ...(this.chosenStart ? { agent_start: this.chosenStart } : {}) } : {};
+        /** @param {import("./types.js").Folder} x */
+        const set = (x) => {
+          const { agent: _, agent_start: __, ...rest } = x;
+          return { ...rest, name: name || x.name, path, match, color: this.color, restore: this.chosenMode, ...agent };
+        };
+        return { ...f, list: list.map((x) => x.id === id ? set(x) : x) };
       });
       closeOverlay(overlay);
     };
@@ -680,9 +716,8 @@ export class EditDialog {
     const { machine, overlay } = this.editing;
     const { button, field, choice } = dialogParts(t);
     const typeVar = typeVarHint(machine);
-    return v_flex().id("folder-edit").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
-      .on_key_down((e, cx) => this.editKey(e, cx))
-      .child(div().text_size(15).font_semibold().child(this.editing.fresh ? "New folder" : "Edit folder"))
+    // The fields scroll between the title and the buttons once the dialog is taller than the window.
+    const fields = v_flex().id("folder-edit-fields").flex_1().min_h(0).overflow_y_scroll().gap(16)
       .child(field("Name", this.name, null))
       .child(field("Start new spaces in", this.path, `Its + and New space here open a space there.${typeVar}`,
         machine ? null : button("folder-choose", "Choose…", false, (_e, cx) => this.choose(cx))))
@@ -692,7 +727,15 @@ export class EditDialog {
       .when(this.hintFor === "match" && this.hints.length > 0, (el) => el.child(this.hintList("match", t)))
       .child(this.colorPart(t, { fill: t.dim, label: "Grey", mark: null }, true))
       .children(this.restoreChoices(choice, "As in Mod settings"))
-      .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : [])
+      .child(choice("folder-agent", "Agent", [[null, "None"], ...this.agentChoices], this.chosenAgent, (agent) => { this.chosenAgent = agent; }))
+      .when(Boolean(this.chosenAgent), (el) => el
+        .child(choice("folder-agent-start", "Start the agent by itself", [[null, "Never"], ...Object.entries(AGENT_START)], this.chosenStart, (start) => { this.chosenStart = start; })))
+      .child(div().mt(-8).text_size(11.5).text_color(t.dim).child("The folder's right-click menu starts and stops it, in a tab of its own. Agents and their commands are in Mod settings."))
+      .children(this.problem ? [div().text_size(12).text_color(t.ansi1).child(this.problem)] : []);
+    return v_flex().id("folder-edit").w_full().max_h_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
+      .on_key_down((e, cx) => this.editKey(e, cx))
+      .child(div().text_size(15).font_semibold().child(this.editing.fresh ? "New folder" : "Edit folder"))
+      .child(fields)
       .child(h_flex().pt(4).gap(8).justify_end()
         .child(button("folder-cancel", "Cancel", false, () => closeOverlay(overlay)))
         .child(button("folder-save", "Save", true, (_e, cx) => this.saveFolder(cx))));

@@ -34,6 +34,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 
 <!-- --8<-- [start:use-cases] -->
 - **Many projects in one window**: a folder per client or area collects every space working under its directories, and a new space opens in the folder's own start directory. See Folders.
+- **The same agent every morning**: a folder names its agent, which starts from the folder's menu, the first time you open the folder, or when Herdr starts, one at a time and never twice. See [Folder agents](#folder-agents).
 - **Branches side by side**: open a worktree from a space's menu; it sits under its checkout with its branch and folds with it. See Spaces.
 - **Putting work away for later**: archive a space at the end of the day and restore it with its tabs, each agent's chat resumed or started fresh as you set per space, per folder or for all. See Archive.
 - **Many agents at once**: the agent that asked a question sits on top, then the finished ones, then the working ones; one that ended its turn with a shell, a monitor or a workflow still running waits under Background, not Done. See Agents.
@@ -49,21 +50,23 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 <details>
 <summary><b>Folders</b>: name, color, rules that collect spaces, a start folder</summary>
 
-<img src="docs/features/folder-menu.png" width="350" alt="The right-click menu of a folder: color swatches, New space here, Edit folder, Delete folder">
-<img src="docs/features/folder-edit.png" width="350" alt="The Edit folder dialog with a name, a start folder and the rules it collects spaces by">
+<img src="docs/features/folder-menu.png" width="350" alt="The right-click menu of a folder with an agent: color swatches, New space here, Start agent, Edit folder, Delete folder">
+<img src="docs/features/folder-edit.png" width="350" alt="The Edit folder dialog scrolled down: the rules it collects spaces by, a color, the restore choice, Agent set to Claude Code and Start the agent by itself set to When I open the folder">
 
 - New folder from the `folder-plus` button at the top of the list.
 - A folder head shows a colored tile, the name, a `+` for a new space in it, the count of its spaces and a fold arrow. Click the head to fold it.
 - Folded, the head still shows the most urgent agent state of its spaces (a spinner or a dot).
 - Drag a head to reorder folders.
-- Right-click a head: color swatches, New space here, Edit folder…, Delete folder… in red. Delete asks first (Deleting a folder, archived space or agent in [Mod settings](#settings) can turn that off).
+- Right-click a head: color swatches, New space here, Start agent (or Stop agent while it runs) when the folder has an agent, Edit folder…, Delete folder… in red. Delete asks first (Deleting a folder, archived space or agent in [Mod settings](#settings) can turn that off).
 - Edit folder:
   - Name.
   - Start new spaces in: the directory its `+` and New space here open a space in, with Choose… and path completion. It may start from a path variable such as `{PROJECTS_DIR}`; typing `{` lists them. A path that is not a directory shows an error.
   - Collect spaces from: comma-separated rules, explained with examples under [Configuration](#configuration). It follows the start folder until you edit it.
   - Color: the presets and grey, a `#rrggbb` field, and hue, saturation and lightness sliders, each track drawn in the colors it gives.
   - Restoring an agent's chat from the archive: as in Mod settings, resume it, or start a new one.
+  - Agent: None, or one of the agents of [Agent commands](#agent-commands) installed on the folder's machine, and your own. Once picked, Start the agent by itself: Never, When I open the folder, or When Herdr starts. See [Folder agents](#folder-agents).
   - Tab and Shift+Tab move between fields; Up, Down and Tab pick a completion.
+  - In a window too short for it, the fields scroll between the title and Save.
 - Delete a folder and its spaces go where the other folders' rules put them.
 - The folders live in `~/.config/herdr-kai/folders.json`, on each machine its own; a file at the old path `~/.config/herdr-space-folders.json` is moved there the first time the mods read it. If the old path is a link (to a dotfiles repo, say), its content is copied instead and the link is left alone, so point your link at the new path.
 
@@ -267,6 +270,17 @@ A restored tab that had an agent either resumes its chat, with the agent's `resu
 
 Shift-click a restore button, or pick from an archived space's right-click menu, to restore the other way once.
 
+### Folder agents
+
+A folder can name an agent in Edit folder: one of [Agent commands](#agent-commands), installed on the folder's machine, or one of your own. Its `fresh` command starts it, through your shell as any agent Herdr starts, in a new tab of one of the folder's spaces (the one in front if it is one), else in a new space of the folder.
+
+- Start agent in the folder's right-click menu starts it; while it runs, the item is Stop agent, which ends its terminal.
+- Start the agent by itself: Never (the default) leaves it to the menu; When I open the folder starts it the first time one of the folder's spaces comes in front after Herdr starts; When Herdr starts starts it once this computer's folders are read. A folder you never open costs nothing.
+- Agents start one at a time, 3 seconds after the last one's terminal showed. The agent's terminal is labelled `folders.agent=<folder id>`, so a running agent is never started twice, even after the mods reload, and one you stopped is not started by itself again until Herdr starts next.
+- The choice is stored as `agent` (the agent's id) and `agent_start` (`open` or `launch`) on the folder's entry in the folders file.
+
+For an agent on a local model, add one in Agent commands whose New chat command points at the model's server, such as `env OPENAI_BASE_URL=http://localhost:1234/v1 codex`, and pick it here. Loading the model is the server's own job: LM Studio, for one, loads a model on its first request and unloads it after an idle time when its server is set to.
+
 ### Agent commands
 
 <img src="docs/features/settings-agents.png" width="400" alt="The Agent commands section of Mod settings: a search field, the installed agents, Not installed folded with its count, a link to the built-in list, and Open the folder, Add alias, Add agent"> <img src="docs/features/settings-agent-edit.png" width="400" alt="The form of the Claude Code agent, scrolled down: Other names, Account variables, Lookup script, Lookup fields as JSON, and Delete, Cancel, Save">
@@ -330,7 +344,7 @@ How often, or 0 for never, is Update check in [Mod settings](#settings). See Upd
 
 | Path | Holds |
 | --- | --- |
-| `~/.config/herdr-kai/folders.json` | Folders, rules, colors, restore choices, archived spaces and path variables (`path_vars`); re-read every 15 seconds and on change; a change made by hand or by another program wins, and deleting it while Herdr runs, with no file left at the old path `~/.config/herdr-space-folders.json`, starts over with no folders; one that does not parse or holds the wrong shape is left as it is, with a toast that changes are not saved until it is fixed |
+| `~/.config/herdr-kai/folders.json` | Folders, rules, colors, restore choices, folder agents, archived spaces and path variables (`path_vars`); re-read every 15 seconds and on change; a change made by hand or by another program wins, and deleting it while Herdr runs, with no file left at the old path `~/.config/herdr-space-folders.json`, starts over with no folders; one that does not parse or holds the wrong shape is left as it is, with a toast that changes are not saved until it is fixed |
 | `~/.config/herdr-app/` (or `$XDG_CONFIG_HOME/herdr-app`) | The deployed mods and layout, `keys.json`, `settings.json` |
 | `~/.local/state/herdr-kai/notifications.jsonl` (or `$XDG_STATE_HOME/herdr-kai`) | The notification log, one JSON line each, the newest 2000 to 2400 kept. See Agents. |
 | `~/.cache/herdr-kai/<version>` (or `$XDG_CACHE_HOME/herdr-kai`) | Releases Update downloaded |

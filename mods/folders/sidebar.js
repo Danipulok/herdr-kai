@@ -22,6 +22,7 @@ import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor, fillOf } from "./colors.js";
 import { inside } from "./hover.js";
 import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
+import { AgentStarts } from "./autostart.js";
 import { SETTINGS, SETTINGS_FILE, SPACE_FOLDERS, busyAgents, readSettings, setting, settingsProblem, spaceFolders } from "./handoff.js";
 import { report } from "./agents.js";
 import { upgradeFiles } from "./migrations.js";
@@ -193,6 +194,13 @@ export class Sidebar {
     this.watching = false;
     cx.timer.every(1000, (cx) => readingOnce(() => this.pinAgentSpaces(spaces(), cx)));
     cx.timer.every(1000, () => readingOnce(() => this.keepChats()));
+    // Folders' agents, started one at a time (see `autostart.js`).
+    this.agentStarts = new AgentStarts();
+    cx.timer.every(1000, (cx) => readingOnce(() => {
+      const front = spaces().find((w) => w.active);
+      const shown = front ? { id: front.id, machine: front.machine ?? null, folder: this.seen.find((e) => e.id === front.id)?.folder ?? null } : null;
+      this.agentStarts.tick(cx, this.loaded.has(key(null)), shown);
+    }));
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Another screen may have changed them: read every machine's file again now and then.
@@ -260,6 +268,8 @@ export class Sidebar {
     }
 
     if (job?.do === "new") newSpaceIn(job.machine, job.id);
+    if (job?.do === "agent") this.agentStarts.ask(job.machine, job.id, { manual: true });
+    if (job?.do === "stop-agent") this.agentStarts.stop(job.machine, job.id);
   }
 
   // A space archived or taken back folds the archive it goes to or came from.
@@ -638,7 +648,7 @@ export class Sidebar {
         cx.notify();
       })
       .on_click(() => this.toggleFolder(machine, f.id))
-      .on_mouse_down("right", () => openOverlay({ mod: "folders", kind: "popup", width: 210, height: 160, props: { folderMenu: f.id, machine } }));
+      .on_mouse_down("right", () => openOverlay({ mod: "folders", kind: "popup", width: 210, height: f.agent ? 190 : 160, props: { folderMenu: f.id, machine } }));
     // Built like a space's avatar: a filled 18px tile in the folder's color, its mark in white.
     const tile = h_flex().size(18).flex_none().rounded(5).items_center().justify_center().bg(f.color ? fillOf(f.color) : t.dim)
       .child(svg("mods/workspace-chrome/folder.svg").size(13).text_color("#ffffff"));

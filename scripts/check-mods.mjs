@@ -1858,6 +1858,87 @@ const CASES = {
     expect("With no path variables named, the help does not offer them", gpui.text(dialog.view(t)).includes("Type {"), false);
   },
 
+  async "folder-agent"() {
+    await stock({ claude: { fresh: ["claude"] }, codex: { fresh: ["codex"] } });
+    files.set(CUSTOM, JSON.stringify({ version: 2, "codex-local": { type: "codex", fresh: ["env", "OPENAI_BASE_URL=http://localhost:1234/v1", "codex"] } }));
+    sharedState.set("space-folders", { "": { version: 4, folder_by_space: { s1: "f1" }, archive: [], list: [
+      { id: "f1", name: "web", folded: false, path: "~/code/web", agent: "claude", agent_start: "open" },
+      { id: "f2", name: "api", folded: false, agent: "codex-local", agent_start: "launch" },
+      { id: "f3", name: "docs", folded: false, agent: "claude" },
+    ] } });
+    hooks.exec = (command, args) => {
+      if (command === "sh" && args[1].includes("$HOME")) return { code: 0, stdout: HOME, stderr: "" };
+      return command === "sh" ? null : { code: 0, stdout: "", stderr: "" };
+    };
+    host.spaces = [{ id: "s1", name: "web", active: true, tabs: [{ id: "a", active: true }], folder: `${HOME}/code/web`, machine: null }];
+    host.panes = [];
+    host.terminals = [];
+    const { AgentStarts, runningAgent } = await import(FOLDERS + "autostart.js");
+    const starts = new AgentStarts();
+    const cx = gpui.context();
+    const front = { id: "s1", machine: null, folder: "f1" };
+    // One second of the sidebar's timer; `wait` keeps the gap after the last agent's terminal showed.
+    const step = async (loaded = true, wait = false) => {
+      if (!wait) starts.next = 0;
+      starts.tick(cx, loaded, front);
+      await cx.settle();
+      await tick();
+      return actions.splice(0);
+    };
+
+    const before = await step(false);
+    expect("Before this computer's folders file is read, only the folder in front starts its agent, in a tab of its space, keeping focus", before,
+      [["tab.new", { space: "s1", argv: ["claude"], focus: false, folder: `${HOME}/code/web` }]]);
+    expect("The agent of a folder that starts it by hand is not started", starts.queue.map((/** @type {any} */ q) => q.id), []);
+    host.terminals.push({ address: "t7", state: "live", labels: {} });
+    const waiting = await step(true, true);
+    expect("A new agent waits for the last one's terminal, which gets the folder's label", [waiting, herdr.asked.splice(0)], [[], [["label", "t7", "folders.agent=f1"]]]);
+    host.terminals[0].labels["folders.agent"] = "f1";
+    expect("When Herdr starts, a folder with no space starts its agent, the user's own one from Agent commands, in a new space", await step(),
+      [["space.new", { machine: "", folder: HOME, argv: ["env", "OPENAI_BASE_URL=http://localhost:1234/v1", "codex"] }]]);
+    host.terminals.push({ address: "t8", state: "live", labels: {} });
+    await step();
+    host.terminals[1].labels["folders.agent"] = "f2";
+    expect("Each agent is started once since Herdr started, and a running one is not started again", [await step(), await step()], [[], []]);
+
+    starts.ask(null, "f1", { manual: true });
+    expect("Start agent on a folder whose agent runs starts nothing", await step(), []);
+    starts.stop(null, "f1");
+    expect("Stop agent kills its terminal", actions.splice(0), [["terminal.kill", { terminal: "t7" }]]);
+    host.terminals[0].state = "exited";
+    expect("A stopped agent is not running, and is not started by itself again", [runningAgent(null, "f1"), await step()], [null, []]);
+    starts.ask(null, "f1", { manual: true });
+    expect("Start agent starts it again, in front", await step(), [["tab.new", { space: "s1", argv: ["claude"], focus: true, folder: `${HOME}/code/web` }]]);
+
+    const { folderMenuView } = await import(FOLDERS + "menus.js");
+    const labels = ["f1", "f2", "f3"].map((id) => ["Start agent", "Stop agent"].filter((label) => gpui.text(folderMenuView(t, { id, machine: null, overlay: "m" })).includes(label)));
+    sharedState.get("space-folders")[""].list[2].agent = null;
+    expect("A folder's menu has Start agent, or Stop agent while it runs, and neither with no agent",
+      [...labels, gpui.text(folderMenuView(t, { id: "f3", machine: null, overlay: "m" })).includes("agent")], [["Start agent"], ["Stop agent"], ["Start agent"], false]);
+
+    host.known = [{ key: "claude", name: "Claude Code", installed: true }, { key: "codex", name: "Codex", installed: false }];
+    const { EditDialog } = await import(FOLDERS + "dialogs.js");
+    const dialog = new EditDialog({ edit: "f2", machine: null, fresh: false, overlay: "e" }, cx);
+    await cx.settle();
+    await tick();
+    const choices = dialog.agentChoices;
+    click(dialog.view(t), "folder-agent-claude", cx);
+    click(dialog.view(t), "folder-agent-start-inherit", cx);
+    dialog.saveFolder(cx);
+    await cx.settle();
+    const picked = sharedState.get("space-folders")[""].list[1];
+    const again = new EditDialog({ edit: "f2", machine: null, fresh: false, overlay: "e" }, cx);
+    click(again.view(t), "folder-agent-start-launch", cx);
+    click(again.view(t), "folder-agent-inherit", cx);
+    const hidden = gpui.byId(again.view(t), "folder-agent-start-launch");
+    again.saveFolder(cx);
+    await cx.settle();
+    const dropped = sharedState.get("space-folders")[""].list[1];
+    expect("Edit folder offers installed agents and the user's own, saves the one picked, and None drops the agent and when it starts", [
+      choices, [picked.agent, picked.agent_start], hidden, "agent" in dropped, "agent_start" in dropped,
+    ], [[["claude", "Claude Code"], ["codex-local", "codex-local"]], ["claude", undefined], null, false, false]);
+  },
+
   async "path-variables"() {
     const vars = { PROJECTS_DIR: "~/Projects", CLIENTS: "{PROJECTS_DIR}/clients", LOOP: "{LOOP}/x" };
     sharedState.set("space-folders", { "": { version: 4, list: [{ id: "f1", name: "work", folded: false }], folder_by_space: {}, archive: [], path_vars: vars } });
