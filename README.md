@@ -110,6 +110,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 <img src="docs/features/agents-recent.png" width="350" alt="Agents sorted by recent activity into Active now and Last hour">
 <img src="docs/features/agents-sort.png" width="510" alt="The sort popup with Grouped by folder and Priority inside groups checked; in the acme folder the agent that needs you now comes before the working one">
 <img src="docs/features/agents-pinned.png" width="350" alt="A pinned agent in a Pinned group on top">
+<img src="docs/features/agents-stats.png" width="570" alt="The ring of the Agents heading opened: 7 agents, each section with its count and share, then the agents per space">
 <img src="docs/features/agents-menu.png" width="350" alt="The right-click menu of an agent: Waiting for a reply and Pin">
 <img src="docs/features/agents-waiting.png" width="350" alt="An agent marked as waiting for a reply in the Waiting group at the bottom, its time counted from the mark">
 
@@ -117,6 +118,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 - Background holds idle and done agents that still run a shell, a monitor or a workflow, so a finished turn with work left behind it goes straight there.
 - The sort button switches to grouping by space or by folder, or to Recent activity. By folder, each folder of the Spaces list with agents in it gets a section in that list's order, holding the agents whose space sits in it, and agents in no folder end the list under No folder. Recent activity puts agents by when they were last active, most recent first, in sections Active now (working, or with a sub-agent, a shell, a monitor or a workflow still running), Last hour, Today and Earlier. Earlier starts folded.
 - Priority inside groups, under the sorts in the same popup, orders the agents inside each space or folder section as the priority view does: what needs you first, then the most recent change. Off, they keep Herdr's order.
+- Next to the sort button, a small ring shows how the agents split across the sections, with their total. A click opens the counts: each section with its share, then the agents per space.
 - Each row: what the agent is on (its tab name, a telling title, else the program), its space when the section does not say it, the machine for a remote agent, the time in its state (under Recent activity, past Active now, since it was last active), and a state mark: a spinner, a `!` badge, a dot or a ring.
 - For a Claude Code agent the list reads its footer every 5 seconds and shows what still runs behind it (`1 shell, 2 monitors`) and each running workflow with its steps done (`review-round 2/5`).
 - Sub-agents sit under their parent with tree lines; the parent's fold arrow hides them and shows their count. A parent reads blocked if any sub-agent is.
@@ -177,7 +179,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 <!-- --8<-- [start:configuration] -->
 ### Settings
 
-<img src="docs/features/settings.png" width="400" alt="Mod settings at its Agents section: Finished agent toast, Finished agent wait, Restored agent tab and Chat recovery wait, each with its presets and a field for any number">
+<img src="docs/features/settings.png" width="400" alt="Mod settings at its Agents section: Finished agent toast, Finished agent wait, Restored agent tab, Chat recovery wait and Agent count in the heading, each with its presets and the waits with a field for any number">
 <img src="docs/features/settings-spaces.png" width="400" alt="Mod settings at its Spaces section: Agent state on spaces, Git on spaces, Deleting a folder, archived space, agent or path variable and Git refresh">
 
 The bottom of the sidebar has two buttons: Settings opens Herdr's own settings window, and Mod settings opens the mods' settings. Its list at the left has Agents, Spaces and Updates for the options below, Agent commands for the agents and their commands (see [Agent commands](#agent-commands)), and Path variables for the named directories a path can start from (see [Path variables](#path-variables)). A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved half a second after you stop typing; a number under its minimum is refused with a note under the field. The options are saved to `~/.config/herdr-kai/settings.json`, agent commands to `~/.config/herdr-kai/agents.json` and path variables to the folders file. The mods read them again within a few seconds (another machine's folders file within 15 seconds), so a change shows without a restart and you can also edit the files by hand.
@@ -188,6 +190,7 @@ The bottom of the sidebar has two buttons: Settings opens Herdr's own settings w
 | Agents | Finished agent wait | `finish_wait` | seconds, 0 or more | 3 | How long an agent must stay done before its toast and sound; an agent that works again, or that you looked at, rings nothing. 0 rings at once. |
 | Agents | Restored agent tab | `restore_chat` | `resume`, `new` | `resume` | What a restored tab that had an agent does: resume its chat or start a new one, unless its space or folder says otherwise ([Restoring chats](#restoring-chats)). |
 | Agents | Chat recovery wait | `recovery_wait` | seconds, 1 or more | 60 | How long a recovered terminal busy with something else is waited for before its chat is dropped. |
+| Agents | Agent count in the heading | `agent_stats` | `show`, `hide` | `show` | Whether the Agents heading shows a small ring of the agents by section with their total; a click on it opens the counts by section and by space. |
 | Spaces | Agent state on spaces | `space_status` | `bar`, `mark`, `hide` | `bar` | How a space shows that its agent works, waits for you or is done: a thin bar at its left edge, a spinner or dot at its right end, or nothing, not even on a folded folder. |
 | Spaces | Git on spaces | `space_git` | `all`, `counts`, `hide` | `all` | What a space shows after its name: its repo, branch and commits to push or pull, only the counts, or nothing. |
 | Spaces | Deleting a folder, archived space, agent or path variable | `folder_delete` | `ask`, `now` | `ask` | Whether deleting a folder, an archived space, an agent (Delete or Back to stock in Agent commands) or a path variable asks first. A folder's spaces go where the other folders' rules put them. |

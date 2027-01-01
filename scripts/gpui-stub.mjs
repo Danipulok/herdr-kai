@@ -48,6 +48,21 @@ const slider = () => ({ new: () => element("slider") });
 export const Slider = slider(), SliderTrack = slider(), SliderIndicator = slider(), SliderThumb = slider();
 export class View {}
 
+// A stroked path records its width, start and arcs; `window.paint_path` draws it as an element holding the path and its
+//  colour, so a case reads the arcs a ring draws.
+export const PathBuilder = {
+  stroke(width) {
+    const path = { width, from: null, arcs: [] };
+    const builder = {
+      move_to(x, y) { path.from = [x, y]; return builder; },
+      arc_to(_rx, _ry, _rotation, large, sweep, x, y) { path.arcs.push({ large, sweep, to: [x, y] }); return builder; },
+      build() { return path; },
+    };
+    return builder;
+  },
+};
+globalThis.window = { paint_path(path, color) { const el = element("path"); el.props.path = path; el.props.bg = color; return el; } };
+
 export class InputState {
   static new({ value = "", placeholder = "" } = {}) { return new InputState(value, placeholder); }
   constructor(value, placeholder) { this.text = value; this.placeholder = placeholder; this.listeners = {}; }
