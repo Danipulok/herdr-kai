@@ -46,9 +46,12 @@ _load: _providers
     cmp mods/toast-filter/handoff.js mods/folders/handoff.js
 
 # A mod loads only files inside its own folder, so each mod that names agents, reads their sub-agents or draws space
-#  colours gets its own copy of `shared/`, and of `providers/`, which `shared/name.js` imports.
+#  colours gets its own copy of `shared/`, and of `providers/`, which `shared/name.js` imports. The toasts and the
+#  eye name no agents, so they get only `shared/privacy.js`, which masks names in privacy mode, and the eye also
+#  `shared/keys.js`, for the key its cover names, and `shared/hover.js`, for a hold let go outside it.
 _providers:
     for mod in mods/folders mods/agent-list mods/tab-bar mods/pane-head mods/new-tab mods/inbox; do rm -rf "$mod/providers" && cp -r providers "$mod/providers" && cp shared/*.js "$mod/"; done
+    cp shared/privacy.js mods/toast-filter/ && cp shared/privacy.js shared/keys.js shared/window-buttons.js shared/hover.js mods/privacy/
 
 [group("docs")]
 [doc("Build the docs site into site/, failing on any warning")]

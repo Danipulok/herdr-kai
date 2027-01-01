@@ -119,10 +119,10 @@ export async function exec(command, args, options = {}) {
  * @type {{
  *   platform: string, active: boolean, window: Record<string, any>, commands: string[], props: Record<string, any>, agents: Record<string, any>[], terminals: Record<string, any>[],
  *   known: { key: string, name: string, installed: boolean }[], updates: { app: { ready: boolean } }, spaces: Record<string, any>[],
- *   order: string[], panes: Record<string, any>[], layout: Record<string, any>,
+ *   order: string[], panes: Record<string, any>[], layout: Record<string, any>, focused: Record<string, any> | null,
  * }}
  */
-export const host = { platform: "linux", active: true, window: {}, commands: [], props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, machines: [], pick: null, spaces: [], order: [], panes: [], layout: {} };
+export const host = { platform: "linux", active: true, window: {}, commands: [], props: {}, agents: [], terminals: [], known: [], updates: { app: { ready: false } }, machines: [], pick: null, spaces: [], order: [], panes: [], layout: {}, keys: [], focused: null };
 /** @type {unknown[]} */
 export const opened = [];
 /** @type {string[]} */
@@ -132,7 +132,7 @@ export const window = () => ({ platform: host.platform, active: host.active, vis
 export const props = () => host.props;
 export const agents = () => host.agents;
 /** @param {unknown} spec */
-export const openOverlay = (spec) => { opened.push(spec); return null; };
+export const openOverlay = (spec) => { opened.push(spec); return `overlay-${opened.length}`; };
 /** @param {string} id */
 export const closeOverlay = (id) => { closed.push(id); return null; };
 export const knownAgents = async () => host.known;
@@ -140,9 +140,9 @@ export const panes = () => host.panes;
 export const machines = () => host.machines;
 export const terminals = () => host.terminals;
 export const layout = () => host.layout;
-export const focused = () => null;
+export const focused = () => host.focused;
 export const settings = () => ({});
-export const keys = () => [];
+export const keys = () => host.keys;
 export const updates = () => host.updates;
 export const pickFolder = async () => (host.pick ? host.pick() : null);
 export const playSound = () => null;

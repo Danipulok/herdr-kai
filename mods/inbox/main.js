@@ -9,6 +9,7 @@ import { agents, terminals, panes, spaces, focused, run, hc, notify, theme, shar
 import { namer } from "./name.js";
 import { MARK } from "./colors.js";
 import { inside } from "./hover.js";
+import { animatePrivacy, hidden, mask, maskInitial } from "./privacy.js";
 import { kidStatus, descendants, ownStatus, subAgents, treeStatus } from "./tree.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -224,6 +225,8 @@ export default class Inbox extends View {
 
   /** @param {Context} cx */
   render(cx) {
+    // Privacy mode masks every name a card, row or space choice shows; statuses, counts and times stay.
+    animatePrivacy(this, cx);
     const t = /** @type {Theme} */ (theme()), now = Date.now();
     const every = agents(), all = terminals(), ps = panes(), sp = spaces();
     // A space that's gone reads as all; its id stays stored, so the scope returns with it.
@@ -298,7 +301,9 @@ export default class Inbox extends View {
     const find = (n) => n?.id === "sidebar-lists" ? n : (n?.children ?? []).map(find).find(Boolean);
     if (find(/** @type {LayoutNode} */ (layout()))?.active !== "lists") setAgentOrder([...pinned, ...out, ...work, ...put].map((a) => a.address));
 
-    const title = namer();
+    const named = namer();
+    /** @param {Agent} a */
+    const title = (a) => mask(named(a));
     /** @type {(a: Agent) => (on: boolean, cx: Context) => void} */
     const hover = (a) => (on, cx) => {
       if (on) this.hovered = a.address;
@@ -323,7 +328,7 @@ export default class Inbox extends View {
       const color = (/** @type {Record<string, string> | null} */ (shared("space.colors")) ?? {})[id] ?? "ansi6";
       return h_flex().size(size).flex_none().rounded(4).bg(/** @type {import("gpui-kit").Color} */ (color.startsWith("#") ? color : MARK[color] ?? t[color]))
         .items_center().justify_center().text_size(size * 0.64).font_bold().text_color("#ffffff")
-        .child([...(name ?? "")][0]?.toUpperCase() ?? "?");
+        .child(maskInitial([...(name ?? "")][0]?.toUpperCase() ?? "?"));
     };
     // Brought back, it's news again: the top of the list.
     /** @type {(a: Agent, cx: Context) => void} */
@@ -531,7 +536,7 @@ export default class Inbox extends View {
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       const branch = ps.find((p) => p.pane === a.pane)?.branch;
       const going = kidsOf(a).filter((s) => s === "working").length;
-      const meta = [branch, going ? `${going} sub-agent${going > 1 ? "s" : ""} working` : null].filter(Boolean).join(" · ");
+      const meta = [mask(branch), going ? `${going} sub-agent${going > 1 ? "s" : ""} working` : null].filter(Boolean).join(" · ");
       const pic = icon(a.program, 16, t.muted);
       // Hovered, the corner offers Settle, but only for what's finished: a working or stuck tree stays in sight.
       const offer = !dragging && !this.sweep?.moved && this.hovered === a.address && !busy(a) && !pins.includes(a.address);
@@ -582,7 +587,7 @@ export default class Inbox extends View {
           .child(avatar(a.space, a.space_name, 14))
           // Lifted, a pin keeps its glyph only while it stays among the pins.
           .when(pins.includes(a.address) && (!ghost || plan?.section === "pinned" || !plan), (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.dim)))
-          .child(div().flex_1().min_w(0).truncate().child(machine ? `${a.space_name} · ${machine}` : a.space_name ?? ""))
+          .child(div().flex_1().min_w(0).truncate().child(machine ? `${mask(a.space_name)} · ${mask(machine)}` : mask(a.space_name) ?? ""))
           .child(corner))
         .child(h_flex().gap(8).items_center()
           // Only the one in view is bright, as in T3.
@@ -732,14 +737,14 @@ export default class Inbox extends View {
       // Selection is a check badge on the icon, as in T3.
       return h_flex().id(`scope-${s.id ?? "all"}`).h(32).px(8).gap(10).flex_none().items_center().rounded(6)
         .hover((st) => st.bg(t.hover))
-        .role("button").accessibility_label(s.name)
+        .role("button").accessibility_label(s.id ? mask(s.name) : s.name)
         .on_click((e, cx) => this.pick(s, e.modifiers.shift, cx))
         .child(div().relative().flex_none()
           .child(s.id ? avatar(s.id, s.name, 16) : svg("mods/workspace-chrome/folder.svg").size(16).text_color(t.muted))
           .when(on, (el) => el.child(h_flex().absolute().right(-4).bottom(-4).size(12).rounded_full().bg(t.accent)
             .border(2).border_color(t.popover).items_center().justify_center()
             .child(svg("mods/workspace-chrome/check.svg").size(7).text_color("#ffffff")))))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(s.name));
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(s.id ? mask(s.name) : s.name));
     };
     const filter = Popover.new("inbox-scope-menu").anchor("top_right").open(this.scopeOpen)
       .on_open_change((/** @type {boolean} */ open, /** @type {Context} */ cx) => {
@@ -752,7 +757,7 @@ export default class Inbox extends View {
       })
       .trigger(h_flex().id("inbox-scope").size(26).flex_none().items_center().justify_center().rounded(6)
         .hover((s) => s.bg(t.hover)).on_hover(glow("inbox-scope")).when(this.hot === "inbox-scope", unlit("inbox-scope"))
-        .role("button").accessibility_label(scoped.length ? `Filter by space: ${scoped.map((s) => s.name).join(", ")}` : "Filter by space")
+        .role("button").accessibility_label(scoped.length ? `Filter by space: ${scoped.map((s) => mask(s.name)).join(", ")}` : "Filter by space")
         .child(scoped.length > 1
           ? h_flex().children(scoped.slice(0, 2).map((s, i) => avatar(s.id, s.name, 14).when(i > 0, (el) => el.ml(-6))))
           : scoped.length
@@ -770,7 +775,7 @@ export default class Inbox extends View {
     const top = h_flex().id("inbox-top").h(32).pl(8).pr(10).gap(2).flex_none().items_center()
       .child(h_flex().id("inbox-search").flex_1().h(26).px(10).gap(8).items_center().rounded(6)
         .text_color(lit("inbox-search", t.dim)).hover((s) => s.bg(t.hover)).on_hover(glow("inbox-search")).when(this.hot === "inbox-search", unlit("inbox-search"))
-        .role("button").accessibility_label("Search").on_click(() => run("mod.open", { name: "picker" }))
+        .role("button").accessibility_label("Search").on_click(() => (hidden() ? null : run("mod.open", { name: "picker" })))
         .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(lit("inbox-search", t.dim)))
         .child(div().child("Search")))
       .child(filter)

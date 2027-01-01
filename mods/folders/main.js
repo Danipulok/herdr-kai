@@ -9,6 +9,7 @@ import { DeleteDialog, EditDialog, UpdateDialog } from "./dialogs.js";
 import { archiveMenuView, archivedMenuView, folderMenuView, spaceMenuView } from "./menus.js";
 import { Sidebar } from "./sidebar.js";
 import { footerView } from "./footer.js";
+import { animatePrivacy } from "./privacy.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {{ view: (t: Theme) => import("gpui-kit").NativeElement }} Screen */
@@ -50,7 +51,10 @@ export default class Spaces extends View {
     this.screen = screenOf(cx);
   }
 
-  render() {
+  /** @param {import("gpui-kit").Context} cx */
+  render(cx) {
+    // The list's names, and a delete question's, scramble frame by frame while privacy mode turns on or off.
+    animatePrivacy(this, cx);
     return readingOnce(() => recordFailures("folders", () => this.screen.view(/** @type {Theme} */ (theme()))));
   }
 }

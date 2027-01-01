@@ -1,4 +1,4 @@
-// Fails when a dialog, a menu, the new tab menu, a pane header, a button of the two bars, the finish alerts or the
+// Fails when a dialog, a menu, the new tab menu, a pane header, a button of the two bars, privacy mode, the finish alerts or the
 //  chat lookup stops doing what a review once found broken by hand: each case loads the mods in its own Node
 //  process, so the module state one case leaves (the settings read, the folders copy, the finish list) never
 //  decides the next. `node scripts/check-mods.mjs <case>` runs one case against the copies of `providers/` that
@@ -408,6 +408,10 @@ const CASES = {
     expect("Each space's avatar takes its own colour, the default where it has none", [fills("space-s1").includes("#e3814f"), fills("space-s2").includes("#22a99a")], [true, true]);
     herdr.sharedState.delete("space.colors");
     expect("The shown space comes first, then New space, then the rest", gpui.text(menu.render()).split(" | ").filter((s) => ["api", "web", "New space"].includes(s)), ["api", "New space", "web"]);
+    host.keys = [{ section: "layout:herdr-kai", keys: "ctrl-alt-n", action: "space.new" }, { section: "global", keys: "ctrl-shift-n", action: "space.new" }];
+    const newKey = gpui.text(gpui.byId(menu.render(), "space-new"));
+    host.keys = [];
+    expect("New space shows the key the global section binds to space.new", newKey.includes("Ctrl+Shift+N") && !newKey.includes("Alt"), true);
 
     click(menu.render(), "space-s1");
     expect("A space picked closes the menu, leaves the agent view and opens a tab there", [closed.splice(0), actions.splice(0)],
@@ -2570,6 +2574,393 @@ const CASES = {
     hooks.exec = (command, args) => (command === "sh" && args[1].startsWith("pid=$1") ? { code: 0, stdout: "6\n-\n", stderr: "" } : { code: 0, stdout: JSON.stringify(chats), stderr: "" });
     hooks.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: 5, foreground: { pid: 6, name: "opencode", argv: ["opencode"], cwd: "/w" }, cwd: "/w", title: "OC | fix bug", status: { app: "opencode" } }), stderr: "" });
     expect("OpenCode's chat is found by the title after its title_prefix", (await agentSession(null, "t1"))?.session, "ses-1");
+  },
+
+  async "privacy-mask"() {
+    const { mask, maskInitial } = await import("../mods/tab-bar/privacy.js");
+    const names = ["acme-api", "Draft the release post", "vps", "feat/login-limit"];
+    const off = names.map(mask);
+    sharedState.set("privacy", { on: true, at: 0 });
+    const on = names.map(mask);
+    expect("Off, a name shows as it is; on, each is 4 to 10 dots, the same name the same run, whatever its length", [
+      off, on.every((s, i) => /^•{4,10}$/.test(s) && s === mask(names[i])), new Set(on.map((s) => s.length)).size > 1, maskInitial("A"), mask(""), mask(null),
+    ], [names, true, true, "•", "", null]);
+    sharedState.set("privacy", { on: true, at: 0, peek: true });
+    expect("Peeking shows every name", [names.map(mask), maskInitial("A")], [names, "A"]);
+
+    // Each mod that draws names, with privacy on: none of these names is drawn, and statuses and counts stay.
+    sharedState.set("privacy", { on: true, at: 0 });
+    const secret = /acme|Draft|release|vps|login|project|blog/;
+    /** @param {string} where @param {any} tree @param {string[]} [kept] */
+    const hides = (where, tree, kept = []) => {
+      const said = [...gpui.walk(tree)].flatMap((el) => [el.props?.accessibility_label, el.props?.tooltip]).filter(Boolean).join(" | ");
+      const drawn = gpui.text(tree);
+      expect(`${where} masks every name, its screen reader labels and tooltips too, and keeps ${kept.join(", ") || "its marks"}`, [secret.test(drawn), secret.test(said), kept.filter((k) => !drawn.includes(k))], [false, false, []]);
+    };
+
+    const { default: TabBar } = await import("../mods/tab-bar/main.js");
+    host.spaces = [{ id: "s1", name: "acme-api", active: true, tabs: [{ id: "a", active: true, named: true, name: "Draft the release post" }, { id: "b" }] }];
+    host.panes = [{ pane: "p1", tab: "b", terminal: "t2", title: "login fix", program: { key: "claude", name: "acme" }, status: "working", focused: true, cwd: `${HOME}/project` }];
+    host.agents = [{ address: "t2", tab: "b", status: "blocked", space_name: "acme-api" }];
+    host.terminals = [{ address: "t2", labels: {} }];
+    host.layout = { id: "root", children: [{ id: "view", active: "main" }, { id: "privacy" }] };
+    const bar = new TabBar();
+    bar.init({}, gpui.context());
+    hides("The tab bar", bar.render(gpui.context()), ["!"]);
+    host.layout = { id: "root", children: [{ id: "view", active: "main" }] };
+    const noEye = bar.render(gpui.context()).props.pr;
+    host.layout = { id: "root", children: [{ id: "view", active: "main" }, { id: "privacy" }] };
+    expect("The tab bar keeps the eye 4px off its last button, as its buttons are spaced, and no gap without the eye", [bar.render(gpui.context()).props.pr, noEye], [4, undefined]);
+    host.agents = [{ address: "t2", tab: "b", status: "working", space_name: "acme-api", title: "Draft the release post", program: { key: "claude", name: "acme" }, focused: true }];
+    host.layout = { id: "root", children: [{ id: "view", active: "agent" }, { id: "privacy" }] };
+    host.focused = { agent: "t2" };
+    const agentBar = bar.render(gpui.context());
+    host.focused = null;
+    expect("The agent view's bar draws the shown agent", Boolean(gpui.byId(agentBar, "agent-bar")) && !gpui.text(agentBar).includes("No agent"), true);
+    hides("The agent view's bar", agentBar);
+    host.layout = { id: "root", children: [{ id: "view", active: "main" }, { id: "privacy" }] };
+    const { FRAME_MS } = await import("../mods/tab-bar/privacy.js");
+    /** @param {string} where @param {(cx: any) => unknown} draw */
+    const animates = (where, draw) => {
+      sharedState.set("privacy", { on: true, at: Date.now() });
+      const cx = gpui.context();
+      draw(cx);
+      sharedState.set("privacy", { on: true, at: 0 });
+      expect(`${where} asks for the next frame while names scramble`, cx.timers.filter((timer) => timer.ms === FRAME_MS).length, 1);
+    };
+    animates("The tab bar", (cx) => bar.render(cx));
+
+    const { default: PaneHead } = await import("../mods/pane-head/main.js");
+    host.props = { pane: "p1" };
+    const head = new PaneHead();
+    head.init();
+    hides("A pane header", head.render(gpui.context()));
+    animates("A pane header", (cx) => head.render(cx));
+
+    const { default: NewTab } = await import("../mods/new-tab/main.js");
+    host.spaces = [{ id: "s1", name: "acme-api", folder: "/w/blog", machine: "vps", active: true, tabs: [] }];
+    host.props = { overlay: "ov" };
+    const menu = new NewTab();
+    menu.init();
+    hides("The new tab menu", menu.render(gpui.context()), ["New space"]);
+    animates("The new tab menu", (cx) => menu.render(cx));
+    expect("The new tab menu's space avatar shows a dot for its initial", gpui.text(gpui.byId(menu.render(), "space-s1")).split(" | ")[0], "•");
+
+    const { default: Toast } = await import("../mods/toast-filter/main.js");
+    host.props = { overlay: "o", level: "warning", title: "acme-api", body: "Draft the release post" };
+    hides("A toast", new Toast().draw(gpui.context()));
+    animates("A toast", (cx) => new Toast().render(cx));
+    host.props = { overlay: "o", level: "warning", title: "vps", body: "vps needs login; run hc machine login vps" };
+    const copied = [];
+    const cx = gpui.context();
+    cx.write_to_clipboard = (/** @type {string} */ text) => { copied.push(text); };
+    const login = new Toast();
+    click(login.draw(cx), "toast-login-copy", cx);
+    expect("A login toast shows its machine masked, and Copy still copies the real command", [/vps/.test(gpui.text(login.draw(cx))), copied], [false, ["hc machine login vps"]]);
+    /** @param {string} title */
+    const toastTitle = (title) => { host.props = { overlay: "o", level: "error", title }; return gpui.text(new Toast().draw(gpui.context())); };
+    expect("A toast title masks only the name, so an error still says what went wrong, and any other title is masked whole", [
+      /^Can't pull •{4,10}$/.test(toastTitle("Can't pull acme-api")), /^•{4,10}: no command for claude$/.test(toastTitle("acme-api: no command for claude")),
+      /^•{4,10} needs you$/.test(toastTitle("Draft the release post needs you")), /^•{4,10}$/.test(toastTitle("acme-api")),
+      /^Can't restore •{4,10}$/.test(toastTitle("Can't restore acme-api")), /^Pulled •{4,10}$/.test(toastTitle("Pulled acme-api")), /^•{4,10} finished$/.test(toastTitle("acme-api finished")),
+      /^•{4,10}: no command for claude$/.test(toastTitle("Review: no command for secret-project: no command for claude")), /^•{4,10} needs you$/.test(toastTitle("fix: no command for secret needs you")),
+    ], [true, true, true, true, true, true, true, true, true]);
+    host.props = { overlay: "o", level: "warning", title: "Done", body: "Draft the release post" };
+    const tips = [...gpui.walk(new Toast().draw(gpui.context()))].map((el) => el.props?.tooltip).filter(Boolean);
+    expect("A toast body's tooltip is masked too", [tips.length > 0, tips.some((tip) => secret.test(tip))], [true, false]);
+
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    host.agents = [
+      { address: "vps/t1", space: "s1", space_name: "acme-api", status: "working", app: "claude-code", tab: "c1", seq: 1, title: "Draft the release post", program: { key: "claude", name: "Claude Code" } },
+      { address: "t3", space: "s2", space_name: "blog", status: "blocked", app: "claude-code", tab: "c2", seq: 2, program: { key: "claude", name: "Claude Code" } },
+    ];
+    host.terminals = [{ address: "vps/t1", state: "live" }, { address: "t3", state: "live" }];
+    host.spaces = [];
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    const list = Object.create(Agents.prototype);
+    Object.assign(list, { listed: new Map(), folded: {}, changed: {}, active: new Set(), confirmed: new Set(), background: {}, workflows: { "vps/t1": [["login-review", "2/5"]] }, agentless: {}, ran: new Set(), hot: null, hovered: null });
+    sharedState.set("agents.pins", []);
+    for (const sort of ["priority", "grouped", "folder", "recent"]) {
+      sharedState.set("agents.sort", sort);
+      sharedState.set("space.folders", { order: ["acme"], of: { s1: "acme" } });
+      hides(`The agents list by ${sort}`, list.draw(gpui.context()), sort === "priority" ? ["Needs you", "Working", "2/5"] : ["2/5"]);
+    }
+    animates("The agents list", (cx) => list.render(cx));
+    const { default: Spaces } = await import(FOLDERS + "main.js");
+    const { Sidebar } = await import(FOLDERS + "sidebar.js");
+    const spaces = Object.create(Spaces.prototype);
+    spaces.screen = Object.assign(Object.create(Sidebar.prototype), { view: () => gpui.div() });
+    animates("The spaces sidebar", (cx) => spaces.render(cx));
+    const sub = list.subRow(t, { k: { address: "t9", name: "acme-review", program: { key: "claude", name: "Claude Code" } }, depth: 0, lines: [] }, null);
+    hides("A sub-agent row", sub);
+    expect("A sub-agent row's screen reader label is masked", secret.test(gpui.byId(sub, "sub-t9")?.props.accessibility_label ?? "acme"), false);
+    actions.splice(0);
+    click(sub, "sub-t9", gpui.context());
+    expect("Clicking a sub-agent row while names are hidden peeks at nothing, since its terminal would show over the cover", actions.splice(0), []);
+
+    const bar2 = await sidebar({ space_git: "all" });
+    const row = { w: { id: "s1", name: "acme-api", status: "blocked", tabs: [], active: false }, i: 0, g: { name: "blog", branch: "feat/login", ahead: 2, behind: 1, repo: "/r", linked: false }, tree: null, kids: 0, folder: null };
+    hides("A space row", bar2.row(row, t), ["↑2", "↓1"]);
+    hides("An archived row", bar2.archivedRow(null, { id: "a1", label: "acme-old", archived_at: 0 }, 8, t));
+    const { DeleteDialog } = await import("../mods/folders/dialogs.js");
+    sharedState.set("space-folders", { "": { version: 4, folder_by_space: {}, list: [{ id: "f1", name: "acme", folded: false }], archive: [{ id: "a1", label: "acme-old", archived_at: 0, tabs: [] }] } });
+    hides("The delete question of a folder", new DeleteDialog({ folder: "f1", archived: null, machine: null, overlay: "o" }).view(t), ["Delete folder"]);
+    hides("The delete question of an archived space", new DeleteDialog({ folder: null, archived: "a1", machine: null, overlay: "o" }).view(t), ["Delete space"]);
+    const question = Object.create(Spaces.prototype);
+    question.screen = Object.create(DeleteDialog.prototype);
+    question.screen.view = () => gpui.div();
+    animates("A folder's delete question", (cx) => question.render(cx));
+    const tile = gpui.text(bar2.row(row, t)).split(" | ")[0];
+    expect("A space's avatar shows a dot for its initial", tile, "•");
+    hides("A folder's header", bar2.folderHead({ id: "f1", name: "acme", folded: false }, 1, null, [], t, false));
+    Object.assign(bar2, { machines: [{ name: "vps", state: "connected" }], folded: new Set(["vps"]) });
+    hides("A machine's header", bar2.machineSection("vps", [], t, false)[0]);
+    host.layout = { id: "root", children: [{ id: "sidebar", size: { px: 60 } }] };
+    hides("A space's tile in a narrow sidebar", bar2.row(row, t));
+    host.layout = {};
+  },
+
+  async "privacy-frames"() {
+    const { mask, maskInitial, animatePrivacy, ANIMATE_MS, FRAME_MS } = await import("../mods/tab-bar/privacy.js");
+    const name = "Header mods: paths";
+    const at = realNow();
+    Date.now = () => at + shift;
+    /** @param {boolean} on @param {number} share */
+    const frame = (on, share) => {
+      sharedState.set("privacy", { on, at });
+      shift = share * ANIMATE_MS;
+      return mask(name);
+    };
+    const dots = (() => { sharedState.set("privacy", { on: true, at: 0 }); return mask(name); })();
+    const glyph = /[▖▗▘▙▚▛▜▝▞▟░▒▓]/;
+    const onSweep = frame(true, 0.15), onRetype = frame(true, 0.75), onEnd = frame(true, 1);
+    const offGrow = frame(false, 0.25), offSweep = frame(false, 0.85), offEnd = frame(false, 1);
+    expect("On: glyphs cover the letters from the left at full length, then are retyped as dots from the left; off: the dots grow into glyphs, then the letters come back from the left", [
+      onSweep.length === name.length && glyph.test(onSweep[0]) && onSweep.endsWith("paths"),
+      onRetype.length < name.length && onRetype.length > dots.length && onRetype.startsWith("•") && glyph.test(onRetype.at(-1) ?? ""),
+      onEnd,
+      offGrow.length > dots.length && offGrow.length < name.length && glyph.test(offGrow),
+      offSweep.length === name.length && offSweep.startsWith("Header") && glyph.test(offSweep.at(-1) ?? ""),
+      offEnd,
+    ], [true, true, dots, true, true, name]);
+    frame(false, 0.5);
+    const offInitial = maskInitial("H");
+    frame(false, 1);
+    expect("An avatar tile shows a dot while the names scramble back, and the letter once they are back", [offInitial, maskInitial("H")], ["•", "H"]);
+
+    const view = {}, cx = gpui.context();
+    frame(true, 0.5);
+    animatePrivacy(view, cx);
+    animatePrivacy(view, cx);
+    const during = cx.timers.map((timer) => timer.ms);
+    cx.fireTimers();
+    frame(true, 0.6);
+    animatePrivacy(view, cx);
+    const next = cx.timers.map((timer) => timer.ms);
+    cx.fireTimers();
+    frame(true, 1.2);
+    animatePrivacy(view, cx);
+    expect("While a scramble runs a render asks for one frame 40ms on, once, and for the next after that one fired; after it, none", [during, next, cx.notified, cx.timers.length], [[FRAME_MS], [FRAME_MS], 2, 0]);
+    shift = 0;
+  },
+
+  async "privacy-cover"() {
+    const { default: Privacy, COVER } = await import("../mods/privacy/main.js");
+    const stack = { id: "privacy-view", type: "stack", active: "view", children: [{ id: "view", type: "stack", active: "main", children: [{ id: "main" }, { id: "agent" }] }, { id: COVER }] };
+    host.layout = { id: "root", children: [stack] };
+    host.props = {};
+    host.agents = [{ address: "t1", status: "blocked" }, { address: "t2", status: "working" }, { address: "t3", status: "working" }];
+    const eye = new Privacy();
+    const cx = gpui.context();
+    sharedState.set("privacy.worktree-dialog", "overlay-7");
+    host.commands.push("toggle");
+    eye.init({}, cx);
+    await tick();
+    const state = /** @type {any} */ (sharedState.get("privacy"));
+    expect("The toggle key turns names to dots, closes a sub-agent's peeked terminal and an open worktree dialog, and puts the cover in the terminal's place at once", [state.on, state.at > 0, opened.splice(0), actions.splice(0), sharedState.get("privacy.worktree-dialog")], [
+      true, true, [], [["overlay.close", { id: "terminal-peek" }], ["overlay.close", { id: "overlay-7" }], ["layout.select", { stack: "privacy-view", child: COVER }]], null,
+    ]);
+    stack.active = COVER;
+    host.props = { cover: true };
+    const drawn = gpui.text(new Privacy().render(cx));
+    expect("The cover says what is hidden and counts the agents by status, with no key named while none is bound", ["Privacy mode", "need you", "working", "Show everything", "or hold the eye to peek"].every((s) => drawn.includes(s)) && drawn.includes("2") && !drawn.includes("peek ·"), true);
+    host.keys = [{ section: "layout:other", keys: "ctrl-alt-j", action: "privacy.toggle" }, { section: "global", keys: "ctrl-alt-g", action: "privacy.toggle" }, { section: "layout:herdr-kai", keys: "ctrl-alt-h", action: "privacy.toggle" }];
+    const named = () => { const text = gpui.text(new Privacy().render(cx)); return text.slice(text.indexOf("or hold the eye")); };
+    host.platform = "macos";
+    const mac = named();
+    host.platform = "linux";
+    expect("The cover names the key keys.json binds to privacy.toggle in its layout, as a menu shows it", [named(), mac], ["or hold the eye to peek · Ctrl+Alt+H", "or hold the eye to peek · ⌃⌥H"]);
+    host.keys = host.keys.filter((k) => k.section !== "layout:herdr-kai");
+    expect("and a global key when the layout binds none", named(), "or hold the eye to peek · Ctrl+Alt+G");
+    host.keys = [];
+    host.agents = [{ address: "t1", status: "working" }];
+    const counted = gpui.text(new Privacy().render(cx));
+    host.agents = [{ address: "t1", status: "blocked" }, { address: "t2", status: "working" }, { address: "t3", status: "working" }];
+    expect("The cover counts only the statuses some agent has", ["working", "need you", "done", "idle"].map((word) => counted.includes(word)), [true, false, false, false]);
+
+    // Off: the same one step back.
+    click(new Privacy().render(cx), "privacy-show", cx);
+    host.props = {};
+    expect("Show everything turns it off and brings the terminal back", [/** @type {any} */ (sharedState.get("privacy")).on, opened.splice(0), actions.splice(0)], [
+      false, [], [["layout.select", { stack: "privacy-view", child: "view" }]],
+    ]);
+    stack.active = "view";
+
+    // A restart while on: the layout came back with the terminal showing.
+    eye.pressed = 1;
+    eye.release();
+    actions.splice(0);
+    new Privacy().init({}, gpui.context());
+    expect("A start while on puts the cover back", actions.splice(0), [["layout.select", { stack: "privacy-view", child: COVER }]]);
+  },
+
+  async "privacy-window-buttons"() {
+    const { default: Privacy } = await import("../mods/privacy/main.js");
+    const { default: TabBar } = await import("../mods/tab-bar/main.js");
+    const block = { id: "privacy", size: { px: 34 } };
+    host.layout = { id: "root", children: [{ id: "view", active: "main" }, block] };
+    host.props = {};
+    host.spaces = [{ id: "s1", name: "web", active: true, tabs: [{ id: "a", active: true }] }];
+    host.panes = [];
+    host.agents = [];
+    host.terminals = [];
+    const cx = gpui.context();
+    /** @param {unknown} tree */
+    const ids = (tree) => ["privacy-eye", "minimize", "maximize", "close-window"].filter((id) => gpui.byId(tree, id));
+    host.window = {};
+    const alone = ids(new Privacy().render(cx));
+    expect("Without window buttons the eye is alone and its block keeps its width", [alone, actions.splice(0)], [["privacy-eye"], []]);
+    host.window = { buttons: true };
+    const eye = new Privacy().render(cx);
+    const order = [...gpui.walk(eye)].map((el) => el.props?.id).filter((id) => ids(eye).includes(id));
+    expect("With window buttons the eye draws Minimize, Maximize and Close after itself, 4px apart as the width counts, and widens its block to hold them", [order, eye.props.gap, actions.splice(0)], [
+      ["privacy-eye", "minimize", "maximize", "close-window"], 4, [["layout.resize", { id: "privacy", px: 124 }]],
+    ]);
+    block.size.px = 124;
+    new Privacy().render(cx);
+    expect("and resizes nothing once the block is that wide", actions.splice(0), []);
+    const bar = new TabBar();
+    bar.init({}, gpui.context());
+    expect("The tab bar leaves the window buttons to the eye when the layout holds it", ids(bar.render()), []);
+    block.hidden = true;
+    expect("and keeps them, with no room for the eye, when its block is hidden", [ids(bar.render()), bar.render().props.pr], [["minimize", "maximize", "close-window"], undefined]);
+  },
+
+  async "privacy-worktree"() {
+    const { spaceMenuView } = await import(FOLDERS + "menus.js");
+    host.spaces = [{ id: "s1", name: "acme-api", active: true, tabs: [{ id: "a", active: true }] }];
+    const ids = ["space-worktree-new", "space-worktree-open", "space-worktree-remove"];
+    const menu = () => spaceMenuView(t, { id: "s1", machine: null, git: "linked", folder: "/w/acme-api", overlay: "o" });
+    /** @param {object} state */
+    const opens = (state) => {
+      sharedState.set("privacy", state);
+      opened.splice(0);
+      for (const id of ids) click(menu(), id);
+      return opened.splice(0).map((o) => o.props.action);
+    };
+    expect("Herdr's worktree dialogs, which name the repository, the space and each worktree, open nothing while names are hidden, and open while shown or peeked at", [
+      opens({ on: true, at: 0 }), opens({ on: true, at: 0, peek: true }), opens({ on: false, at: 0 }),
+    ], [[], ["new", "open", "remove"], ["new", "open", "remove"]]);
+    sharedState.set("privacy", { on: false, at: 0 });
+    click(menu(), "space-worktree-open");
+    expect("An open worktree dialog's id is kept for turning privacy on to close", sharedState.get("privacy.worktree-dialog"), `overlay-${opened.length}`);
+    opened.splice(0);
+  },
+
+  async "privacy-peek"() {
+    const { default: Privacy, COVER, HOLD_MS } = await import("../mods/privacy/main.js");
+    const { mask } = await import("../mods/privacy/privacy.js");
+    const stack = { id: "privacy-view", type: "stack", active: COVER, children: [{ id: "view" }, { id: COVER }] };
+    host.layout = { id: "root", children: [stack] };
+    host.props = {};
+    sharedState.set("privacy", { on: true, at: 0 });
+    const eye = new Privacy();
+    const cx = gpui.context();
+    eye.init({}, cx);
+    const button = () => gpui.byId(eye.render(cx), "privacy-eye");
+    button().handlers["on_mouse_down:left"]({}, cx);
+    const waits = cx.timers.map((timer) => timer.ms);
+    cx.fireTimers();
+    const held = [mask("acme-api"), actions.splice(0)];
+    button().handlers["on_mouse_up:left"]({}, cx);
+    await tick();
+    expect("Holding the eye 350ms while on shows the names and the terminal until it lets go, and letting go toggles nothing", [waits, held, mask("acme-api") === "acme-api", actions.splice(0), /** @type {any} */ (sharedState.get("privacy")).on], [
+      [HOLD_MS], ["acme-api", [["layout.select", { stack: "privacy-view", child: "view" }]]], false, [["layout.select", { stack: "privacy-view", child: COVER }]], true,
+    ]);
+    button().handlers["on_mouse_down:left"]({}, cx);
+    button().handlers["on_mouse_up:left"]({}, cx);
+    await tick();
+    cx.fireTimers();
+    expect("A short press toggles instead", /** @type {any} */ (sharedState.get("privacy")).on, false);
+    button().handlers["on_mouse_down:left"]({}, cx);
+    const offWaits = cx.timers.length;
+    cx.fireTimers();
+    button().handlers["on_mouse_up:left"]({}, cx);
+    await tick();
+    expect("A long press while off turns privacy on, as a click does, and peeks at nothing", [offWaits, /** @type {any} */ (sharedState.get("privacy")).on, /** @type {any} */ (sharedState.get("privacy")).peek ?? false], [0, true, false]);
+    sharedState.set("privacy", { on: false, at: 0 });
+    actions.splice(0);
+
+    // Sliding off the eye during a peek ends it, and a press that slid off toggles nothing.
+    sharedState.set("privacy", { on: true, at: 0 });
+    actions.splice(0);
+    button().handlers["on_mouse_down:left"]({}, cx);
+    cx.fireTimers();
+    button().handlers.on_hover(false, cx);
+    expect("Sliding off the eye ends the peek with the cover back", [/** @type {any} */ (sharedState.get("privacy")).peek, actions.splice(0).at(-1)], [false, ["layout.select", { stack: "privacy-view", child: COVER }]]);
+    button().handlers["on_mouse_down:left"]({}, cx);
+    button().handlers.on_hover(false, cx);
+    button().handlers["on_mouse_up:left"]({}, cx);
+    cx.fireTimers();
+    expect("A press that slid off toggles nothing", [/** @type {any} */ (sharedState.get("privacy")).on, actions.splice(0)], [true, []]);
+
+    // Herdr can drop the leave after a press, so window-wide moves end a peek it never reached.
+    /** @param {number} x @param {string} [pressed_button] */
+    const move = (x, pressed_button) => button().handlers.on_window_mouse_move({ local_position: { x, y: 5 }, bounds: { width: 26, height: 26 }, pressed_button }, cx);
+    const peeking = () => /** @type {any} */ (sharedState.get("privacy")).peek;
+    button().handlers["on_mouse_down:left"]({}, cx);
+    cx.fireTimers();
+    actions.splice(0);
+    move(10, "left");
+    const inside = peeking();
+    move(60, "left");
+    const outside = [peeking(), actions.splice(0)];
+    button().handlers["on_mouse_down:left"]({}, cx);
+    cx.fireTimers();
+    move(10);
+    expect("A window move outside the eye, or with the button let go, ends a peek; one inside with the button held keeps it", [inside, outside, peeking()],
+      [true, [false, [["layout.select", { stack: "privacy-view", child: COVER }]]], false]);
+    actions.splice(0);
+
+    // The key turns it off during a hold: letting go leaves the terminal showing.
+    button().handlers["on_mouse_down:left"]({}, cx);
+    cx.fireTimers();
+    actions.splice(0);
+    sharedState.set("privacy", { ...(/** @type {any} */ (sharedState.get("privacy"))), on: false });
+    button().handlers["on_mouse_up:left"]({}, cx);
+    expect("A peek ending after the key turned privacy off leaves the terminal", [/** @type {any} */ (sharedState.get("privacy")).peek, actions.splice(0)], [false, []]);
+
+    // A quit during a peek: the next start hides the names again.
+    sharedState.set("privacy", { on: true, at: 0, peek: true });
+    stack.active = "view";
+    new Privacy().init({}, gpui.context());
+    expect("A start after a quit mid-peek hides the names and puts the cover back", [mask("acme-api") === "acme-api", actions.splice(0)], [false, [["layout.select", { stack: "privacy-view", child: COVER }]]]);
+
+    // The cover is this mod too: its start leaves the state and the layout to the eye.
+    sharedState.set("privacy", { on: true, at: 0, peek: true });
+    stack.active = "view";
+    host.props = { cover: true };
+    new Privacy().init({ cover: true }, gpui.context());
+    host.props = {};
+    expect("The cover's start changes nothing", [/** @type {any} */ (sharedState.get("privacy")).peek, actions.splice(0)], [true, []]);
+
+    // A peek right after turning it on ends on dots at once, not on the rest of the scramble.
+    sharedState.set("privacy", { on: true, at: Date.now() });
+    stack.active = COVER;
+    button().handlers["on_mouse_down:left"]({}, cx);
+    cx.fireTimers();
+    button().handlers["on_mouse_up:left"]({}, cx);
+    expect("A peek during the scramble ends on dots", /^•{4,10}$/.test(mask("acme-api")), true);
   },
 
   async "path-variables-dialog"() {

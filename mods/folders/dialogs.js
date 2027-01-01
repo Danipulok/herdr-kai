@@ -10,6 +10,7 @@ import { agentStartFolder, place } from "./rules.js";
 import { UPDATE, install, updatePrompt } from "./update.js";
 import { deleteFolder } from "./menus.js";
 import { forget } from "./archive.js";
+import { mask } from "./privacy.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {import("gpui-kit").Context} Context */
@@ -713,11 +714,11 @@ export class DeleteDialog {
     const space = (folders(machine).archive ?? []).find((x) => x.id === archived);
     const tabs = space?.tabs.length ?? 0;
     const ask = space ? {
-      title: `Delete the archived space "${space.label}"?`,
+      title: `Delete the archived space "${mask(space.label)}"?`,
       body: `It leaves the archive with its ${tabs === 1 ? "tab" : `${tabs} tabs`}, and Restore can no longer bring it back. The agents' chats stay in each agent's own history.`,
       keep: "Keep the space", confirm: "Delete space", remove: () => forget(machine, space.id),
     } : folder ? {
-      title: `Delete the folder "${folder.name}"?`,
+      title: `Delete the folder "${mask(folder.name)}"?`,
       body: "Its spaces go where the other folders' rules put them, and its archived spaces stay, in no folder.",
       keep: "Keep the folder", confirm: "Delete folder", remove: () => deleteFolder(machine, folder.id),
     } : null;

@@ -3,6 +3,7 @@
     "cmd-shift-b": "sidebar-head.sidebar",
     "cmd-shift-a": "tab-bar.view",
     "cmd-shift-s": "inbox.settle",
+    "cmd-shift-h": "privacy.toggle",
     "alt-down": "folders.next",
     "alt-up": "folders.prev",
     "ctrl-shift-pagedown": "folders.next",

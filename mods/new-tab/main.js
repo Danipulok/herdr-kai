@@ -1,33 +1,15 @@
 // New: pick the space (or a new one) and open a terminal tab there.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, spaces, panes, run, closeOverlay, props, window, keys, shared, home, layout } from "herdr";
+import { theme, spaces, panes, run, closeOverlay, props, shared, home, layout } from "herdr";
 import { MARK } from "./colors.js";
+import { animatePrivacy, mask, maskInitial } from "./privacy.js";
+import { shortcut } from "./keys.js";
 
 /** @typedef {{ id?: string, active?: string, children?: LayoutNode[] }} LayoutNode */
 // Herdr's `theme()` names every color as a plain string; each one is a `#rrggbb` or `#rrggbbaa` value.
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
 /** @typedef {import("herdr").SpaceInfo | typeof NEW} Item */
-
-/** @param {string} name */
-function shortcut(name) {
-  const k = keys().find((b) => b.section === "global" && b.action === name);
-  if (!k?.keys.trim()) return "";
-  const mac = window()?.platform === "macos";
-  /** @type {Record<string, string>} */
-  const names = mac ? { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘", fn: "fn" } : { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Super", fn: "Fn" };
-  /** @type {Record<string, string>} */
-  const alias = { secondary: mac ? "cmd" : "ctrl", super: "cmd", win: "cmd" };
-  return k.keys.trim().split(/\s+/).map((stroke) => {
-    const parts = stroke.split("-");
-    let key = parts.pop() ?? "";
-    if (key === "") { key = "-"; parts.pop(); }
-    const held = new Set(parts.map((m) => alias[m.toLowerCase()] ?? m.toLowerCase()));
-    if (/^[A-Z]$/.test(key)) held.add("shift");
-    const label = key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1).toLowerCase();
-    return [...Object.keys(names).filter((m) => held.has(m)).map((m) => names[m]), label].join(mac ? "" : "+");
-  }).join(" ");
-}
 
 // Where a space is now, as the spaces list says it.
 /**
@@ -106,7 +88,9 @@ export default class NewTab extends View {
       .child(div().flex_none().text_size(11).text_color(t.dim).child(hint));
   }
 
-  render() {
+  /** @param {import("gpui-kit").Context} cx */
+  render(cx) {
+    animatePrivacy(this, cx);
     const t = /** @type {Theme} */ (theme()), ps = panes(), h = home();
     /** @param {string | null | undefined} p */
     const short = (p) => (p && h && p.startsWith(h) ? "~" + p.slice(h.length) : p ?? "");
@@ -121,8 +105,8 @@ export default class NewTab extends View {
       const color = colors[space.id] ?? "ansi6", fill = /** @type {import("gpui-kit").Color} */ (color.startsWith("#") ? color : MARK[color] ?? t[color]);
       const num = ++n;
       return this.row(`space-${space.id}`, i,
-        h_flex().size(18).rounded(5).bg(fill).items_center().justify_center().text_size(11).font_bold().text_color("#ffffff").child([...space.name][0]?.toUpperCase() ?? "?"),
-        space.name, `${space.machine ?? "Local"} · ${short(place(space, ps))}`, num <= 9 ? `⌘${num}` : "", () => this.choose(space));
+        h_flex().size(18).rounded(5).bg(fill).items_center().justify_center().text_size(11).font_bold().text_color("#ffffff").child(maskInitial([...space.name][0]?.toUpperCase() ?? "?")),
+        mask(space.name), `${mask(space.machine) ?? "Local"} · ${mask(short(place(space, ps)))}`, num <= 9 ? `⌘${num}` : "", () => this.choose(space));
     });
     return v_flex().id("new-menu").size_full().min_h(0).p(8).gap(4).bg(t.popover).text_size(13)
       .on_key_down((e, cx) => {

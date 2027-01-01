@@ -76,9 +76,9 @@ function fixture() {
     run: (...args) => f.calls.push(args), notify: (n) => f.notifications.push(n), openOverlay() {}, closeOverlay() {},
     hc: async () => ({ code: 0 }), nextCommand: () => f.commands.length ? Promise.resolve(f.commands.shift()) : new Promise(() => {}),
   };
-  // The shared files the inbox imports (`tree.js`, the status rule, `colors.js` and `hover.js`) are inlined, as each mod's own copy is.
-  const tree = ["tree.js", "colors.js", "hover.js"].map((f) => fs.readFileSync(path.join(root, "shared", f), "utf8")).join("\n")
-    .replace(/export (function|const) /g, "$1 ");
+  // The shared files the inbox imports (`tree.js`, the status rule, `colors.js`, `hover.js` and `privacy.js`) are inlined, as each mod's own copy is.
+  const tree = ["tree.js", "colors.js", "hover.js", "privacy.js"].map((f) => fs.readFileSync(path.join(root, "shared", f), "utf8")).join("\n")
+    .replace(/^import .*;\r?\n/gm, "").replace(/export (function|const) /g, "$1 ");
   const src = tree + fs.readFileSync(path.join(root, "mods/inbox/main.js"), "utf8")
     .replace(/^import .*;\r?\n/gm, "").replace("export default class", "globalThis.Mod = class");
   const context = vm.createContext(env);
@@ -452,4 +452,54 @@ test("Search opens the picker and New space makes a space", () => {
   f.event("inbox-search", "on_click");
   f.event("inbox-new-space", "on_click");
   assert.equal(JSON.stringify(f.calls.slice(-2)), JSON.stringify([["mod.open", { name: "picker" }], ["space.new"]]));
+});
+
+test("privacy mode masks every card's name, space and avatar letter, and keeps its state", () => {
+  const f = fixture(); f.add("Agent-A", "blocked"); f.add("Agent-B", "done");
+  const shared = f.env.shared;
+  f.env.shared = (k) => k === "privacy" ? { on: true, at: 0 } : shared(k);
+  f.render();
+  const drawn = texts(f.tree);
+  assert.ok(!drawn.some((s) => /Agent-|One|^O$/.test(s)), drawn.join(" | "));
+  assert.ok(drawn.includes("Needs you") && drawn.includes("Done"));
+  f.env.shared = shared;
+  f.render();
+  assert.ok(texts(f.tree).some((s) => /Agent-A/.test(s)));
+});
+
+test("privacy mode masks a card's branch and machine and the space filter, its screen reader labels included", () => {
+  const f = fixture(); f.add("Agent-A", "blocked"); f.add("vps/Agent-C", "done");
+  f.env.panes = () => [{ pane: "Agent-A", branch: "feat/login-limit" }];
+  f.mod.scope = ["s1"];
+  const shared = f.env.shared;
+  f.env.shared = (k) => k === "privacy" ? { on: true, at: 0 } : shared(k);
+  f.render();
+  const labels = (node) => node && typeof node === "object" ? [...(node.style.accessibility_label ?? []), ...node.items.flatMap(labels)] : [];
+  const said = [...texts(f.tree), ...labels(f.tree)];
+  assert.deepEqual(said.filter((x) => /Agent-|One|Two|vps|login/.test(x)), []);
+  f.env.shared = shared;
+  f.render();
+  const shown = [...texts(f.tree), ...labels(f.tree)].join(" | ");
+  assert.ok(["feat/login-limit", "vps", "Filter by space: One"].every((x) => shown.includes(x)), shown);
+});
+
+test("the inbox asks for the next frame while names scramble, and for none once they are hidden", () => {
+  const f = fixture(); f.add("Agent-A", "blocked");
+  const shared = f.env.shared;
+  f.env.shared = (k) => k === "privacy" ? { on: true, at: f.now } : shared(k);
+  f.render();
+  assert.equal(f.timers.filter((t) => !t.cancelled && t.at === f.now + 40).length, 1);
+  f.timers.splice(0);
+  f.env.shared = (k) => k === "privacy" ? { on: true, at: 0 } : shared(k);
+  f.render();
+  assert.equal(f.timers.filter((t) => !t.cancelled && t.at === f.now + 40).length, 0);
+});
+
+test("Search opens nothing while names are hidden, since Herdr's picker would list them", () => {
+  const f = fixture(); f.add("A");
+  const shared = f.env.shared;
+  f.env.shared = (k) => k === "privacy" ? { on: true, at: 0 } : shared(k);
+  f.render();
+  f.event("inbox-search", "on_click");
+  assert.deepEqual(f.calls.filter(([name]) => name === "mod.open"), []);
 });

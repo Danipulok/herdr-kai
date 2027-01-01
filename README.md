@@ -23,6 +23,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 - `mods/agent-list` replaces the agents list with one sorted by what needs you, and rings a finished agent only once it stayed done.
 - `mods/toast-filter` is Herdr's toast mod, holding back Herdr's own finish toast for `agent-list` and writing every notification to a log file.
 - `mods/sidebar-head`, `mods/tab-bar`, `mods/pane-head`, `mods/new-tab` and `mods/inbox` draw the bar above the sidebar, the tab bar, each pane's header, the new tab menu and the inbox.
+- `mods/privacy` is an eye beside the tab bar that hides every name in the window and the terminal, for a screen others can see.
 - `layouts/herdr-kai.json` is the window these mods make up, and `layouts/herdr-kai.svg` its preview in Herdr's layout picker.
 - `keys.json` holds the keys of the `layout:herdr-kai` section.
 - `settings.json` points Herdr's done sound at a silent file, since `agent-list` plays it.
@@ -41,6 +42,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 - **Agents on other machines**: their spaces get a header of their own, or join the local folder whose rules match them. See Spaces.
 - **Chats back after a reboot**: when `herdr-core` brings a terminal back as a bare shell, its agent's chat is resumed in it. See [Requirements](#requirements).
 - **Staying up to date**: a toast says when a release is out, and one button installs it. See Updates.
+- **Working where others can see the screen**: in a coworking space, on a call or on stage, one click on the eye turns every space, folder, agent and tab name into dots and hides the terminal, while statuses and counts stay. See Privacy.
 <!-- --8<-- [end:use-cases] -->
 
 ## Features
@@ -143,6 +145,22 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 </details>
 
 <details>
+<summary><b>Privacy</b>: one click hides the names and the terminal, statuses stay</summary>
+
+<img src="docs/features/privacy.png" width="700" alt="Privacy mode: every space, folder, archived space, agent and tab name is a short run of dots, the git counts, statuses and times stay, and the terminal gives way to a Privacy mode screen with the agents' counts by status and Show everything">
+
+- An eye sits right of the tab bar's `+`, before Minimize, Maximize and Close where Herdr draws no title bar. Click it, or press `cmd-shift-h`: every name the window shows turns into a short run of dots. That covers spaces, folders, avatars' letters, branches, archived spaces, agents, workflows, other machines, tabs, pane headers, inbox cards, the new tab menu and toasts. The number of dots comes from the name, not its length, so a name can't be guessed from it.
+- Statuses, colors, counts and times stay, so you still see which agent needs you.
+- The terminal gives way to a Privacy mode screen with the agents' counts by status and Show everything, and a sub-agent's terminal opened from the agents list closes. Nothing stops: terminals and agents run on.
+- Turning it on, a sweep covers each name with cipher glyphs, then they are retyped as dots. Turning it off, the dots grow back into glyphs and a sweep uncovers the letters, in place in the tab bar and pane headers too.
+- Hold the eye to peek: names and the terminal show while it is held.
+- Search in the inbox, and New, Open and Remove worktree in a space's menu, do nothing while names are hidden, since Herdr's own picker and worktree dialogs would show them; a worktree dialog already open closes when privacy turns on. An Edit dialog shows the name it edits, and Herdr's picker opened by its own key lists every name.
+- It stays on across restarts.
+- Keys still reach the focused terminal under the cover.
+
+</details>
+
+<details>
 <summary><b>Updates</b>: a toast when a new release is out, installed by one button</summary>
 
 <img src="docs/features/update.png" width="500" alt="The update dialog: Use an agent, Update">
@@ -168,6 +186,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 | `cmd-shift-b` | Switch the sidebar between the lists and the inbox |
 | `cmd-shift-a` | Switch between the tab and the agent view |
 | `cmd-shift-s` | Settle an agent in the inbox |
+| `cmd-shift-h` | Hide or show the names and the terminal (Privacy) |
 
 </details>
 <!-- --8<-- [end:features] -->
@@ -305,7 +324,7 @@ Claude Code, Codex (`codex-cli 0.177.4`) and OpenCode are tested here and find t
 
 ### Keys
 
-The layout's keys sit in the `layout:herdr-kai` section of the app's `keys.json` (path under [Files](#files)); the table under Keys lists them. The mods' commands are `folders.next`, `folders.prev`, `folders.archive`, `folders.new`, `sidebar-head.sidebar`, `tab-bar.view` and `inbox.settle`. To add a key of your own:
+The layout's keys sit in the `layout:herdr-kai` section of the app's `keys.json` (path under [Files](#files)); the table under Keys lists them. The mods' commands are `folders.next`, `folders.prev`, `folders.archive`, `folders.new`, `sidebar-head.sidebar`, `tab-bar.view`, `inbox.settle` and `privacy.toggle`. To add a key of your own:
 
 ```json
 {
@@ -374,7 +393,7 @@ Coming from 2.x, whose layout was `my-t3` on top of the herdr-t3 mods, `just dep
    ```
 2. Delete what `just deploy` copied:
    ```sh
-   rm -r ~/.config/herdr-app/mods/{folders,agent-list,toast-filter,sidebar-head,tab-bar,pane-head,new-tab,inbox} ~/.config/herdr-app/layouts/herdr-kai.{json,svg}
+   rm -r ~/.config/herdr-app/mods/{folders,agent-list,toast-filter,sidebar-head,tab-bar,pane-head,new-tab,inbox,privacy} ~/.config/herdr-app/layouts/herdr-kai.{json,svg}
    ```
 3. Drop the layout's keys:
    ```sh

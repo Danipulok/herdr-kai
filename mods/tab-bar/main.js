@@ -6,6 +6,8 @@ import { h_flex } from "gpui-base";
 import { spaces, panes, agents, terminals, focused, run, openOverlay, theme, window, layout, settings, nextCommand } from "herdr";
 import { namer } from "./name.js";
 import { ownStatus, subAgents, treeStatus } from "./tree.js";
+import { animatePrivacy, mask } from "./privacy.js";
+import { windowButtons } from "./window-buttons.js";
 
 /** @typedef {{ id?: string, active?: string, hidden?: boolean, size?: { px?: number }, traffic_lights?: number[], children?: LayoutNode[] }} LayoutNode */
 // Herdr's `theme()` names every color as a plain string; each one is a `#rrggbb` or `#rrggbbaa` value.
@@ -115,12 +117,15 @@ export default class TabBar extends View {
     const news = s !== "done" || live.some((x) => x.address === a.address);
     return h_flex().id("agent-bar").flex_1().min_w(0).h(28).px(8).gap(8).items_center().text_size(13)
       .when(Boolean(p?.icon), (el) => el.child(p.tint ? programIcon(p).text_color(t.muted) : programIcon(p)))
-      .child(div().flex_none().max_w(320).truncate().text_color(t.foreground).child(title(a)))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(a.space_name ?? ""))
+      .child(div().flex_none().max_w(320).truncate().text_color(t.foreground).child(mask(title(a))))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(mask(a.space_name) ?? ""))
       .when(["working", "blocked", "done"].includes(s) && news, (el) => el.child(mark(t, s)));
   }
 
-  render() {
+  /** @param {import("gpui-kit").Context} cx */
+  render(cx) {
+    // The names scramble frame by frame while privacy mode turns on or off, in place.
+    animatePrivacy(this, cx);
     const t = /** @type {Theme} */ (theme());
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];
@@ -167,7 +172,7 @@ export default class TabBar extends View {
       const mine = ps.filter((p) => p.tab === c.id);
       const lead = mine.find((p) => p.status != null) ?? mine.find((p) => p.focused) ?? mine[0];
       const program = lead?.program;
-      const name = c.named ? c.name : lead ? title(lead) : "Terminal";
+      const name = mask(c.named ? c.name : lead ? title(lead) : "Terminal");
       // The tab's most urgent agent, ranked as the app ranks tabs; a done one only while it's still news.
       const words = every.filter((a) => a.tab === c.id).map(st);
       const status = words.includes("blocked") ? "blocked"
@@ -189,11 +194,14 @@ export default class TabBar extends View {
         .when(c.active, (el) => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
     const tree = root(), sidebar = find(tree, "sidebar"), w = window();
+    // The privacy eye's block right of this one, unless hidden.
+    const eyeBlock = find(tree, "privacy"), eye = Boolean(eyeBlock && !eyeBlock.hidden);
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && tree?.traffic_lights
       ? Math.max(8, (tree.traffic_lights[0] + 64) / Number(settings().zoom) - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 8;
-    return h_flex().size_full().min_w(0).px(8).pl(lightsPadding).gap(4).items_center().bg(t.chrome)
+    // The privacy eye's block right of this one goes on as one more button: 4px apart, as these are.
+    return h_flex().size_full().min_w(0).px(8).pl(lightsPadding).when(eye, (el) => el.pr(4)).gap(4).items_center().bg(t.chrome)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel((e) => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? (agentView() ? "agent.prev" : "tab.prev") : (agentView() ? "agent.next" : "tab.next")); })
       .when(Boolean(sidebar?.hidden), (el) => el.child(this.sidebarToggle(t, stop, live, st)))
@@ -202,11 +210,7 @@ export default class TabBar extends View {
       .when(Boolean(find(tree, "view")), (el) => el.child(button("view-toggle", svg(`mods/workspace-chrome/${agentView() ? "layers" : "square"}.svg`).size(14), switchView)
         .role("button").accessibility_label(agentView() ? "Show tabs" : "Show one agent")))
       .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(14), () => run("tab.new")))
-      .when(Boolean(w?.buttons), (el) => {
-        const win = /** @type {NonNullable<ReturnType<typeof window>>} */ (w);
-        return el.child(button("minimize", win.platform === "windows" ? svg("mods/tab-bar/win-min.svg").size(16) : "−", () => run("window.minimize")))
-          .child(button("maximize", win.platform === "windows" ? svg(`mods/tab-bar/${win.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
-          .child(button("close-window", win.platform === "windows" ? svg("mods/tab-bar/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close")));
-      });
+      // With the privacy eye right of this block, its mod draws the window buttons after the eye, so Close keeps the corner.
+      .when(Boolean(w?.buttons) && !eye, (el) => el.children(windowButtons(t, /** @type {NonNullable<ReturnType<typeof window>>} */ (w))));
   }
 }

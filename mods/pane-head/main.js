@@ -10,6 +10,7 @@ import { panes, terminals, agents, props, run, theme, home, layout } from "herdr
 import { namer } from "./name.js";
 import { ownStatus, subAgents, treeStatus } from "./tree.js";
 import { inside } from "./hover.js";
+import { animatePrivacy, mask } from "./privacy.js";
 
 /** @typedef {{ id?: string, active?: string, children?: LayoutNode[] }} LayoutNode */
 // Herdr's `theme()` names every color as a plain string; each one is a `#rrggbb` or `#rrggbbaa` value.
@@ -76,11 +77,14 @@ export default class PaneHead extends View {
       .child(svg(icon).size(14));
   }
 
-  render() {
+  /** @param {import("gpui-kit").Context} cx */
+  render(cx) {
+    // The name and the folder scramble frame by frame while privacy mode turns on or off.
+    animatePrivacy(this, cx);
     const t = /** @type {Theme} */ (theme());
     const p = this.me();
     if (!p) return div();
-    const name = namer()(p);
+    const name = mask(namer()(p));
     const pic = icon(p.program, 14, t.muted);
     // Its agent with the sub-agents it started (tree.js).
     const all = terminals();
@@ -104,7 +108,7 @@ export default class PaneHead extends View {
       .on_click(() => run("pane.focus", { pane }))
       .when(pic != null, (el) => el.child(/** @type {import("gpui-kit").Element} */ (pic)))
       .child(div().flex_none().truncate().max_w(260).text_size(13).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
-      .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
+      .child(div().flex_1().truncate().text_color(t.dim).child(mask(folder(p.cwd))))
       .when(st === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       // The same marks as the agents list and tabs.
       .when(st === "blocked", (el) => el.child(div().size(14).flex_none().rounded(4).bg(/** @type {import("gpui-kit").Color} */ (t.blocked + "26")).text_size(11).font_bold().text_color(t.blocked).flex().items_center().justify_center().accessibility_label("Needs you").child("!")))

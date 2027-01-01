@@ -21,6 +21,7 @@ import { Repos, pull } from "./git.js";
 import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor, fillOf } from "./colors.js";
 import { inside } from "./hover.js";
+import { mask, maskInitial } from "./privacy.js";
 import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
 import { SETTINGS, SETTINGS_FILE, SPACE_FOLDERS, busyAgents, readSettings, setting, settingsProblem, spaceFolders } from "./handoff.js";
 import { report } from "./agents.js";
@@ -57,9 +58,9 @@ const SIDE_MIN = 48;
 //  without VS16; a trailing selector, modifier or joiner means only part of a glyph matched.
 const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
 // An avatar's emoji or letter, nudged onto the tile's centre: centred as text, a letter sat
-//  about 1px left of it and 0.5px above (measured on `herdr-app shot` at 1.33 scale).
+//  about 1px left of it and 0.5px above (measured on `herdr-app shot` at 1.33 scale). Privacy mode shows a dot.
 /** @param {string} name */
-const initial = (name) => div().relative().left(0.75).top(0.375).child(EMOJI.exec(name)?.[0] ?? ([...name][0]?.toUpperCase() ?? "?"));
+const initial = (name) => div().relative().left(0.75).top(0.375).child(maskInitial(EMOJI.exec(name)?.[0] ?? ([...name][0]?.toUpperCase() ?? "?")));
 
 // A saved list read back as a set; a broken one starts empty instead of stopping the sidebar.
 /**
@@ -645,7 +646,7 @@ export class Sidebar {
     if (collapsed) return head.justify_center().child(tile);
     return head
       .child(tile)
-      .child(div().flex_1().min_w(0).truncate().font_medium().child(f.name))
+      .child(div().flex_1().min_w(0).truncate().font_medium().child(mask(f.name)))
       // Folded, it still says when something in it is running or needs you, unless spaces show no state.
       .children(f.folded && setting("space_status") !== "hide" ? [statusMark(t, status)].filter((mark) => mark !== null) : [])
       .child(div().id(`folder-add-${f.id}`).flex_none().px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -726,7 +727,7 @@ export class Sidebar {
       .text_size(11).font_medium().text_color(t.dim)
       .on_click((_e, cx) => { toggleSaved(this.folded, "machines.folded", m); cx.notify(); })
       .child(svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(14).flex_none())
-      .when(!collapsed, el => el.child(div().flex_1().min_w(0).truncate().child(m ?? "This computer"))
+      .when(!collapsed, el => el.child(div().flex_1().min_w(0).truncate().child(mask(m) ?? "This computer"))
         .when(!connected, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
         // This computer's are the Spaces heading's.
         .when(connected && Boolean(m), el => el.child(this.tool(`machine-folder-${m}`, "New folder here", "mods/workspace-chrome/folder-plus.svg", t, () => this.newFolder(m))))
@@ -800,10 +801,10 @@ export class Sidebar {
       .items_center()
       .text_size(11)
       .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
+      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(mask(where))))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().id(`space-pull-${w.id}`).flex_none().px(2).rounded(4).cursor_pointer().text_color(t.ansi1)
-        .hover((s) => s.bg(t.hover)).role("button").accessibility_label(`Pull ${w.name}`)
+        .hover((s) => s.bg(t.hover)).role("button").accessibility_label(`Pull ${mask(w.name)}`)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); pull(w); }).child(`\u2193${g.behind}`)));
   }
@@ -844,7 +845,7 @@ export class Sidebar {
       .justify_center()
       .rounded(8)
       .role("button")
-      .accessibility_label(w.name)
+      .accessibility_label(mask(w.name))
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .on_hover((over, cx) => this.hover(w.id, over, cx))
@@ -896,7 +897,7 @@ export class Sidebar {
             .on_mouse_down("left", stop).on_click(toggle)
             .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(12).text_color(t.foreground))))
           .when(!tree && !(kids > 0 && this.hovered === w.id), el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(11).font_bold().text_color("#ffffff").child(initial(w.name))))
-          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
+          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(mask(w.name)))
           .child(g && setting("space_git") !== "hide" ? this.gitTail(g, tree, w, t) : div().flex_1())
           .when(folded, el => el.child(div().id(`space-count-${w.id}`).h(20).min_w(20).px(4).flex_none().flex().items_center().justify_center().rounded(4)
             .text_size(11).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -985,7 +986,7 @@ export class Sidebar {
       .on_mouse_down("right", (_e, cx) => { this.hovered = null; cx.notify(); openOverlay({ mod: "folders", kind: "popup", width: 230, height: 141, props: { archivedMenu: e.id, machine } }); })
       .child(h_flex().size(18).flex_none().rounded(5).bg(t.input).items_center().justify_center().text_size(11).font_bold()
         .child(initial(e.label)))
-      .child(div().flex_1().min_w(0).truncate().child(e.label))
+      .child(div().flex_1().min_w(0).truncate().child(mask(e.label)))
       .child(this.hovered === e.id ? this.restoreTool(machine, e, t)
         : div().flex_none().text_size(11).text_color(t.dim).child(ago(e.archived_at)));
   }
