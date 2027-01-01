@@ -19,12 +19,17 @@ export const busyAgents = () => /** @type {string[]} */ (shared(BUSY) ?? []);
 export const SPACE_FOLDERS = "space.folders";
 export const spaceFolders = () => /** @type {SpaceFolders} */ (shared(SPACE_FOLDERS) ?? { order: [], of: {} });
 
+// A color setting's presets: the theme's own, or one of its six colors.
+/** @type {[string, string][]} */
+const COLOR_CHOICES = [["theme", "Theme"], ["ansi1", "Red"], ["ansi3", "Yellow"], ["ansi2", "Green"], ["ansi6", "Cyan"], ["ansi4", "Blue"], ["ansi5", "Magenta"]];
+
 // Every setting of the mods, as the folders mod's Settings dialog shows it under its `section` and `SETTINGS_FILE` keeps the user's values.
-//  A setting with a `unit` takes any number from `min` up, its `choices` being presets; without, only one of its choices.
+//  A setting with a `unit` takes any number from `min` up, and a `color` one any `#rrggbb`, its `choices` being presets;
+//  without either, only one of its choices.
 /**
  * @typedef {string | number} SettingValue
  * @typedef {{ key: string, section: string, label: string, description: string, default: SettingValue,
- *   unit?: string, min?: number, choices: [SettingValue, string][] }} Setting
+ *   unit?: string, min?: number, color?: boolean, choices: [SettingValue, string][] }} Setting
  */
 /** @type {Setting[]} */
 export const SETTINGS = [
@@ -44,6 +49,16 @@ export const SETTINGS = [
     default: "ask", choices: [["ask", "Ask first"], ["now", "Delete at once"]] },
   { key: "git_refresh", section: "Spaces", label: "Git refresh", description: "How often the spaces' git status is read again when nothing in the folder changed.",
     default: 60, unit: "s", min: 5, choices: [[30, "30 s"], [60, "1 min"], [300, "5 min"]] },
+  { key: "color_working", section: "Colors", label: "Working", description: "The color of an agent at work, in every list, tab and pane header.",
+    default: "theme", color: true, choices: COLOR_CHOICES },
+  { key: "color_waiting", section: "Colors", label: "Waiting for you", description: "The color of an agent that asks you something.",
+    default: "theme", color: true, choices: COLOR_CHOICES },
+  { key: "color_done", section: "Colors", label: "Done", description: "The color of an agent that finished its turn.",
+    default: "theme", color: true, choices: COLOR_CHOICES },
+  { key: "color_idle", section: "Colors", label: "Idle", description: "The color of an agent with nothing to do.",
+    default: "theme", color: true, choices: COLOR_CHOICES },
+  { key: "color_background", section: "Colors", label: "Background work", description: "The color of the count of shells and workflows an agent still runs after its turn. Theme takes the Working color.",
+    default: "theme", color: true, choices: COLOR_CHOICES },
   { key: "update_check", section: "Updates", label: "Update check", description: "How often herdr-kai looks for a new release. 0 turns it off.",
     default: 6, unit: "h", min: 0, choices: [[6, "6 hours"], [24, "Daily"], [0, "Off"]] },
 ];
@@ -91,9 +106,9 @@ export const settingsProblem = () => settingsBroken;
  * @returns {value is SettingValue}
  */
 export function settingTakes(spec, value) {
-  return spec.unit
-    ? typeof value === "number" && Number.isFinite(value) && value >= (spec.min ?? 0)
-    : spec.choices.some(([choice]) => choice === value);
+  if (spec.unit) return typeof value === "number" && Number.isFinite(value) && value >= (spec.min ?? 0);
+
+  return (spec.color === true && typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)) || spec.choices.some(([choice]) => choice === value);
 }
 
 // The setting `key`: the user's value, else its default. The file is read again in the background every few seconds,

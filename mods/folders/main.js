@@ -2,8 +2,9 @@
 
 import { View } from "gpui-kit";
 import { props, theme } from "herdr";
-import { readingOnce } from "./store.js";
-import { recordFailures } from "./handoff.js";
+import { readingOnce, setShared, shared } from "./store.js";
+import { recordFailures, setting } from "./handoff.js";
+import { STATE_COLORS, STATE_SLOTS, stateTheme } from "./state-colors.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { DeleteDialog, EditDialog, UpdateDialog } from "./dialogs.js";
 import { archiveMenuView, archivedMenuView, folderMenuView, spaceMenuView } from "./menus.js";
@@ -40,6 +41,12 @@ function screenOf(cx) {
   return new Sidebar(cx);
 }
 
+// The Colours settings, shared for every mod that paints an agent's state.
+function shareStateColors() {
+  const colors = Object.fromEntries(Object.keys(STATE_SLOTS).map((state) => [state, setting(`color_${state}`)]));
+  if (JSON.stringify(shared(STATE_COLORS)) !== JSON.stringify(colors)) setShared(STATE_COLORS, colors);
+}
+
 export default class Spaces extends View {
   /**
    * @param {unknown} _props
@@ -51,6 +58,9 @@ export default class Spaces extends View {
   }
 
   render() {
-    return readingOnce(() => recordFailures("folders", () => this.screen.view(/** @type {Theme} */ (theme()))));
+    return readingOnce(() => recordFailures("folders", () => {
+      shareStateColors();
+      return this.screen.view(stateTheme(/** @type {Theme} */ (theme())));
+    }));
   }
 }

@@ -4,6 +4,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, agents, terminals, focused, run, openOverlay, theme, window, layout, settings, nextCommand } from "herdr";
+import { stateTheme } from "./state-colors.js";
 import { namer } from "./name.js";
 import { ownStatus, subAgents, treeStatus } from "./tree.js";
 
@@ -121,7 +122,7 @@ export default class TabBar extends View {
   }
 
   render() {
-    const t = /** @type {Theme} */ (theme());
+    const t = stateTheme(/** @type {Theme} */ (theme()));
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];
     const live = awake();

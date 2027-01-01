@@ -7,6 +7,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, terminals, agents, props, run, theme, home, layout } from "herdr";
+import { stateTheme } from "./state-colors.js";
 import { namer } from "./name.js";
 import { ownStatus, subAgents, treeStatus } from "./tree.js";
 import { inside } from "./hover.js";
@@ -77,7 +78,7 @@ export default class PaneHead extends View {
   }
 
   render() {
-    const t = /** @type {Theme} */ (theme());
+    const t = stateTheme(/** @type {Theme} */ (theme()));
     const p = this.me();
     if (!p) return div();
     const name = namer()(p);

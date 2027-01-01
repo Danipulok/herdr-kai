@@ -6,6 +6,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, run, hc, notify, theme, shared, setShared, setAgentOrder, nextCommand, settings, layout } from "herdr";
+import { stateTheme } from "./state-colors.js";
 import { namer } from "./name.js";
 import { MARK } from "./colors.js";
 import { inside } from "./hover.js";
@@ -224,7 +225,7 @@ export default class Inbox extends View {
 
   /** @param {Context} cx */
   render(cx) {
-    const t = /** @type {Theme} */ (theme()), now = Date.now();
+    const t = stateTheme(/** @type {Theme} */ (theme())), now = Date.now();
     const every = agents(), all = terminals(), ps = panes(), sp = spaces();
     // A space that's gone reads as all; its id stays stored, so the scope returns with it.
     const scope = this.scope.filter((id) => sp.some((s) => s.id === id));
