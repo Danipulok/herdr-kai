@@ -153,8 +153,9 @@ export const setAgentOrder = (order) => { host.order = order; return null; };
 export const watchFolder = () => new Promise(() => {});
 // A command a case queued in `host.commands`, as a key bound to the mod sends it; none waits forever.
 export const nextCommand = () => host.commands.length ? Promise.resolve(host.commands.shift()) : new Promise(() => {});
-// Each colour is its own name, so a case reads `theme.ansi1` where the view used `t.ansi1`.
-export const theme = () => new Proxy({}, { get: (_target, name) => `theme.${String(name)}` });
+// Each colour Herdr's `theme()` names is its own name, so a case reads `theme.ansi1` where the view used `t.ansi1`.
+const THEME_NAMES = ["background", "surface", "canvas", "chrome", "popover", "raised", "hover", "selected", "border", "input", "foreground", "muted", "dim", "accent", "accent_foreground", "solid", "solid_foreground", "selection", "working", "blocked", "done", "idle", "unknown", ...Array.from({ length: 16 }, (_, index) => `ansi${index}`)];
+export const theme = () => Object.fromEntries(THEME_NAMES.map((name) => [name, `theme.${name}`]));
 
 const HOMES = fileURLToPath(new URL("../node_modules/.cache/herdr-stub/", import.meta.url));
 /** @param {string} machine */

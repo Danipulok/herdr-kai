@@ -180,7 +180,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 <img src="docs/features/settings.png" width="400" alt="Mod settings at its Agents section: Finished agent toast, Finished agent wait, Restored agent tab and Chat recovery wait, each with its presets and a field for any number">
 <img src="docs/features/settings-spaces.png" width="400" alt="Mod settings at its Spaces section: Agent state on spaces, Git on spaces, Deleting a folder, archived space, agent or path variable and Git refresh">
 
-The bottom of the sidebar has two buttons: Settings opens Herdr's own settings window, and Mod settings opens the mods' settings. Its list at the left has Agents, Spaces and Updates for the options below, Agent commands for the agents and their commands (see [Agent commands](#agent-commands)), and Path variables for the named directories a path can start from (see [Path variables](#path-variables)). A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved half a second after you stop typing; a number under its minimum is refused with a note under the field. The options are saved to `~/.config/herdr-kai/settings.json`, agent commands to `~/.config/herdr-kai/agents.json` and path variables to the folders file. The mods read them again within a few seconds (another machine's folders file within 15 seconds), so a change shows without a restart and you can also edit the files by hand.
+The bottom of the sidebar has two buttons: Settings opens Herdr's own settings window, and Mod settings opens the mods' settings. Its list at the left has Agents, Spaces, Colors and Updates for the options below, Agent commands for the agents and their commands (see [Agent commands](#agent-commands)), and Path variables for the named directories a path can start from (see [Path variables](#path-variables)). A choice setting takes only its choices. A number setting takes a preset, or any number you type in its field, saved half a second after you stop typing; a number under its minimum is refused with a note under the field. A color setting takes a choice, or any `#rrggbb` you type in its field, with a swatch of the color beside it. The options are saved to `~/.config/herdr-kai/settings.json`, agent commands to `~/.config/herdr-kai/agents.json` and path variables to the folders file. The mods read them again within a few seconds (another machine's folders file within 15 seconds), so a change shows without a restart and you can also edit the files by hand.
 
 | Section | Setting | Key in the file | Takes | Default | What it changes |
 | --- | --- | --- | --- | --- | --- |
@@ -192,6 +192,11 @@ The bottom of the sidebar has two buttons: Settings opens Herdr's own settings w
 | Spaces | Git on spaces | `space_git` | `all`, `counts`, `hide` | `all` | What a space shows after its name: its repo, branch and commits to push or pull, only the counts, or nothing. |
 | Spaces | Deleting a folder, archived space, agent or path variable | `folder_delete` | `ask`, `now` | `ask` | Whether deleting a folder, an archived space, an agent (Delete or Back to stock in Agent commands) or a path variable asks first. A folder's spaces go where the other folders' rules put them. |
 | Spaces | Git refresh | `git_refresh` | seconds, 5 or more | 60 | How often the spaces' git info is read again when nothing in the folder changed. |
+| Colors | Working | `color_working` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of an agent at work, in the agent list, the inbox, the spaces, the tabs and the pane headers. |
+| Colors | Waiting for you | `color_waiting` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of an agent that waits for you, in the same places. |
+| Colors | Done | `color_done` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of an agent that finished its turn, in the same places. |
+| Colors | Idle | `color_idle` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of an idle agent's ring in the agent list, and of its mark in the narrow spaces rail. |
+| Colors | Background work | `color_background` | `theme`, `ansi1` (red), `ansi3` (yellow), `ansi2` (green), `ansi6` (cyan), `ansi4` (blue), `ansi5` (magenta) or `#rrggbb` | `theme` | The color of the Background section of the agent list and of the shells, monitors and workflows an agent still runs after its turn; `theme` takes the Working color. |
 | Updates | Update check | `update_check` | hours, 0 for off | 6 | How often the mods look for a new release ([Update checks](#update-checks)). 0 turns it off. |
 
 ```json
@@ -211,6 +216,18 @@ Git on spaces (`acme-web` is on `login-page` with 2 commits to push, `blog` is 1
 | `all` | `counts` | `hide` |
 | --- | --- | --- |
 | <img src="docs/features/space-status-bar.png" width="250" alt="acme-web showing its branch login-page and a green up arrow 2, blog a red down arrow 1"> | <img src="docs/features/space-git-counts.png" width="250" alt="acme-web showing only a green up arrow 2, blog a red down arrow 1"> | <img src="docs/features/space-git-hide.png" width="250" alt="Spaces showing no git info"> |
+
+The Colors section, with Waiting for you set to `#e3814f`:
+
+<img src="docs/features/settings-colors.png" width="400" alt="Mod settings at its Colors section: Working, Waiting for you, Done and Idle, each with Theme and six colors, a field for any #rrggbb and a swatch of the color in use">
+
+Further down, Done, Idle and Background work, with Background work set to Cyan:
+
+<img src="docs/features/settings-colors-more.png" width="400" alt="Mod settings at its Colors section scrolled down: Done, Idle and Background work, each with Theme and six colors and a field for any #rrggbb, Background work on Cyan">
+
+Waiting for you in the lists: the Needs you head, its mark and the acme-web bar in `#e3814f`:
+
+<img src="docs/features/colors-lists.png" width="200" alt="Spaces and Agents with Waiting for you set to #e3814f: the acme-web state bar, the Needs you section head and its mark drawn in that orange">
 
 Deleting a folder, archived space or agent set to `ask`, and the Updates section:
 

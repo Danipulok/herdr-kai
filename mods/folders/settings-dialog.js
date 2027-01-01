@@ -16,6 +16,7 @@ import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes, settingsP
 import { parsed, unusable, writeJson } from "./migrations.js";
 import { UPDATE, checkUpdate, lastCheck, running } from "./update.js";
 import { VERSION } from "./version.js";
+import { STATE_SLOTS } from "./state-colors.js";
 import { FILE, NAME, folders, foldersProblem, machines, pathVars, replaceVar, saveFolders, unknownVar } from "./store.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
@@ -140,9 +141,24 @@ const same = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(ri
 /** @type {Record<string, string>} */
 const unitName = { s: "seconds", h: "hours" };
 
+// Why a typed value of `spec` was refused.
+/** @param {Setting} spec */
+const refusal = (spec) => spec.color ? "A color as #rrggbb, such as #e3814f." : `A whole or decimal number of ${unitName[spec.unit ?? ""]}, ${spec.min} or more.`;
+
+// A setting typed into a field: a number, or a colour as `#rrggbb`.
+/** @param {Setting} spec */
+const typed = (spec) => Boolean(spec.unit || spec.color);
+
+// What the field of `spec` shows: its value, or nothing for a colour set to a choice.
+/** @param {Setting} spec */
+function fieldText(spec) {
+  const value = String(setting(spec.key));
+  return spec.color && !value.startsWith("#") ? "" : value;
+}
+
 const AGENT_COMMANDS = "Agent commands";
 const PATH_VARIABLES = "Path variables";
-// How long typing in a number field pauses before the number is saved.
+// How long typing in a field pauses before its value is saved.
 const TYPING_PAUSE = 500;
 // An agent change the file as read just before the write does not allow; its message is shown in the form.
 class Refused extends Error {}
@@ -241,15 +257,15 @@ export class SettingsDialog {
     // One agent save at a time, each applied to the file as it is just before its write.
     /** @type {Promise<unknown>} */
     this.savingAgents = Promise.resolve();
-    // What each number field was last set to; only a text that differs is the person's own and saved.
+    // What each field was last set to; only a text that differs is the person's own and saved.
     /** @type {Record<string, string>} */
-    this.shownNumbers = {};
+    this.shownFields = {};
     this.search = InputState.new({ value: "", placeholder: "Search agents" });
     this.search.on("change", (_e, cx) => cx.notify());
     /** @type {Record<string, TextState>} */
-    this.numbers = Object.fromEntries(SETTINGS.filter((spec) => spec.unit).map((spec) => {
-      this.shownNumbers[spec.key] = String(setting(spec.key));
-      const input = InputState.new({ value: this.shownNumbers[spec.key], placeholder: String(spec.default) });
+    this.fields = Object.fromEntries(SETTINGS.filter(typed).map((spec) => {
+      this.shownFields[spec.key] = fieldText(spec);
+      const input = InputState.new({ value: this.shownFields[spec.key], placeholder: spec.color ? "#rrggbb" : String(spec.default) });
       input.on("submit", (_e, cx) => this.typeSetting(spec, cx));
       input.on("blur", (_e, cx) => this.typeSetting(spec, cx));
       input.on("change", (_e, cx) => {
@@ -261,10 +277,10 @@ export class SettingsDialog {
     this.load(cx);
     cx.spawn(async (cx) => {
       await readSettings();
-      this.showNumbers(cx);
+      this.showFields(cx);
     });
     // A hand edit of either file shows within a few seconds (the sidebar reads `settings.json` every 3 s).
-    cx.timer.every(3000, (cx) => this.showNumbers(cx));
+    cx.timer.every(3000, (cx) => this.showFields(cx));
     cx.timer.every(5000, (cx) => { if (!this.editing && !this.deleting && !this.hiding) this.load(cx); });
     cx.spawn(async (cx) => {
       const known = await knownAgents().catch(() => []);
@@ -289,14 +305,14 @@ export class SettingsDialog {
     });
   }
 
-  // Each number field the person has not typed in since it was set shows the value the file holds now.
+  // Each field the person has not typed in since it was set shows the value the file holds now.
   /** @param {Context} cx */
-  showNumbers(cx) {
-    for (const [key, input] of Object.entries(this.numbers)) {
-      const now = String(setting(key));
-      if (input.value().trim() !== this.shownNumbers[key] || now === this.shownNumbers[key]) continue;
+  showFields(cx) {
+    for (const spec of SETTINGS.filter(typed)) {
+      const input = this.fields[spec.key], now = fieldText(spec);
+      if (input.value().trim() !== this.shownFields[spec.key] || now === this.shownFields[spec.key]) continue;
 
-      this.shownNumbers[key] = now;
+      this.shownFields[spec.key] = now;
       input.set_value(now);
     }
 
@@ -311,7 +327,7 @@ export class SettingsDialog {
    */
   saveSetting(spec, value, cx, typing = false) {
     if (!settingTakes(spec, value)) {
-      this.settingProblems[spec.key] = `A whole or decimal number of ${unitName[spec.unit ?? ""]}, ${spec.min} or more.`;
+      this.settingProblems[spec.key] = refusal(spec);
       cx.notify();
       return;
     }
@@ -326,9 +342,9 @@ export class SettingsDialog {
       const failure = await write;
       if (failure !== null) this.settingProblems[spec.key] = notWritten(SETTINGS_FILE, failure);
       await readSettings();
-      if (this.numbers[spec.key]) {
-        this.shownNumbers[spec.key] = String(setting(spec.key));
-        if (!typing) this.numbers[spec.key].set_value(this.shownNumbers[spec.key]);
+      if (this.fields[spec.key]) {
+        this.shownFields[spec.key] = fieldText(spec);
+        if (!typing) this.fields[spec.key].set_value(this.shownFields[spec.key]);
       }
       cx.notify();
     });
@@ -339,10 +355,17 @@ export class SettingsDialog {
    * @param {Context} cx
    */
   typeSetting(spec, cx, typing = false) {
-    const text = this.numbers[spec.key].value().trim();
-    if (text === this.shownNumbers[spec.key] || (typing && text === "")) return;
+    const text = this.fields[spec.key].value().trim();
+    if (text === this.shownFields[spec.key] || (spec.color && text === "")) {
+      if (this.settingProblems[spec.key] === refusal(spec)) delete this.settingProblems[spec.key];
+      if (!typing) this.fields[spec.key].set_value(this.shownFields[spec.key]);
+      cx.notify();
+      return;
+    }
 
-    this.saveSetting(spec, text === "" ? NaN : Number(text), cx, typing);
+    if (typing && text === "") return;
+
+    this.saveSetting(spec, spec.color ? text : text === "" ? NaN : Number(text), cx, typing);
   }
 
   // The agent `id` as the user's file `custom` and the stock one make it, an alias not yet filled in from its base.
@@ -694,7 +717,7 @@ export class SettingsDialog {
           return;
         }
 
-        // Only a number still waiting out its typing pause is saved; the other fields may show a value changed since.
+        // Only a field still waiting out its typing pause is saved; the other fields may show a value changed since.
         for (const spec of SETTINGS.filter((each) => this.typing[each.key]?.is_done() === false)) {
           this.typing[spec.key].cancel();
           this.typeSetting(spec, cx, true);
@@ -720,10 +743,12 @@ export class SettingsDialog {
     /** @param {Setting} spec */
     const row = (spec) => {
       const value = setting(spec.key);
-      const input = spec.unit ? h_flex().gap(6).items_center()
+      const state = /** @type {keyof typeof STATE_SLOTS} */ (spec.key.replace("color_", ""));
+      const input = typed(spec) ? h_flex().gap(6).items_center()
         .child(div().w(90).h(30).px(8).flex().items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
-          .child(Input.new(this.numbers[spec.key]).w_full().text_size(12.5).text_color(t.foreground)))
-        .child(div().w(56).text_size(12).text_color(t.dim).child(unitName[spec.unit])) : null;
+          .child(Input.new(this.fields[spec.key]).w_full().text_size(12.5).text_color(t.foreground)))
+        .child(spec.unit ? div().w(56).text_size(12).text_color(t.dim).child(unitName[spec.unit])
+          : div().w(56).child(div().id(`swatch-${spec.key}`).size(18).rounded(4).border_1().border_color(t.border).bg(t[STATE_SLOTS[state]]))) : null;
       return v_flex().gap(4)
         .child(h_flex().gap(10).items_end()
           .child(div().flex_1().min_w(0).child(choice(`setting-${spec.key}`, spec.label, spec.choices, value, (picked, cx) => this.saveSetting(spec, picked, cx))))

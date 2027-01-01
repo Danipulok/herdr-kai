@@ -70,15 +70,15 @@ function fixture() {
     focused: () => ({ agent: f.rows.find((a) => a.focused)?.address }),
     theme: () => ({}), settings: () => ({}), props: () => ({}),
     layout: () => ({ id: "sidebar-lists", active: f.mode }),
-    shared: (k) => k === "agents.pins" ? f.pins : null,
+    shared: (k) => k === "agents.pins" ? f.pins : k === "state.colors" ? f.stateColors : null,
     setShared: (k, v) => { if (k === "agents.pins") f.pins = Array.from(v); },
     setAgentOrder: (xs) => { f.order = Array.from(xs); },
     run: (...args) => f.calls.push(args), notify: (n) => f.notifications.push(n), openOverlay() {}, closeOverlay() {},
     hc: async () => ({ code: 0 }), nextCommand: () => f.commands.length ? Promise.resolve(f.commands.shift()) : new Promise(() => {}),
   };
-  // The shared files the inbox imports (`tree.js`, the status rule, `colors.js` and `hover.js`) are inlined, as each mod's own copy is.
-  const tree = ["tree.js", "colors.js", "hover.js"].map((f) => fs.readFileSync(path.join(root, "shared", f), "utf8")).join("\n")
-    .replace(/export (function|const) /g, "$1 ");
+  // The shared files the inbox imports (`tree.js`, the status rule, `colors.js`, `hover.js` and `state-colors.js`) are inlined, as each mod's own copy is.
+  const tree = ["tree.js", "colors.js", "hover.js", "state-colors.js"].map((f) => fs.readFileSync(path.join(root, "shared", f), "utf8")).join("\n")
+    .replace(/^import .*;\r?\n/gm, "").replace(/export (function|const) /g, "$1 ");
   const src = tree + fs.readFileSync(path.join(root, "mods/inbox/main.js"), "utf8")
     .replace(/^import .*;\r?\n/gm, "").replace("export default class", "globalThis.Mod = class");
   const context = vm.createContext(env);
@@ -149,6 +149,45 @@ test("Needs you is drawn in the blocked colour", () => {
   f.env.theme = () => ({ blocked: "#ff0000", working: "#00ff00" });
   f.render();
   assert.equal(find(f.tree, "state-A").style.text_color[0], "#ff0000");
+});
+
+test("Needs you takes the Waiting colour set in Mod settings", () => {
+  const f = fixture(); f.add("A", "blocked");
+  f.env.theme = () => ({ blocked: "#ff0000", working: "#00ff00" });
+  f.stateColors = { waiting: "#112233" };
+  f.render();
+  assert.equal(find(f.tree, "state-A").style.text_color[0], "#112233");
+});
+
+test("A Waiting colour with its own alpha tints the Needs you mark by scaling that alpha", () => {
+  const f = fixture(); f.add("A", "blocked");
+  f.env.theme = () => ({ blocked: "#ff0000", working: "#00ff00" });
+  f.stateColors = { waiting: "#11223380" };
+  f.render();
+  const tints = (node) => node && typeof node === "object" ? [...(node.style.bg ?? []), ...node.items.flatMap(tints)] : [];
+  assert.deepEqual(tints(find(f.tree, "state-A")).filter((bg) => String(bg).startsWith("#112233")), ["#11223313"]);
+});
+
+test("Done keeps the inbox's green until Mod settings sets a Done colour", () => {
+  const f = fixture(); f.add("A", "done");
+  f.env.theme = () => ({ done: "#0000ff", ansi2: "#00aa00", working: "#00ff00" });
+  f.render();
+  const before = find(f.tree, "state-A").style.text_color[0];
+  f.stateColors = { done: "#445566" };
+  f.render();
+  assert.deepEqual([before, find(f.tree, "state-A").style.text_color[0]], ["#00aa00", "#445566"]);
+});
+
+test("Clear's question keeps the theme's red whatever the Waiting colour", () => {
+  const f = fixture(), a = f.add("A"), b = f.add("B");
+  a.tab = "t1"; b.tab = "t2"; f.terms[0].labels.settled = "500:0";
+  f.env.spaces = () => [{ id: "s1", name: "One", active: true, tabs: [{ id: "t1" }, { id: "t2", active: true }] }];
+  f.env.panes = () => [{ pane: "A", tab: "t1" }, { pane: "B", tab: "t2" }];
+  f.env.theme = () => ({ blocked: "#ff0000", working: "#00ff00" });
+  f.stateColors = { waiting: "#112233" };
+  f.render();
+  f.event("settled-clear", "on_click"); f.render();
+  assert.equal(find(f.tree, "settled-clear").style.text_color[0], "#ff0000");
 });
 
 test("looking, seq and data order don't reshuffle; equal times go by address", () => {

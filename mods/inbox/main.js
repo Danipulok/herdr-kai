@@ -6,6 +6,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, run, hc, notify, theme, shared, setShared, setAgentOrder, nextCommand, settings, layout } from "herdr";
+import { alpha, stateTheme } from "./state-colors.js";
 import { namer } from "./name.js";
 import { MARK } from "./colors.js";
 import { inside } from "./hover.js";
@@ -224,7 +225,7 @@ export default class Inbox extends View {
 
   /** @param {Context} cx */
   render(cx) {
-    const t = /** @type {Theme} */ (theme()), now = Date.now();
+    const plain = /** @type {Theme} */ (theme()), t = stateTheme(plain, { done: plain.ansi2 }), now = Date.now();
     const every = agents(), all = terminals(), ps = panes(), sp = spaces();
     // A space that's gone reads as all; its id stays stored, so the scope returns with it.
     const scope = this.scope.filter((id) => sp.some((s) => s.id === id));
@@ -568,9 +569,9 @@ export default class Inbox extends View {
           ? pill(t.working, svg("mods/workspace-chrome/spinner.svg").size(16).flex_none().text_color(t.working).spin(900),
             "Working", started(a) > 0 && started(a) < Infinity ? took(started(a), now) : null)
           : st === "blocked"
-            ? pill(t.blocked, div().size(14).flex_none().rounded(4).bg(fade(t.blocked, "26")).text_size(11).font_bold().flex().items_center().justify_center().child("!"), "Needs you")
+            ? pill(t.blocked, div().size(14).flex_none().rounded(4).bg(alpha(t.blocked, "26")).text_size(11).font_bold().flex().items_center().justify_center().child("!"), "Needs you")
             : st === "done"
-              ? pill(t.ansi2, svg("mods/workspace-chrome/circle-check.svg").size(16).flex_none().text_color(t.ansi2), "Done")
+              ? pill(t.done, svg("mods/workspace-chrome/circle-check.svg").size(16).flex_none().text_color(t.done), "Done")
               : div().id(`state-${a.address}`).flex_none().child(since(a) > 0 ? ago(since(a), now) : "");
       const base = v_flex().id(`${ghost ? "ghost-" : ""}card-${a.address}`).px(10).py(8).gap(2).flex_none().rounded(10);
       return (ghost ? base : row(base, a).role("button").accessibility_label(title(a)).on_hover(hover(a))
@@ -686,7 +687,7 @@ export default class Inbox extends View {
       glow("settled-clear")(on, cx);
     };
     const clearButton = doomed.length > 0 && h_flex().id("settled-clear").h(20).px(6).flex_none().items_center().rounded(4)
-      .text_color(this.clearing ? t.blocked : lit("settled-clear", t.dim)).on_hover(clearHover)
+      .text_color(this.clearing ? plain.blocked : lit("settled-clear", t.dim)).on_hover(clearHover)
       .when(this.hot === "settled-clear", unlit("settled-clear", clearHover))
       .role("button").accessibility_label(this.clearing ? `Close ${doomed.length} settled agents` : "Clear settled agents")
       .on_click((e, cx) => {

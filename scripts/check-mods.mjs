@@ -143,6 +143,8 @@ async function writeNotes(how) {
   }
   dialog.saveSetting(SPECS.find((spec) => spec.key === "finish_wait"), 7, cx);
   await cx.settle();
+  // Leaving the field keeps the note: nothing was saved.
+  dialog.fields.finish_wait.emit("blur", cx);
   dialog.section = "Agent commands";
   dialog.forget("mine", cx);
   await cx.settle();
@@ -564,7 +566,7 @@ const CASES = {
     const { dialog, cx } = await settingsDialog();
     files.set(SETTINGS, `${JSON.stringify({ version: 2, finish_wait: 7, recovery_wait: 90 })}\n`);
     await readSettings();
-    expect("A hand edit is read while the fields keep what they show", [setting("finish_wait"), setting("recovery_wait"), dialog.numbers.finish_wait.value(), dialog.numbers.recovery_wait.value()], [7, 90, "3", "60"]);
+    expect("A hand edit is read while the fields keep what they show", [setting("finish_wait"), setting("recovery_wait"), dialog.fields.finish_wait.value(), dialog.fields.recovery_wait.value()], [7, 90, "3", "60"]);
 
     press(dialog.view(t), "escape", cx);
     await cx.settle();
@@ -574,7 +576,7 @@ const CASES = {
   async "escape-typed"() {
     files.set(SETTINGS, `${JSON.stringify({ version: 2, finish_wait: 3, recovery_wait: 60 })}\n`);
     const { dialog, cx } = await settingsDialog();
-    dialog.numbers.finish_wait.type("12", cx);
+    dialog.fields.finish_wait.type("12", cx);
     press(dialog.view(t), "escape", cx);
     await cx.settle();
     expect("A number typed just before Escape is saved", [json(SETTINGS), dialog.settingProblems], [{ version: 2, finish_wait: 12, recovery_wait: 60 }, {}]);
@@ -588,9 +590,9 @@ const CASES = {
     const handoff = await import(FOLDERS + "handoff.js");
     handoff.setting("finish_wait");
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect("A hand edit is read, the field keeps its value", [handoff.setting("finish_wait"), dialog.numbers.finish_wait.value()], [10, "3"]);
+    expect("A hand edit is read, the field keeps its value", [handoff.setting("finish_wait"), dialog.fields.finish_wait.value()], [10, "3"]);
 
-    dialog.numbers.finish_wait.emit("blur", cx);
+    dialog.fields.finish_wait.emit("blur", cx);
     await cx.settle();
     expect("A click in and out of the field keeps the hand edit", json(SETTINGS), { version: 2, finish_wait: 10 });
   },
@@ -607,13 +609,13 @@ const CASES = {
     cx.timer.every = (/** @type {number} */ ms, /** @type {(cx: any) => void} */ fn) => { every.push({ ms, fn }); return { cancel() {} }; };
     const dialog = new SettingsDialog("ov", cx);
     await cx.settle();
-    dialog.numbers.recovery_wait.set_value("45");
+    dialog.fields.recovery_wait.set_value("45");
     files.set(SETTINGS, JSON.stringify({ version: 2, finish_wait: 10, recovery_wait: 90 }));
     files.set(CUSTOM, JSON.stringify({ version: 2, handmade: { fresh: ["handmade"] } }));
     await handoff.readSettings();
     for (const { fn } of every) fn(cx);
     await cx.settle();
-    expect("Mod settings shows hand edits of both files, and keeps a field the person typed in", [every.map((timer) => timer.ms), dialog.numbers.finish_wait.value(), dialog.numbers.recovery_wait.value(), dialog.agents().map((/** @type {any} */ row) => row.id)], [[3000, 5000], "10", "45", ["handmade", "claude"]]);
+    expect("Mod settings shows hand edits of both files, and keeps a field the person typed in", [every.map((timer) => timer.ms), dialog.fields.finish_wait.value(), dialog.fields.recovery_wait.value(), dialog.agents().map((/** @type {any} */ row) => row.id)], [[3000, 5000], "10", "45", ["handmade", "claude"]]);
   },
 
   async "settings-update"() {
@@ -955,7 +957,7 @@ const CASES = {
   async "typing-pause"() {
     files.set(SETTINGS, JSON.stringify({ version: 2, finish_wait: 3 }));
     const { dialog, cx } = await settingsDialog();
-    const field = dialog.numbers.finish_wait;
+    const field = dialog.fields.finish_wait;
     field.type("", cx);
     cx.fireTimers();
     await cx.settle();
@@ -1016,7 +1018,7 @@ const CASES = {
     files.set(SETTINGS, '{ "version": 2, "finish_wait": 30, }');
     const { dialog } = await settingsDialog();
     const text = gpui.text(dialog.view(t));
-    expect("A broken settings.json shows the defaults and says why", [dialog.numbers.finish_wait.value(), dialog.settingProblems, text.includes("~/.config/herdr-kai/settings.json: it is not valid JSON:")], ["3", {}, true]);
+    expect("A broken settings.json shows the defaults and says why", [dialog.fields.finish_wait.value(), dialog.settingProblems, text.includes("~/.config/herdr-kai/settings.json: it is not valid JSON:")], ["3", {}, true]);
   },
 
   async "finish-wait-long"() {
@@ -1273,7 +1275,7 @@ const CASES = {
   async "setting-fields"() {
     files.set(SETTINGS, JSON.stringify({ version: 2, finish_wait: 3 }));
     const { dialog, cx } = await settingsDialog();
-    const field = dialog.numbers.finish_wait;
+    const field = dialog.fields.finish_wait;
     click(dialog.view(t), "setting-finish_wait-10", cx);
     await cx.settle();
     const preset = [json(SETTINGS).finish_wait, field.value()];
@@ -1287,6 +1289,142 @@ const CASES = {
     expect("A preset click saves, a value under min is refused with a note, Enter saves a typed one", [preset, refused, json(SETTINGS).finish_wait, dialog.settingProblems.finish_wait], [
       [10, "10"], [10, "A whole or decimal number of seconds, 0 or more."], 7, undefined,
     ]);
+  },
+
+  async "state-colors"() {
+    files.set(SETTINGS, JSON.stringify({ version: 2, color_waiting: "#112233", color_done: "ansi2", color_background: "ansi6" }));
+    const { readSettings } = await import(FOLDERS + "handoff.js");
+    await readSettings();
+    const { default: Spaces } = await import(FOLDERS + "main.js");
+    host.props = { footer: true };
+    const spaces = new Spaces();
+    /** @type {((cx: any) => unknown)[]} */
+    const ticks = [];
+    const footerCx = gpui.context();
+    footerCx.timer.every = (/** @type {number} */ _ms, /** @type {(cx: any) => unknown} */ tick) => { ticks.push(tick); return { cancel() {} }; };
+    spaces.init({}, footerCx);
+    spaces.render();
+    expect("The folders mod shares the Colors settings", sharedState.get("state.colors"), { working: "theme", waiting: "#112233", done: "ansi2", idle: "theme", background: "ansi6" });
+    files.set(SETTINGS, JSON.stringify({ version: 2, color_waiting: "#ff00ff", color_done: "ansi2", color_background: "ansi6" }));
+    for (const tick of ticks) await tick(footerCx);
+    const edited = sharedState.get("state.colors").waiting;
+    files.set(SETTINGS, JSON.stringify({ version: 2, color_waiting: "#112233", color_done: "ansi2", color_background: "ansi6" }));
+    for (const tick of ticks) await tick(footerCx);
+    expect("The footer alone, as under the inbox, shares a colour edited in the file without a redraw", edited, "#ff00ff");
+    /** @type {any} */
+    let drawn = null;
+    const view = spaces.screen.view;
+    spaces.screen.view = (/** @type {any} */ theme) => { drawn = theme; return gpui.div(); };
+    spaces.render();
+    spaces.screen.view = view;
+    expect("The Spaces sidebar draws with the set colours", [drawn?.blocked, drawn?.background_work], ["#112233", "theme.ansi6"]);
+
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    host.props = {};
+    host.agents = [{ address: "t1", space: "s1", space_name: "s1", status: "working", app: "claude-code", tab: "c1", seq: 1 }];
+    host.terminals = [{ address: "t1", state: "live" }];
+    sharedState.set("agents.sort", "priority");
+    sharedState.set("agents.pins", []);
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    const list = Object.create(Agents.prototype);
+    Object.assign(list, { listed: new Map(), folded: {}, changed: {}, active: new Set(), confirmed: new Set(), background: { t1: "1 shell" }, workflows: { t1: [["build", "1/3"]] }, agentless: {}, ran: new Set(), hot: null, hovered: null });
+    const drawnList = list.draw(gpui.context());
+    const count = [gpui.byId(drawnList, "bg-t1")?.props?.text_color, gpui.byId(drawnList, "wf-t1-0")?.props?.text_color];
+    host.agents = [{ ...host.agents[0], status: "done" }];
+    sharedState.set("agents.busy", ["t1"]);
+    const backgroundHead = [...gpui.walk(gpui.byId(list.draw(gpui.context()), "sec-1.5"))].find((el) => el.props?.text_color)?.props?.text_color;
+    sharedState.delete("agents.busy");
+    expect("The Background section's head takes the Background work colour", backgroundHead, "theme.ansi6");
+
+    const { default: PaneHead } = await import("../mods/pane-head/main.js");
+    host.panes = [{ pane: "p2", terminal: "t2", tab: "b", title: "pi", name: null, cwd: `${HOME}/project`, program: { key: "pi", name: "Pi", agent: true }, status: "blocked", focused: true, zoomed: false }];
+    host.terminals = [{ address: "t2", labels: {} }];
+    host.layout = { id: "root", children: [{ id: "sidebar-lists", active: "lists" }] };
+    host.props = { pane: "p2" };
+    const head = new PaneHead();
+    head.init();
+    const mark = [...gpui.walk(head.render())].some((el) => el.props?.text_color === "#112233");
+
+    const { default: TabBar } = await import("../mods/tab-bar/main.js");
+    host.spaces = [{ id: "s1", name: "web", active: true, tabs: [{ id: "a", active: true }] }];
+    host.panes = [];
+    host.agents = [{ address: "t1", tab: "a", status: "done" }];
+    host.terminals = [{ address: "t1", labels: {} }];
+    const bar = new TabBar();
+    bar.init({}, { spawn() {} });
+    const dot = [...gpui.walk(gpui.byId(bar.render(), "tab-a"))].some((el) => el.props?.bg === "theme.ansi2");
+    expect("The agent list, the pane header and the tab bar paint the set colours", [count, mark, dot], [["theme.ansi6", "theme.ansi6"], true, true]);
+    const coloursBefore = sharedState.get("state.colors");
+    sharedState.set("state.colors", { waiting: "#11223380" });
+    host.panes = [{ pane: "p2", terminal: "t2", tab: "b", title: "pi", name: null, cwd: `${HOME}/project`, program: { key: "pi", name: "Pi", agent: true }, status: "blocked", focused: true, zoomed: false }];
+    host.terminals = [{ address: "t2", labels: {} }];
+    host.props = { pane: "p2" };
+    const headTint = [...gpui.walk(head.render())].find((el) => String(el.props?.bg ?? "").startsWith("#112233"))?.props?.bg;
+    host.agents = [{ address: "t1", tab: "a", status: "blocked" }];
+    host.terminals = [{ address: "t1", labels: {} }];
+    const barTint = [...gpui.walk(gpui.byId(bar.render(), "tab-a"))].find((el) => String(el.props?.bg ?? "").startsWith("#112233"))?.props?.bg;
+    sharedState.set("state.colors", coloursBefore);
+    expect("A Waiting colour with its own alpha is tinted by scaling that alpha, not by two more digits", [headTint, barTint], ["#11223313", "#11223313"]);
+    const { stateTheme } = await import(FOLDERS + "state-colors.js");
+    const stored = sharedState.get("state.colors");
+    sharedState.set("state.colors", { working: "#445566", background: "theme", idle: "#778899" });
+    const { background_work: fallback, idle } = stateTheme(t);
+    sharedState.set("state.colors", stored);
+    expect("Background work left at theme takes the Working colour, and Idle paints the idle colour", [fallback, idle], ["#445566", "#778899"]);
+
+    const { dialog, cx } = await settingsDialog();
+    const field = dialog.fields.color_waiting;
+    dialog.section = "Colors";
+    const swatch = gpui.byId(dialog.view(stateTheme(t)), "swatch-color_waiting")?.props?.bg;
+    const shown = [field.value(), swatch, dialog.fields.color_done.value()];
+    field.set_value("#abc");
+    field.emit("submit", cx);
+    await cx.settle();
+    const refused = [json(SETTINGS).color_waiting, dialog.settingProblems.color_waiting];
+    field.set_value("#1122334");
+    field.emit("submit", cx);
+    await cx.settle();
+    const tooLong = [json(SETTINGS).color_waiting, dialog.settingProblems.color_waiting];
+    field.set_value("#00FF00");
+    field.emit("blur", cx);
+    await cx.settle();
+    const typed = json(SETTINGS).color_waiting;
+    field.set_value("#abc");
+    field.emit("submit", cx);
+    field.set_value("");
+    field.emit("submit", cx);
+    await cx.settle();
+    const cleared = [json(SETTINGS).color_waiting, dialog.settingProblems.color_waiting, field.value()];
+    field.set_value("");
+    field.emit("change", cx);
+    cx.fireTimers();
+    await cx.settle();
+    const emptiedWhileTyping = field.value();
+    click(dialog.view(t), "setting-color_waiting-ansi1", cx);
+    await cx.settle();
+    expect("A colour field shows a #rrggbb value and its swatch, refuses another shape, saves a typed one, and empties for a choice; an emptied field saves nothing and drops the note", [shown, refused, tooLong, typed, cleared, emptiedWhileTyping, json(SETTINGS).color_waiting, field.value()], [
+      ["#112233", "#112233", ""], ["#112233", "A color as #rrggbb, such as #e3814f."], ["#112233", "A color as #rrggbb, such as #e3814f."], "#00FF00", ["#00FF00", undefined, "#00FF00"], "", "ansi1", "",
+    ]);
+  },
+
+  async "state-colors-first-read"() {
+    files.set(SETTINGS, JSON.stringify({ version: 2, color_waiting: "#112233" }));
+    const saved = { working: "theme", waiting: "#445566", done: "theme", idle: "theme", background: "theme" };
+    sharedState.set("state.colors", saved);
+    /** @type {() => void} */
+    let release = () => {};
+    const held = new Promise((resolve) => { release = () => resolve({ code: 0, stdout: "", stderr: "" }); });
+    hooks.exec = () => held;
+    const { default: Spaces } = await import(FOLDERS + "main.js");
+    host.props = { footer: true };
+    const spaces = new Spaces();
+    spaces.init({}, gpui.context());
+    spaces.render();
+    const before = sharedState.get("state.colors").waiting;
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    spaces.render();
+    expect("Until settings.json is read the shared colours stay as saved, then follow the file", [before, sharedState.get("state.colors").waiting], ["#445566", "#112233"]);
   },
 
   async "delete-from-form"() {

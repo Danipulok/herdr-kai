@@ -18,3 +18,4 @@ jsconfig.json
 /mods/*/tree.js
 /mods/*/colors.js
 /mods/*/hover.js
+/mods/*/state-colors.js

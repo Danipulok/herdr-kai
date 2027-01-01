@@ -4,12 +4,12 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, spaces, focused, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, hc } from "herdr";
+import { alpha, stateTheme } from "./state-colors.js";
 import { FinishAlerts } from "./finish.js";
 import { providerOf } from "./providers/index.js";
 import { namer } from "./name.js";
 import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { BUSY, busyAgents, recordFailures, spaceFolders } from "./handoff.js";
-import { alpha } from "./color.js";
 import { inside } from "./hover.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -62,7 +62,7 @@ const BACKGROUND = 1.5;
 /** @type {Record<number, string>} */
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", [BACKGROUND]: "Background", 1: "Idle" };
 /** @type {Record<number, string>} */
-const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", [BACKGROUND]: "working" };
+const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", [BACKGROUND]: "background_work" };
 
 // The agent's icon from the app's program table: a one-color glyph or a picture.
 /**
@@ -527,7 +527,7 @@ export default class Agents extends View {
 
   /** @param {Context} cx */
   draw(cx) {
-    const t = /** @type {Theme} */ (theme());
+    const t = stateTheme(/** @type {Theme} */ (theme()));
     if (props()?.sortMenu) return this.sortMenu(t);
     if (props()?.agentMenu) return this.agentMenu(t);
     const sort = sortOf();
@@ -782,9 +782,9 @@ export default class Agents extends View {
         .when(Boolean(machine), el => el.child(div().text_size(11).text_color(t.dim).child(machine)))
         .child(h_flex().id(`controls-${a.address}`).flex_none().items_center().gap(4)
           .when(subs.length > 0, el => el.child(fold(a, subs)))
-          .when(Boolean(this.background[a.address]), el => el.child(div().id(`bg-${a.address}`).text_size(11).text_color(t.working).child(this.background[a.address])))
+          .when(Boolean(this.background[a.address]), el => el.child(div().id(`bg-${a.address}`).text_size(11).text_color(t.background_work).child(this.background[a.address])))
           // The name gives way first, so the row's own name and the steps done stay readable.
-          .children((this.workflows[a.address] ?? []).map(([flow, done], index) => h_flex().id(`wf-${a.address}-${index}`).min_w(0).gap(4).text_size(11).text_color(t.working)
+          .children((this.workflows[a.address] ?? []).map(([flow, done], index) => h_flex().id(`wf-${a.address}-${index}`).min_w(0).gap(4).text_size(11).text_color(t.background_work)
             .child(div().min_w(0).max_w(90).truncate().child(flow))
             .child(div().flex_none().child(done))))
           // The time and the pin share one slot at least the pin's width, so hovering moves nothing else.
