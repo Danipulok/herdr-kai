@@ -1817,6 +1817,146 @@ const CASES = {
     expect("A broken settings.json raises a toast from the sidebar", notified.map((/** @type {any} */ toast) => toast.title), ["Settings not used"]);
   },
 
+  async "update-on-start"() {
+    // With Update install at start, the sidebar's check on load installs a release of the installed major, and its
+    //  hourly check never does, even past the wait.
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    files.set(SETTINGS, JSON.stringify({ version: 2, update_install: "start" }));
+    const { VERSION } = await import(FOLDERS + "version.js");
+    const { STATE } = await import(FOLDERS + "update.js");
+    const major = Number(VERSION.split(".")[0]);
+    let offered = `${major}.98.0`;
+    globalThis.fetch = /** @type {any} */ (async () => ({ ok: true, status: 200, json: async () => ({ tag_name: `v${offered}`, html_url: "u" }) }));
+    /** @type {string[]} */
+    const installed = [];
+    hooks.exec = (_command, args) => args[1]?.includes("just deploy") ? (installed.push(args[3]), { code: 1, stdout: "", stderr: "failed" }) : null;
+    sharedState.set(STATE, { checked: Date.now() });
+    const { Sidebar } = await import(FOLDERS + "sidebar.js");
+    const cx = gpui.context();
+    /** @type {Record<number, (cx: any) => void>} */
+    const every = {};
+    cx.timer.every = (/** @type {number} */ ms, /** @type {(cx: any) => void} */ fn) => { every[ms] ??= fn; return { cancel() {} }; };
+    new Sidebar(cx);
+    // The sidebar's command loop never ends, so `cx.settle` would wait forever.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const onLoad = [...installed];
+    offered = `${major}.99.0`;
+    sharedState.set(STATE, { ...sharedState.get(STATE), checked: 0 });
+    every[60 * 60 * 1000](cx);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect("Update install at start: the sidebar installs on load, never from its hourly check", [onLoad, installed], [[`${major}.98.0`], [`${major}.98.0`]]);
+    offered = `${major}.98.0`;
+    const { checkUpdate } = await import(FOLDERS + "update.js");
+    await checkUpdate({ start: true });
+    expect("A release that failed to install is not tried again at the next start", installed, [`${major}.98.0`]);
+
+    const { install } = await import(FOLDERS + "update.js");
+    const { readSettings } = await import(FOLDERS + "handoff.js");
+    offered = `${major}.97.0`;
+    await install(offered);
+    await checkUpdate({ start: true });
+    expect("A release that failed to install from the update dialog is not tried again at the next start", installed, [`${major}.98.0`, `${major}.97.0`]);
+
+    offered = `${major}.96.0`;
+    const answer = globalThis.fetch;
+    /** @param {Record<string, unknown>} settings */
+    const changedDuringCheck = async (settings) => {
+      files.set(SETTINGS, JSON.stringify({ version: 2, update_install: "start" }));
+      await readSettings();
+      sharedState.set(STATE, { ...sharedState.get(STATE), notified: 0 });
+      globalThis.fetch = /** @type {any} */ (async () => {
+        files.set(SETTINGS, JSON.stringify({ version: 2, ...settings }));
+        return answer("");
+      });
+      const toasts = notified.length;
+      await checkUpdate({ start: true });
+      globalThis.fetch = answer;
+      return notified.slice(toasts).map((/** @type {any} */ toast) => toast.title);
+    };
+    const clickToasts = await changedDuringCheck({ update_install: "click" });
+    expect("Update install turned to On a click while the check on load waits for GitHub installs nothing and toasts the release",
+      [installed, clickToasts], [[`${major}.98.0`, `${major}.97.0`], [`herdr-kai ${major}.96.0 is out`]]);
+    await changedDuringCheck({ update_install: "start", update_check: 0 });
+    expect("Update check turned off while the check on load waits for GitHub installs nothing", installed, [`${major}.98.0`, `${major}.97.0`]);
+
+    // A second check on load starts the moment the first one ends, while the first is still reading the settings.
+    offered = `${major}.95.0`;
+    files.set(SETTINGS, JSON.stringify({ version: 2, update_install: "start" }));
+    await readSettings();
+    sharedState.set(STATE, { checked: 0 });
+    const read = files.get.bind(files);
+    let slowRead = false;
+    files.get = (/** @type {string} */ path) => {
+      if (path !== SETTINGS || !slowRead) return read(path);
+      slowRead = false;
+      return new Promise((resolve) => setTimeout(() => resolve(read(path)), 50));
+    };
+    const share = sharedState.set.bind(sharedState);
+    /** @type {Promise<void> | null} */
+    let second = null;
+    sharedState.set = (/** @type {string} */ key, /** @type {any} */ value) => {
+      const result = share(key, value);
+      if (key === STATE && value?.running === 0 && !second) {
+        slowRead = true;
+        second = new Promise((resolve) => setTimeout(() => resolve(checkUpdate({ start: true })), 0));
+      }
+      return result;
+    };
+    await checkUpdate({ start: true });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await second;
+    files.get = read;
+    sharedState.set = share;
+    expect("Two checks on load, one starting as the other ends, install the release once", installed, [`${major}.98.0`, `${major}.97.0`, `${major}.95.0`]);
+  },
+
+  async "update-installing"() {
+    // An install under way shows as one everywhere, so nothing offers a second over the folder it deploys from;
+    //  a mark a reload left behind lets go after a minute.
+    files.set(SETTINGS, JSON.stringify({ version: 2, update_install: "start" }));
+    await (await import(FOLDERS + "handoff.js")).readSettings();
+    const { dialog } = await settingsDialog();
+    dialog.section = "Updates";
+    const { VERSION } = await import(FOLDERS + "version.js");
+    const { STATE, checkUpdate } = await import(FOLDERS + "update.js");
+    const { UpdateDialog } = await import(FOLDERS + "dialogs.js");
+    const latest = `${Number(VERSION.split(".")[0])}.99.0`;
+    globalThis.fetch = /** @type {any} */ (async () => ({ ok: true, status: 200, json: async () => ({ tag_name: `v${latest}`, html_url: "u" }) }));
+    /** @type {string[]} */
+    const installed = [];
+    hooks.exec = (_command, args) => args[1]?.includes("just deploy") ? (installed.push(args[3]), new Promise(() => {})) : null;
+    sharedState.set(STATE, { checked: Date.now() });
+    void checkUpdate({ start: true });
+    await tick();
+    await checkUpdate({ now: true });
+    const update = new UpdateDialog("ov2");
+    const shown = () => {
+      const root = dialog.view(t);
+      const box = update.view(t);
+      return [gpui.text(gpui.byId(root, "settings-version-status")), Boolean(gpui.byId(root, "settings-update")), Boolean(gpui.byId(box, "update-install")), gpui.text(gpui.byId(box, "update-status"))];
+    };
+    const during = [[...installed], notified.map((/** @type {any} */ toast) => toast.title), ...shown()];
+    sharedState.set(STATE, { ...sharedState.get(STATE), installStarted: Date.now() - 2 * 60000 });
+    const after = shown();
+    const stale = update.view(t);
+    sharedState.set(STATE, { ...sharedState.get(STATE), installStarted: Date.now() });
+    click(stale, "update-install");
+    await tick();
+    const older = `${Number(VERSION.split(".")[0])}.98.0`;
+    const DOWNLOADING = "Downloading the release and running its just deploy…";
+    const READY = "Update downloads the release and runs its just deploy, which needs curl, tar, just and jq.";
+    sharedState.set(STATE, { ...sharedState.get(STATE), installing: older, installStarted: Date.now(), notified: 0 });
+    const toasts = notified.length;
+    await checkUpdate({ now: true });
+    const olderShown = [notified.length - toasts, ...shown()];
+    click(stale, "update-install");
+    await tick();
+    expect("While an install runs, Mod settings says so with no Update to, no is-out toast, and the update dialog starts no second one",
+      [during, after, installed],
+      [[[latest], [`Updating herdr-kai to ${latest}`], `Installing ${latest}…`, false, false, DOWNLOADING], [`${latest} is out. Checked just now.`, true, true, READY], [latest]]);
+    expect("An install of an older release holds back a newer one the same way", [...olderShown, installed], [0, `Installing ${older}…`, false, false, `Installing ${older} first. Update to ${latest} once it is done.`, [latest]]);
+  },
+
   async "agents-list-clicks"() {
     const { dialog, cx } = await settingsDialog({ version: 2, mine: { fresh: ["mine"], continue: ["mine", "-c"] } });
     dialog.section = "Agent commands";

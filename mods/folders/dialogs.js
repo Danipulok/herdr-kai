@@ -7,7 +7,7 @@ import { agents, expand, fillVars, folders, homes, isFolder, key, localId, paint
 import { MODE_NAME } from "./restore.js";
 import { HEX, MARK, fillOf, hexHsl, hslHex } from "./colors.js";
 import { agentStartFolder, place } from "./rules.js";
-import { UPDATE, install, updatePrompt } from "./update.js";
+import { UPDATE, install, installing, updatePrompt } from "./update.js";
 import { deleteFolder } from "./menus.js";
 import { forget } from "./archive.js";
 
@@ -744,7 +744,8 @@ export class UpdateDialog {
     const { overlay } = this.update, found = /** @type {{ latest: string, url: string } | null} */ (shared(UPDATE));
     if (!found) return div();
 
-    const { button } = dialogParts(t), prompt = updatePrompt(found);
+    // An install of any release another copy of the mod runs holds this one back: two deploys into one folder would race.
+    const { button } = dialogParts(t), prompt = updatePrompt(found), running = installing(), busy = this.installing || Boolean(running);
     /** @param {Context} cx */
     const copy = (cx) => { cx.write_to_clipboard(prompt); };
     /**
@@ -752,6 +753,7 @@ export class UpdateDialog {
      * @param {Context} cx
      */
     const update = (_e, cx) => {
+      if (installing()) { cx.notify(); return; }
       this.installing = true;
       this.failure = null;
       cx.notify();
@@ -774,7 +776,9 @@ export class UpdateDialog {
     return v_flex().id("update").w_full().p(20).gap(14).bg(t.popover).text_color(t.foreground)
       .on_key_down((e) => { if (e.key === "escape") closeOverlay(overlay); })
       .child(div().text_size(15).font_semibold().child(`Update herdr-kai to ${found.latest}`))
-      .child(div().text_size(12.5).text_color(t.muted).child(this.installing
+      .child(div().id("update-status").text_size(12.5).text_color(t.muted).child(running && running !== found.latest
+        ? `Installing ${running} first. Update to ${found.latest} once it is done.`
+        : busy
         ? "Downloading the release and running its just deploy…"
         : "Update downloads the release and runs its just deploy, which needs curl, tar, just and jq."))
       .when(Boolean(this.failure), (el) => el.child(v_flex().gap(4)
@@ -783,6 +787,6 @@ export class UpdateDialog {
       .when(Boolean(this.agent), (el) => el.child(agentPart))
       .child(h_flex().pt(4).gap(8).justify_end()
         .when(!this.agent, (el) => el.child(button("update-agent", "Use an agent", false, (_e, cx) => { this.agent = true; cx.notify(); })))
-        .when(!this.installing, (el) => el.child(button("update-install", this.failure ? "Try again" : "Update", true, update))));
+        .when(!busy, (el) => el.child(button("update-install", this.failure ? "Try again" : "Update", true, update))));
   }
 }

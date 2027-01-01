@@ -40,7 +40,7 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 - **Fewer false finish alerts**: the toast and sound come only once an agent stayed done with nothing running behind it, and every notification, even one gone in seconds, stays in a log file. See Agents.
 - **Agents on other machines**: their spaces get a header of their own, or join the local folder whose rules match them. See Spaces.
 - **Chats back after a reboot**: when `herdr-core` brings a terminal back as a bare shell, its agent's chat is resumed in it. See [Requirements](#requirements).
-- **Staying up to date**: a toast says when a release is out, and one button installs it. See Updates.
+- **Staying up to date**: a toast says when a release is out, and one button installs it, or, if you choose, it installs by itself when Herdr starts. See Updates.
 <!-- --8<-- [end:use-cases] -->
 
 ## Features
@@ -151,8 +151,9 @@ Read https://github.com/Danipulok/herdr-kai and install it into my Herdr app, wi
 - When a newer one is out, a toast at the bottom right says so, at most once a day. Click it for the update dialog.
 - Update downloads that release into a cache directory (its path is under [Configuration](#configuration)) and runs its `just deploy`; it needs `curl` and `tar` besides the [requirements](#requirements). A toast says when the new version is running.
 - If that fails, or with Use an agent, the dialog shows a prompt to give an agent in a new space, with Copy and open a new space.
-- The Updates section of [Mod settings](#settings) shows the installed version and what the last check found: up to date, a newer release, or why the last check failed. Check now looks at once, with no toast, even when Update check is off, and Update to … opens the update dialog when a newer release is out.
+- The Updates section of [Mod settings](#settings) shows the installed version and what the last check found: up to date, a newer release, or why the last check failed. Check now looks at once, with no toast, even when Update check is off, and Update to … opens the update dialog when a newer release is out. While a release installs, it says Installing … instead.
 - `herdr-app do folders.check-updates` checks at once, even when Update check is off, but starts no second check while one runs.
+- With Update install set to By itself at start, the check made when the mods start (Herdr starting, or the mods being deployed) skips the wait, and a newer release of the same major version installs at once with no click: a toast says it is updating, and another when the new version runs. The hourly checks never install, so nothing reloads under you while you work. A new major version, which may drop something you use, still waits for your click. A release that fails to install shows a red toast that opens the update dialog, and is not tried again by itself; the next release is. An install cut short, by closing Herdr in the middle of it for example, leaves that release to your click as well. With Update check off, nothing installs.
 
 </details>
 
@@ -193,6 +194,7 @@ The bottom of the sidebar has two buttons: Settings opens Herdr's own settings w
 | Spaces | Deleting a folder, archived space, agent or path variable | `folder_delete` | `ask`, `now` | `ask` | Whether deleting a folder, an archived space, an agent (Delete or Back to stock in Agent commands) or a path variable asks first. A folder's spaces go where the other folders' rules put them. |
 | Spaces | Git refresh | `git_refresh` | seconds, 5 or more | 60 | How often the spaces' git info is read again when nothing in the folder changed. |
 | Updates | Update check | `update_check` | hours, 0 for off | 6 | How often the mods look for a new release ([Update checks](#update-checks)). 0 turns it off. |
+| Updates | Update install | `update_install` | `click`, `start` | `click` | Whether a new release waits for your click in the update dialog, or installs by itself when the mods start (Updates). A new major version always waits for the click. Needs Update check on. |
 
 ```json
 { "finish_wait": 7, "restore_chat": "new" }
@@ -215,7 +217,7 @@ Git on spaces (`acme-web` is on `login-page` with 2 commits to push, `blog` is 1
 Deleting a folder, archived space or agent set to `ask`, and the Updates section:
 
 <img src="docs/features/folder-delete.png" width="400" alt="The question Delete the folder personal?, saying its spaces go where the other folders' rules put them and its archived spaces stay, in no folder, with Keep the folder and a red Delete folder">
-<img src="docs/features/settings-updates.png" width="400" alt="Mod settings at its Updates section: Update check with 6 hours, Daily, Off and a field for any number of hours, then the installed version, what the last check found and Check now">
+<img src="docs/features/settings-updates.png" width="400" alt="Mod settings at its Updates section: Update check with 6 hours, Daily, Off and a field for any number of hours, and Update install with On a click and By itself at start, then the installed version, what the last check found and Check now">
 
 ### Folder rules
 
@@ -324,7 +326,7 @@ The layout's keys sit in the `layout:herdr-kai` section of the app's `keys.json`
 
 ### Update checks
 
-How often, or 0 for never, is Update check in [Mod settings](#settings). See Updates.
+How often, or 0 for never, is Update check in [Mod settings](#settings), and whether a new release installs by itself when the mods start is Update install there. See Updates.
 
 ### Files
 

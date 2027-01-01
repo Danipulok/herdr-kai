@@ -2,7 +2,7 @@
 //  migrations (1.5.0) over, gives a different result run twice, or a save stores a version its data never reached,
 //  replaces a file that does not parse, drops a hand edit or fails to write without a toast, so `just lint` checks
 //  what `AGENTS.md` asks of stored data. It also fails when a remote agent is looked up by an address other than the
-//  one Herdr gave it.
+//  one Herdr gave it, or an update check installs a release `update_install` and `update_check` do not ask for.
 
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, lstatSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
@@ -24,6 +24,7 @@ const { MIGRATIONS, message, migrate, unusable, upgradeFiles, writeJson } = awai
 const { folders, readFolders, readSettled, saveFolders } = await import("../mods/folders/store.js");
 const { readSettings, settingsProblem } = await import("../mods/folders/handoff.js");
 const { STATE, checkUpdate } = await import("../mods/folders/update.js");
+const { VERSION } = await import("../mods/folders/version.js");
 const { agentSession } = await import("../mods/folders/sessions.js");
 
 const firstRead = readFolders(null).then(() => order.push("read"));
@@ -473,6 +474,99 @@ await checkUpdate();
 expect("Update check Off: the timer's check sends nothing", fetched, 0);
 await checkUpdate({ now: true });
 expect("Update check Off: folders.check-updates checks once", [fetched, logged.length], [1, 1]);
+
+// Update install at `start`: the check on load installs, the hourly ones never do, a release that failed or left the
+//  old version running, was cut short or still runs is not started again, and a release of the next major waits for a click.
+const MAJOR = Number(VERSION.split(".")[0]), MINOR = `${MAJOR}.99.0`, NEXT_MAJOR = `${MAJOR + 1}.0.0`;
+let offered = MINOR;
+globalThis.fetch = async () => { fetched++; return /** @type {Response} */ (/** @type {unknown} */ ({ ok: true, status: 200, json: async () => ({ tag_name: `v${offered}`, html_url: "u" }) })); };
+let installCode = 0;
+/** @type {string[]} */
+const installed = [];
+hooks.exec = (_command, args) => args[1]?.includes("just deploy") ? (installed.push(args[3]), { code: installCode, stdout: "", stderr: "curl: 404\ntar: exiting now" }) : null;
+/** @param {Record<string, unknown>} values */
+const startWith = async (values) => {
+  reset({ [SETTINGS]: JSON.stringify({ version: 2, ...values }) });
+  sharedState.set(STATE, { checked: Date.now(), notified: Date.now() });
+  installed.length = 0;
+  fetched = 0;
+  await readSettings();
+};
+const levels = () => notified.map((toast) => /** @type {any} */ (toast).level);
+
+await startWith({ update_install: "start" });
+await checkUpdate();
+expect("Update install at start: an hourly check within the wait sends nothing", [fetched, installed], [0, []]);
+await checkUpdate({ start: true });
+expect("Update install at start: the check on load installs at once", [installed, levels()], [[MINOR], ["info"]]);
+
+await startWith({});
+await checkUpdate({ start: true });
+expect("Update install on a click (default): the check on load within the wait installs nothing", [fetched, installed], [0, []]);
+
+await startWith({ update_install: "start", update_check: 0 });
+await checkUpdate({ start: true });
+expect("Update install at start, Update check Off: nothing is checked or installed", [fetched, installed], [0, []]);
+
+await startWith({ update_install: "start" });
+installCode = 1;
+await checkUpdate({ start: true });
+const failedToast = /** @type {any} */ (notified.at(-1));
+expect("Update install at start, a failed install: an error toast opening the update dialog", [failedToast?.level, failedToast?.action?.name, failedToast?.body], ["error", "folders.update", "curl: 404\ntar: exiting now"]);
+await checkUpdate({ start: true });
+expect("Update install at start, a failed install: not tried again at the next start", installed, [MINOR]);
+
+await startWith({ update_install: "start" });
+sharedState.set(STATE, { checked: Date.now(), notified: Date.now(), failedInstall: `${MAJOR}.98.0` });
+await checkUpdate({ start: true });
+expect("Update install at start, an older release failed: the next one still installs", installed, [MINOR]);
+
+await startWith({ update_install: "start" });
+installCode = 0;
+await checkUpdate({ start: true });
+await checkUpdate({ start: true });
+expect("Update install at start, an install that left the old version running: not run again, no error", [installed, levels()], [[MINOR], ["info"]]);
+
+await startWith({ update_install: "start" });
+sharedState.set(STATE, { checked: Date.now(), notified: Date.now(), installing: MINOR });
+await checkUpdate({ start: true });
+expect("Update install at start, an install cut short or still running: not started again, nothing said installed", [installed, notified], [[], []]);
+
+await startWith({ update_install: "start" });
+sharedState.set(STATE, { checked: Date.now(), notified: Date.now(), installing: `${MAJOR}.98.0` });
+await checkUpdate({ start: true });
+expect("Update install at start, an older install cut short: the next release still installs", installed, [MINOR]);
+
+await startWith({ update_install: "start" });
+sharedState.set(STATE, { checked: Date.now(), notified: Date.now(), installing: `${MAJOR}.98.0`, installStarted: Date.now() });
+await checkUpdate({ start: true });
+expect("Update install at start, an older release still installing: the next one waits", [installed, notified], [[], []]);
+
+// A finished install reloads the mod, and the reload never settles the old copy's pending work: the check is stamped before that.
+await startWith({ update_install: "start" });
+const settled = hooks.exec;
+hooks.exec = (command, args) => args[1]?.includes("just deploy") ? (installed.push(args[3]), new Promise(() => {})) : settled(command, args);
+void checkUpdate({ start: true });
+for (let tick = 0; tick < 20; tick++) await new Promise((resolve) => setTimeout(resolve, 0));
+const unsettled = /** @type {any} */ (sharedState.get(STATE));
+expect("Update install at start, an install a reload never settles: the check is no longer marked running", [installed, unsettled?.running, Date.now() - unsettled?.checked < 60000], [[MINOR], 0, true]);
+hooks.exec = settled;
+
+await startWith({ update_install: "start" });
+sharedState.set(STATE, { checked: Date.now() });
+installCode = 1;
+await checkUpdate({ start: true });
+await checkUpdate({ start: true });
+expect("Update install at start, a failed install: its error toast is not followed by the click one", levels(), ["info", "error"]);
+installCode = 0;
+
+await startWith({ update_install: "start" });
+sharedState.set(STATE, { checked: Date.now() });
+offered = NEXT_MAJOR;
+await checkUpdate({ start: true });
+expect("Update install at start, a new major version: only its toast asks for a click", [installed, notified.map((toast) => /** @type {any} */ (toast).title)], [[], [`herdr-kai ${NEXT_MAJOR} is out`]]);
+offered = MINOR;
+hooks.exec = null;
 
 await agentSession("box", "box/t7");
 expect("A remote agent is asked for by the address Herdr gave it", asked, [["get", "box/t7"]]);

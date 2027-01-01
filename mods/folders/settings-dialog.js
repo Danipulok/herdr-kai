@@ -14,7 +14,7 @@ import { dialogParts, dirHints, varHints } from "./dialogs.js";
 import { menuItem as menuRow } from "./menus.js";
 import { SETTINGS, SETTINGS_FILE, readSettings, setting, settingTakes, settingsProblem } from "./handoff.js";
 import { parsed, unusable, writeJson } from "./migrations.js";
-import { UPDATE, checkUpdate, lastCheck, running } from "./update.js";
+import { UPDATE, checkUpdate, installing, lastCheck, running } from "./update.js";
 import { VERSION } from "./version.js";
 import { FILE, NAME, folders, foldersProblem, machines, pathVars, replaceVar, saveFolders, unknownVar } from "./store.js";
 
@@ -743,10 +743,11 @@ export class SettingsDialog {
   /** @param {Theme} t */
   versionView(t) {
     const { button } = dialogParts(t), found = /** @type {{ latest: string } | null} */ (shared(UPDATE)), { checked, failed } = lastCheck();
-    const minutes = Math.floor((Date.now() - checked) / 60000), days = Math.floor(minutes / 1440), busy = running();
+    const minutes = Math.floor((Date.now() - checked) / 60000), days = Math.floor(minutes / 1440), busy = running(), underWay = installing();
     const when = minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.floor(minutes / 60)} h ago` : `${days} ${days === 1 ? "day" : "days"} ago`;
     // A release found earlier stays out when a later check fails, so both are said.
     const [text, wrong] = busy ? ["Checking GitHub…", false]
+      : underWay ? [`Installing ${underWay}…`, false]
       : !checked ? ["Not checked yet.", false]
       : failed ? [`${found ? `${found.latest} is out. ` : ""}The last check, ${when}, failed: ${failed}.`, true]
       : found ? [`${found.latest} is out. Checked ${when}.`, false]
@@ -774,7 +775,7 @@ export class SettingsDialog {
           .child(div().text_size(13).child(`herdr-kai ${VERSION}`))
           .child(div().id("settings-version-status").text_size(11.5).text_color(wrong ? t.ansi1 : t.dim).child(text)))
         .child(button("settings-check-now", "Check now", false, check).when(busy, (el) => el.opacity(0.5).cursor_default()))
-        .when(Boolean(found) && !busy, (el) => el.child(button("settings-update", `Update to ${found?.latest}…`, true, () => {
+        .when(Boolean(found) && !busy && !underWay, (el) => el.child(button("settings-update", `Update to ${found?.latest}…`, true, () => {
           closeOverlay(this.overlay);
           openOverlay({ mod: "folders", kind: "dialog", width: 540, props: { update: true } });
         }))));
