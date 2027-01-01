@@ -150,7 +150,7 @@ export function chatArgv(agent, session) {
 }
 
 // A chat's stored `env` holds each of its agent's `env` names with the value the agent had, null for one it lacked;
-//  none when the values are unknown, as off Linux. Only the agent's own names are read from it, so a key a hand edit
+//  none when the values are unknown, as for another user's process. Only the agent's own names are read from it, so a key a hand edit
 //  added is never run. Gives the names to unset and the `[name, value]` pairs.
 /**
  * @param {Record<string, string | null> | null | undefined} env

@@ -16,7 +16,9 @@ const INTERPRETERS = new Set(["node", "bun", "deno", "python", "python3"]);
 //  `claudec() ( CLAUDE_CONFIG_DIR=~/.claude-c claude "$@" )` puts a subshell in front, whose only child is the agent, so
 //  the walk goes down while a shell other than the terminal's own has one child. With no foreground named, as Herdr
 //  does for Codex, it starts at the terminal shell's only child. Prints the pid, then `-` and each `name=value` the
-//  agent has, read from `/proc`, which only Linux has; elsewhere the values are unknown.
+//  agent has, read from `/proc` on Linux. macOS has none, and its `ps eww` prints the values after the arguments, split by
+//  spaces, so a value ends where the next ` NAME=` starts; `ps` prints a non-ASCII path as it is only in a UTF-8 locale.
+//  The values of a process that shows none, such as another user's, are unknown.
 const PROCESS = [
   'pid=$1 shell=$2; shift 2',
   'only() { ps -A -o pid=,ppid= | awk -v p="$1" \'$2 == p { n++; c = $1 } END { if (n == 1) print c }\'; }',
@@ -28,9 +30,20 @@ const PROCESS = [
   '  pid=$child',
   'done',
   'echo "$pid"',
-  '[ -n "$pid" ] && [ -r "/proc/$pid/environ" ] || exit 0',
+  '[ -n "$pid" ] || exit 0',
+  'if [ -r "/proc/$pid/environ" ]; then',
+  '  echo -',
+  '  for name; do grep -z -m 1 "^$name=" "/proc/$pid/environ" | tr "\\0" "\\n"; done',
+  '  exit 0',
+  'fi',
+  'export LC_ALL=en_US.UTF-8',
+  'args=$(ps -ww -o command= -p "$pid") && all=$(ps eww -o command= -p "$pid") || exit 0',
+  'values=${all#"$args"}',
+  '[ -n "$values" ] && [ "$values" != "$all" ] || exit 0',
   'echo -',
-  'for name; do grep -z -m 1 "^$name=" "/proc/$pid/environ" | tr "\\0" "\\n"; done',
+  'for name; do',
+  `  printf '%s\\n' "$values" | awk -v key=" $name=" '{ at = index($0, key); if (!at) exit; value = substr($0, at + length(key)); if (match(value, / [A-Za-z_][A-Za-z0-9_]*=/)) value = substr(value, 1, RSTART - 1); print substr(key, 2) value; exit }'`,
+  'done',
   'true',
 ].join("\n");
 

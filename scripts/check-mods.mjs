@@ -156,7 +156,7 @@ async function writeNotes(how) {
 // What the folders mod finds and resumes for an agent started by `script` (given a scratch home), with a Claude Code
 //  session file under `<home>/<dir>` and Herdr's own `CLAUDE_CONFIG_DIR` pointing elsewhere. Herdr names `script` as
 //  the terminal's foreground, or with `hidden` names none and `script` as the terminal's shell, as it does for Codex.
-//  Its cases run on Linux only, where `/proc` gives the agent's values.
+//  The agent is Node where a case runs on macOS too, which hides the values of its own programs such as `sleep`.
 /**
  * @param {(home: string) => string} script
  * @param {string} dir
@@ -1086,18 +1086,14 @@ const CASES = {
   },
 
   async "second-account"() {
-    if (process.platform !== "linux") return;
-
     // `claudec() ( CLAUDE_CONFIG_DIR=... claude "$@"; true )`: a subshell in front, the agent its only child.
-    const { found, argv, home } = await agentUnder((home) => `bash -c 'f() ( CLAUDE_CONFIG_DIR="$0/acct" sleep 30; true ); f' '${home}'`, "acct");
-    expect("A chat under a shell function setting CLAUDE_CONFIG_DIR is found in that directory", found, { agent: "claude", session: "chat-1", cwd: "/w", guessed: false, shell: process.pid, env: { CLAUDE_CONFIG_DIR: `${home}/acct` } });
-    expect("It is resumed with that directory", argv, ["env", `CLAUDE_CONFIG_DIR=${home}/acct`, "claude", "--resume", "chat-1"]);
+    const { found, argv, home } = await agentUnder((home) => `bash -c 'f() ( CLAUDE_CONFIG_DIR="$0/acct c/ж" "$1" -e "setTimeout(() => {}, 30000)"; true ); f "$1"' '${home}' '${process.execPath}'`, "acct c/ж");
+    expect("A chat under a shell function setting CLAUDE_CONFIG_DIR is found in that directory", found, { agent: "claude", session: "chat-1", cwd: "/w", guessed: false, shell: process.pid, env: { CLAUDE_CONFIG_DIR: `${home}/acct c/ж` } });
+    expect("It is resumed with that directory", argv, ["env", `CLAUDE_CONFIG_DIR=${home}/acct c/ж`, "claude", "--resume", "chat-1"]);
   },
 
   async "hidden-foreground"() {
-    if (process.platform !== "linux") return;
-
-    const { found } = await agentUnder((home) => `bash -c 'f() ( CODEX_HOME="$0/codex" sleep 30; true ); f; true' '${home}'`, "codex", { app: "codex", hidden: true });
+    const { found } = await agentUnder((home) => `bash -c 'f() ( CODEX_HOME="$0/codex" "$1" -e "setTimeout(() => {}, 30000)"; true ); f "$1"; true' '${home}' '${process.execPath}'`, "codex", { app: "codex", hidden: true });
     expect("With no foreground named, the agent under the terminal shell's only child gives its values", found?.env?.CODEX_HOME?.endsWith("/codex"), true);
   },
 
@@ -1112,7 +1108,7 @@ const CASES = {
   async "no-proc"() {
     const { agentSession } = await import(FOLDERS + "sessions.js");
     const { agentTable, chatArgv, startArgv } = await import(FOLDERS + "agents.js");
-    // Off Linux there is no `/proc/<pid>/environ`: the process walk prints the agent's pid and nothing more.
+    // Another user's process shows no values: the process walk prints the agent's pid and nothing more.
     const asks = hooks.exec;
     hooks.exec = (command, args) => (command === "sh" && args[1].startsWith("pid=$1") ? { code: 0, stdout: "6\n", stderr: "" } : asks?.(command, args) ?? null);
     hooks.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: 5, foreground: { pid: 6, name: "claude", argv: ["claude"], cwd: "/w" }, cwd: "/w", title: "x", status: { app: "claude-code" } }), stderr: "" });
@@ -1185,7 +1181,7 @@ const CASES = {
       [["eval", "CLAUDE_CONFIG_DIR='/acct c' claude --resume chat-1"], "function /acct c --resume chat-1\nafter /herdr"],
       [["eval", "(unset CLAUDE_CONFIG_DIR; claude --resume chat-1)"], "function unset --resume chat-1\nafter /herdr"],
     ]);
-    // A tab archived with no values (off Linux, or by 1.5.0) starts as it was; a value with a quote goes through `env`.
+    // A tab archived with no values (its values unreadable, or by 1.5.0) starts as it was; a value with a quote goes through `env`.
     expect("Restore leaves a tab with no values alone, and starts a quoted value through env", [(await started({}))[0], (await started({ CLAUDE_CONFIG_DIR: "/it's" }))[0]], [
       ["claude", "--resume", "chat-1"], ["env", "CLAUDE_CONFIG_DIR=/it's", "claude", "--resume", "chat-1"],
     ]);
@@ -2412,7 +2408,7 @@ const CASES = {
 
   async "wrapper-script"() {
     // `~/bin/claudec`: `#!/bin/sh` then `CLAUDE_CONFIG_DIR=~/.claude-c claude "$@"`, a script in place of a function.
-    const { found, home } = await agentUnder((home) => `printf '#!/bin/sh\\nCLAUDE_CONFIG_DIR=%s/acct sleep 30\\ntrue\\n' '${home}' > '${home}/claudec'; chmod +x '${home}/claudec'; exec '${home}/claudec'`, "acct");
+    const { found, home } = await agentUnder((home) => `printf '#!/bin/sh\\nCLAUDE_CONFIG_DIR=%s/acct %s -e "setTimeout(() => {}, 30000)"\\ntrue\\n' '${home}' '${process.execPath}' > '${home}/claudec'; chmod +x '${home}/claudec'; exec '${home}/claudec'`, "acct");
     expect("A chat under a wrapper script setting CLAUDE_CONFIG_DIR is found in that directory", found, { agent: "claude", session: "chat-1", cwd: "/w", guessed: false, shell: process.pid, env: { CLAUDE_CONFIG_DIR: `${home}/acct` } });
   },
 
@@ -2519,10 +2515,29 @@ const CASES = {
     expect("Once it ends the reads and the log go on", [done.sort(), logged.length], [["agents", "settings", "upgrade"], 1]);
   },
 
-  async "no-proc-real"() {
-    if (process.platform !== "linux") return;
+  // macOS's `ps` stood in for on any system: no `/proc` has this pid, and a stub prints what `ps eww` does.
+  async "ps-values"() {
+    const { agentSession } = await import(FOLDERS + "sessions.js");
+    const scratch = fileURLToPath(new URL("../node_modules/.cache/check-mods/", import.meta.url));
+    mkdirSync(scratch, { recursive: true });
+    const bin = mkdtempSync(scratch);
+    const values = async (/** @type {string} */ shown) => {
+      writeFileSync(`${bin}/ps`, `#!/bin/sh\ncase "$1" in eww) echo '${shown}' ;; *) echo 'claude CLAUDE_CONFIG_DIR=/arg' ;; esac\n`, { mode: 0o755 });
+      hooks.exec = (command, args) => {
+        const reply = spawnSync(command, args, { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+        return { code: reply.status ?? 1, stdout: reply.stdout, stderr: reply.stderr };
+      };
+      hooks.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: 5, foreground: { pid: 999999999, name: "claude", argv: ["claude"], cwd: "/w" }, cwd: "/w", title: "x", status: { app: "claude-code" } }), stderr: "" });
+      return (await agentSession(null, "t1"))?.env;
+    };
+    const args = "claude CLAUDE_CONFIG_DIR=/arg";
+    const got = [await values(`${args} A=1 CLAUDE_CONFIG_DIR=/a c/d B=2`), await values(`${args} A=1 CLAUDE_CONFIG_DIR=/last`), await values(`${args} A=1 OLD_CLAUDE_CONFIG_DIR=/x`), await values(args)];
+    rmSync(bin, { recursive: true, force: true });
+    expect("With no /proc, ps gives a value with its spaces, null for one the agent lacks, and nothing where it shows none", got, [{ CLAUDE_CONFIG_DIR: "/a c/d" }, { CLAUDE_CONFIG_DIR: "/last" }, { CLAUDE_CONFIG_DIR: null }, undefined]);
+  },
 
-    // The real process script, on a process whose values cannot be read (pid 1 is root's), as off Linux.
+  async "no-proc-real"() {
+    // The real process script, on a process whose values cannot be read (pid 1 is root's).
     const { agentSession } = await import(FOLDERS + "sessions.js");
     hooks.exec = (command, args) => {
       const reply = spawnSync(command, args, { encoding: "utf8" });
@@ -3066,7 +3081,7 @@ const CASES = {
 
   async "newline-value"() {
     // Another variable whose value holds a line starting with `CLAUDE_CONFIG_DIR=`, placed before the real one.
-    const { found, home } = await agentUnder((home) => `bash -c 'f() ( exec env -i PATH="$PATH" NOTE="$(printf "x\\nCLAUDE_CONFIG_DIR=/spoof")" CLAUDE_CONFIG_DIR="$0/acct" sleep 30 ); f' '${home}'`, "acct");
+    const { found, home } = await agentUnder((home) => `bash -c 'f() ( exec env -i PATH="$PATH" NOTE="$(printf "x\\nCLAUDE_CONFIG_DIR=/spoof")" CLAUDE_CONFIG_DIR="$0/acct" "$1" -e "setTimeout(() => {}, 30000)" ); f "$1"' '${home}' '${process.execPath}'`, "acct");
     expect("The agent's own CLAUDE_CONFIG_DIR is read, not a line inside another value", [found?.session, found?.env], ["chat-1", { CLAUDE_CONFIG_DIR: `${home}/acct` }]);
   },
 
