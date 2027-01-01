@@ -1372,6 +1372,10 @@ const CASES = {
     field.emit("submit", cx);
     await cx.settle();
     const refused = [json(SETTINGS).color_waiting, dialog.settingProblems.color_waiting];
+    field.set_value("#1122334");
+    field.emit("submit", cx);
+    await cx.settle();
+    const tooLong = [json(SETTINGS).color_waiting, dialog.settingProblems.color_waiting];
     field.set_value("#00FF00");
     field.emit("blur", cx);
     await cx.settle();
@@ -1389,8 +1393,8 @@ const CASES = {
     const emptiedWhileTyping = field.value();
     click(dialog.view(t), "setting-color_waiting-ansi1", cx);
     await cx.settle();
-    expect("A colour field shows a #rrggbb value and its swatch, refuses another shape, saves a typed one, and empties for a choice; an emptied field saves nothing and drops the note", [shown, refused, typed, cleared, emptiedWhileTyping, json(SETTINGS).color_waiting, field.value()], [
-      ["#112233", "#112233", ""], ["#112233", "A color as #rrggbb, such as #e3814f."], "#00FF00", ["#00FF00", undefined, "#00FF00"], "", "ansi1", "",
+    expect("A colour field shows a #rrggbb value and its swatch, refuses another shape, saves a typed one, and empties for a choice; an emptied field saves nothing and drops the note", [shown, refused, tooLong, typed, cleared, emptiedWhileTyping, json(SETTINGS).color_waiting, field.value()], [
+      ["#112233", "#112233", ""], ["#112233", "A color as #rrggbb, such as #e3814f."], ["#112233", "A color as #rrggbb, such as #e3814f."], "#00FF00", ["#00FF00", undefined, "#00FF00"], "", "ansi1", "",
     ]);
   },
 

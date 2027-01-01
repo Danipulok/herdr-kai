@@ -158,7 +158,7 @@ function fieldText(spec) {
 
 const AGENT_COMMANDS = "Agent commands";
 const PATH_VARIABLES = "Path variables";
-// How long typing in a number field pauses before the number is saved.
+// How long typing in a field pauses before its value is saved.
 const TYPING_PAUSE = 500;
 // An agent change the file as read just before the write does not allow; its message is shown in the form.
 class Refused extends Error {}

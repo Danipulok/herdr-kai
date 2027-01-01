@@ -221,7 +221,7 @@ The Colors section, with Waiting for you set to `#e3814f`:
 
 <img src="docs/features/settings-colors.png" width="400" alt="Mod settings at its Colors section: Working, Waiting for you, Done and Idle, each with Theme and six colors, a field for any #rrggbb and a swatch of the color in use">
 
-Further down, Done, Idle and Background work, here set to Cyan:
+Further down, Done, Idle and Background work, with Background work set to Cyan:
 
 <img src="docs/features/settings-colors-more.png" width="400" alt="Mod settings at its Colors section scrolled down: Done, Idle and Background work, each with Theme and six colors and a field for any #rrggbb, Background work on Cyan">
 
