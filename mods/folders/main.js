@@ -57,6 +57,8 @@ export default class Spaces extends View {
   init(_props, cx) {
     /** @type {Screen} */
     this.screen = screenOf(cx);
+    // Under the inbox only the footer is mounted, and it redraws on no setting change.
+    cx.timer.every(3000, () => readingOnce(shareStateColors));
   }
 
   render() {

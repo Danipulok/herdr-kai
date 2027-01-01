@@ -1296,9 +1296,21 @@ const CASES = {
     const { default: Spaces } = await import(FOLDERS + "main.js");
     host.props = { footer: true };
     const spaces = new Spaces();
-    spaces.init({}, gpui.context());
+    /** @type {((cx: any) => void)[]} */
+    const ticks = [];
+    const footerCx = gpui.context();
+    footerCx.timer.every = (/** @type {number} */ _ms, /** @type {(cx: any) => void} */ tick) => { ticks.push(tick); return { cancel() {} }; };
+    spaces.init({}, footerCx);
     spaces.render();
     expect("The folders mod shares the Colors settings", sharedState.get("state.colors"), { working: "theme", waiting: "#112233", done: "ansi2", idle: "theme", background: "ansi6" });
+    files.set(SETTINGS, JSON.stringify({ version: 2, color_waiting: "#ff00ff", color_done: "ansi2", color_background: "ansi6" }));
+    await readSettings();
+    for (const tick of ticks) tick(footerCx);
+    const edited = sharedState.get("state.colors").waiting;
+    files.set(SETTINGS, JSON.stringify({ version: 2, color_waiting: "#112233", color_done: "ansi2", color_background: "ansi6" }));
+    await readSettings();
+    for (const tick of ticks) tick(footerCx);
+    expect("The footer alone, as under the inbox, shares a colour edited in the file without a redraw", edited, "#ff00ff");
     /** @type {any} */
     let drawn = null;
     const view = spaces.screen.view;
@@ -1315,8 +1327,9 @@ const CASES = {
     sharedState.set("agents.pins", []);
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
     const list = Object.create(Agents.prototype);
-    Object.assign(list, { listed: new Map(), folded: {}, changed: {}, active: new Set(), confirmed: new Set(), background: { t1: "1 shell" }, workflows: {}, agentless: {}, ran: new Set(), hot: null, hovered: null });
-    const count = gpui.byId(list.draw(gpui.context()), "bg-t1")?.props?.text_color;
+    Object.assign(list, { listed: new Map(), folded: {}, changed: {}, active: new Set(), confirmed: new Set(), background: { t1: "1 shell" }, workflows: { t1: [["build", "1/3"]] }, agentless: {}, ran: new Set(), hot: null, hovered: null });
+    const drawnList = list.draw(gpui.context());
+    const count = [gpui.byId(drawnList, "bg-t1")?.props?.text_color, gpui.byId(drawnList, "wf-t1-0")?.props?.text_color];
     host.agents = [{ ...host.agents[0], status: "done" }];
     sharedState.set("agents.busy", ["t1"]);
     const backgroundHead = [...gpui.walk(gpui.byId(list.draw(gpui.context()), "sec-1.5"))].find((el) => el.props?.text_color)?.props?.text_color;
@@ -1340,13 +1353,13 @@ const CASES = {
     const bar = new TabBar();
     bar.init({}, { spawn() {} });
     const dot = [...gpui.walk(gpui.byId(bar.render(), "tab-a"))].some((el) => el.props?.bg === "theme.ansi2");
-    expect("The agent list, the pane header and the tab bar paint the set colours", [count, mark, dot], ["theme.ansi6", true, true]);
+    expect("The agent list, the pane header and the tab bar paint the set colours", [count, mark, dot], [["theme.ansi6", "theme.ansi6"], true, true]);
     const { stateTheme } = await import(FOLDERS + "state-colors.js");
     const stored = sharedState.get("state.colors");
-    sharedState.set("state.colors", { working: "#445566", background: "theme" });
-    const fallback = stateTheme(t).background_work;
+    sharedState.set("state.colors", { working: "#445566", background: "theme", idle: "#778899" });
+    const { background_work: fallback, idle } = stateTheme(t);
     sharedState.set("state.colors", stored);
-    expect("Background work left at theme takes the Working colour", fallback, "#445566");
+    expect("Background work left at theme takes the Working colour, and Idle paints the idle colour", [fallback, idle], ["#445566", "#778899"]);
 
     const { dialog, cx } = await settingsDialog();
     const field = dialog.fields.color_waiting;
@@ -1367,11 +1380,36 @@ const CASES = {
     field.emit("submit", cx);
     await cx.settle();
     const cleared = [json(SETTINGS).color_waiting, dialog.settingProblems.color_waiting, field.value()];
+    field.set_value("");
+    field.emit("change", cx);
+    cx.fireTimers();
+    await cx.settle();
+    const emptiedWhileTyping = field.value();
     click(dialog.view(t), "setting-color_waiting-ansi1", cx);
     await cx.settle();
-    expect("A colour field shows a #rrggbb value and its swatch, refuses another shape, saves a typed one, and empties for a choice; an emptied field saves nothing and drops the note", [shown, refused, typed, cleared, json(SETTINGS).color_waiting, field.value()], [
-      ["#112233", "#112233", ""], ["#112233", "A color as #rrggbb, such as #e3814f."], "#00FF00", ["#00FF00", undefined, "#00FF00"], "ansi1", "",
+    expect("A colour field shows a #rrggbb value and its swatch, refuses another shape, saves a typed one, and empties for a choice; an emptied field saves nothing and drops the note", [shown, refused, typed, cleared, emptiedWhileTyping, json(SETTINGS).color_waiting, field.value()], [
+      ["#112233", "#112233", ""], ["#112233", "A color as #rrggbb, such as #e3814f."], "#00FF00", ["#00FF00", undefined, "#00FF00"], "", "ansi1", "",
     ]);
+  },
+
+  async "state-colors-first-read"() {
+    files.set(SETTINGS, JSON.stringify({ version: 2, color_waiting: "#112233" }));
+    const saved = { working: "theme", waiting: "#445566", done: "theme", idle: "theme", background: "theme" };
+    sharedState.set("state.colors", saved);
+    /** @type {() => void} */
+    let release = () => {};
+    const held = new Promise((resolve) => { release = () => resolve({ code: 0, stdout: "", stderr: "" }); });
+    hooks.exec = () => held;
+    const { default: Spaces } = await import(FOLDERS + "main.js");
+    host.props = { footer: true };
+    const spaces = new Spaces();
+    spaces.init({}, gpui.context());
+    spaces.render();
+    const before = sharedState.get("state.colors").waiting;
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    spaces.render();
+    expect("Until settings.json is read the shared colours stay as saved, then follow the file", [before, sharedState.get("state.colors").waiting], ["#445566", "#112233"]);
   },
 
   async "delete-from-form"() {
