@@ -159,6 +159,15 @@ test("Needs you takes the Waiting colour set in Mod settings", () => {
   assert.equal(find(f.tree, "state-A").style.text_color[0], "#112233");
 });
 
+test("A Waiting colour with its own alpha tints the Needs you mark by scaling that alpha", () => {
+  const f = fixture(); f.add("A", "blocked");
+  f.env.theme = () => ({ blocked: "#ff0000", working: "#00ff00" });
+  f.stateColors = { waiting: "#11223380" };
+  f.render();
+  const tints = (node) => node && typeof node === "object" ? [...(node.style.bg ?? []), ...node.items.flatMap(tints)] : [];
+  assert.deepEqual(tints(find(f.tree, "state-A")).filter((bg) => String(bg).startsWith("#112233")), ["#11223313"]);
+});
+
 test("Done keeps the inbox's green until Mod settings sets a Done colour", () => {
   const f = fixture(); f.add("A", "done");
   f.env.theme = () => ({ done: "#0000ff", ansi2: "#00aa00", working: "#00ff00" });
