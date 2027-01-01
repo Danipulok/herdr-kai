@@ -1,15 +1,17 @@
 // The sidebar's right-click menus, each drawn from the props its overlay was opened with: a folder's, a space's,
-//  an archived space's and an archive's.
+//  an archived space's and an archive's; and the popup of the Spaces heading's sort button.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, openOverlay, run } from "herdr";
-import { folders, localId, paintFolder, paintSpace, saveFolders, sidebarJob, spaces } from "./store.js";
+import { folders, localId, paintFolder, paintSpace, saveFolders, setShared, sidebarJob, spaces } from "./store.js";
 import { forget } from "./archive.js";
 import { MARK } from "./colors.js";
 import { pull } from "./git.js";
 import { setting } from "./handoff.js";
 import { MODE_NAME, RESTORE_LABEL, everyMode, otherMode, restoreMode, setRestore } from "./restore.js";
+import { SPACE_SORT, SPACE_SORTS, spaceSort } from "./sort.js";
+import { sortMenu } from "./sort-menu.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {import("gpui-kit").Color} Color */
@@ -150,4 +152,16 @@ export function archiveMenuView(t, menu) {
     .child(item("archive-folder-every", `As in Mod settings: ${MODE_NAME[every].toLowerCase()}`, own === null, () => setRestore(machine, folder, null)))
     .child(item("archive-folder-resume", MODE_NAME.resume, own === "resume", () => setRestore(machine, folder, "resume")))
     .child(item("archive-folder-new", MODE_NAME.new, own === "new", () => setRestore(machine, folder, "new")));
+}
+
+// The sorts of the Spaces list, as the agents list's sort button shows its own; the one picked holds until changed.
+/**
+ * @param {Theme} t
+ * @param {{ overlay: string }} menu
+ */
+export function sortMenuView(t, { overlay }) {
+  return sortMenu(t, SPACE_SORTS, spaceSort().id, (id) => {
+    setShared(SPACE_SORT, id);
+    closeOverlay(overlay);
+  });
 }

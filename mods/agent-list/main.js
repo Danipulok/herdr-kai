@@ -11,6 +11,7 @@ import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } fro
 import { BUSY, busyAgents, recordFailures, spaceFolders } from "./handoff.js";
 import { alpha } from "./color.js";
 import { inside } from "./hover.js";
+import { sortMenu, sortMenuHeight } from "./sort-menu.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -23,9 +24,9 @@ import { inside } from "./hover.js";
 /** @type {Record<string, number>} */
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const SORTS = [
-  { id: "priority", label: "Priority", icon: "clock" },
-  { id: "grouped", label: "Grouped by space", icon: "layers" },
-  { id: "folder", label: "Grouped by folder", icon: "folder" },
+  { id: "priority", label: "Priority", icon: "mods/workspace-chrome/clock.svg" },
+  { id: "grouped", label: "Grouped by space", icon: "mods/workspace-chrome/layers.svg" },
+  { id: "folder", label: "Grouped by folder", icon: "mods/workspace-chrome/folder.svg" },
   { id: "recent", label: "Recent activity", icon: "mods/agent-list/history.svg" },
 ];
 // How long a terminal marked Waiting may run no agent before its mark goes (see prune).
@@ -39,9 +40,6 @@ const isAgent = (k) => k.status != null || Boolean(k.program?.agent);
  */
 const running = (list, all) => new Set([...list.map((a) => a.address), ...all.filter(isAgent).map((k) => k.address)]);
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
-// A sort's icon: Herdr's own by name, or a path to one of this mod's.
-/** @param {{ icon: string }} s */
-const iconOf = (s) => (s.icon.includes("/") ? s.icon : `mods/workspace-chrome/${s.icon}.svg`);
 // Recent activity's sections, by when an agent was last active.
 const RECENT = [
   { id: "rec-now", label: "Active now", status: "working" },
@@ -57,6 +55,8 @@ const WAITING = "agents.waiting";
 const foldedAtFirst = (id) => id === "sec-1" || id === "rec-older" || id === "waiting";
 // Grouped views keep the agents' own order inside a group unless this is on; then a group reads by priority too.
 const innerPriority = () => shared("agents.sort.inner") === "priority";
+// The Priority inside groups switch under the sorts: its 1px divider with 4px above and below, and its 30px row.
+const SWITCH_HEIGHT = 39;
 // Off the whole numbers, so each stored `sec-<rank>` fold stays on its section.
 const BACKGROUND = 1.5;
 /** @type {Record<number, string>} */
@@ -356,28 +356,10 @@ export default class Agents extends View {
   sortMenu(t) {
     const on = sortOf().id;
     const flat = on === "priority" || on === "recent";
-    return v_flex()
-      .w_full()
-      .p(4)
-      .bg(t.popover)
-      .text_size(13)
-      .children(SORTS.map((s) => h_flex()
-        .id(`sort-${s.id}`)
-        .h(30)
-        .px(8)
-        .gap(8)
-        .rounded(8)
-        .items_center()
-        .text_color(t.foreground)
-        .when(s.id === on, el => el.bg(t.selected))
-        .when(s.id !== on, el => el.hover(s => s.bg(t.hover)))
-        .on_click(() => {
-          setShared("agents.sort", s.id);
-          closeOverlay(props().overlay);
-        })
-        .child(svg(iconOf(s)).size(14).flex_none().text_color(t.muted))
-        .child(div().flex_1().child(s.label))
-        .when(s.id === on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)))))
+    return sortMenu(t, SORTS, on, (id) => {
+      setShared("agents.sort", id);
+      closeOverlay(props().overlay);
+    })
       // A switch, not a sort: it stays open, and the priority and recent views have no groups to order inside.
       .child(div().mx(8).my(4).h(1).bg(t.border))
       .child(h_flex()
@@ -866,8 +848,8 @@ export default class Agents extends View {
                 .text_size(11)
                 .text_color(t.dim)
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "agent-list", kind: "popup", width: 200, height: 175, props: { sortMenu: true } }))
-                .child(svg(iconOf(sort)).size(14)),
+                .on_click(() => openOverlay({ mod: "agent-list", kind: "popup", width: 200, height: sortMenuHeight(SORTS.length) + SWITCH_HEIGHT, props: { sortMenu: true } }))
+                .child(svg(sort.icon).size(14)),
             ),
       )
       .when(list.length === 0, (el) =>

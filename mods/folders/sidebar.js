@@ -1,7 +1,8 @@
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind; its agent's state as the `space_status`
-// setting says. Click to switch, right-click for its menu, drag to reorder.
+// setting says. Click to switch, right-click for its menu, drag to reorder. The sort button orders the folders and the
+// spaces in each by hand, by name or by recent activity (see `sort.js`).
 //
 // Folders (grown from Herdr's own spaces mod, see the README's source table): spaces dragged onto a folder's
 // header go in it, dropped on a space they join its folder, dropped below the
@@ -26,6 +27,8 @@ import { SETTINGS, SETTINGS_FILE, SPACE_FOLDERS, busyAgents, readSettings, setti
 import { report } from "./agents.js";
 import { upgradeFiles } from "./migrations.js";
 import { UPDATE, announceInstalled, checkUpdate } from "./update.js";
+import { SPACE_SORTS, lastChanges, sortItems, spaceSort } from "./sort.js";
+import { sortMenuHeight } from "./sort-menu.js";
 
 /** @typedef {import("./types.js").Theme} Theme */
 /** @typedef {import("./types.js").Folder} Folder */
@@ -585,11 +588,29 @@ export class Sidebar {
       const name = list.find((x) => x.id === r.folder)?.name ?? host;
       for (const id of [r.w.id, ...(r.under ?? [])]) named.of[id] = name;
     }
+    // Under a sort other than Custom, the folders and the spaces in each go by it: a checkout with its worktrees under it
+    //  as one, a folder as its most recent space.
+    const recent = spaceSort().id === "recent" ? lastChanges() : null;
+    /** @param {Row[]} group */
+    const latest = (group) => Math.max(0, ...group.flatMap((r) => [r.w.id, ...(r.under ?? [])]).map((id) => recent?.get(id) ?? 0));
+    /** @param {(Row & { folder: string | null })[]} inside */
+    const sorted = (inside) => {
+      /** @type {(Row & { folder: string | null })[][]} */
+      const groups = [];
+      for (const r of inside) {
+        const last = groups.at(-1);
+        if (r.tree && last) last.push(r);
+        else groups.push([r]);
+      }
+      return sortItems(groups, (g) => g[0].w.name, latest).flat();
+    };
+    const sections = list.map((f, n) => {
+      const inside = sorted(placed.filter((r) => r.folder === f.id));
+      const visitors = guests.filter((g) => g.folder === f.id);
+      return { f, n, inside, visitors, counted: [...inside, ...visitors.flatMap((g) => g.rows)] };
+    });
     return [
-      ...list.flatMap((f, n) => {
-        const inside = placed.filter((r) => r.folder === f.id);
-        const visitors = guests.filter((g) => g.folder === f.id);
-        const counted = [...inside, ...visitors.flatMap((g) => g.rows)];
+      ...sortItems(sections, (x) => x.f.name, (x) => latest(x.counted)).flatMap(({ f, n, inside, visitors, counted }) => {
         const away = hidden || f.folded;
         named.order.push(f.name);
         return [
@@ -599,7 +620,7 @@ export class Sidebar {
           ...(away || collapsed ? [] : this.archived(machine, f.id, list, t, nested)),
         ];
       }),
-      ...placed.filter((r) => !r.folder).flatMap((r) => draw(r, hidden)),
+      ...sorted(placed.filter((r) => !r.folder)).flatMap((r) => draw(r, hidden)),
       ...(hidden || collapsed ? [] : this.archived(machine, null, list, t, nested)),
     ];
   }
@@ -625,7 +646,8 @@ export class Sidebar {
       .when(moving?.id === f.id && this.overMove !== f.id, (el) => el.opacity(0.5))
       .children(moving && aimed ? [div().absolute().left(0).right(0).h(2).bg(t.accent)
         .when(moving.index < n, (line) => line.bottom(0)).when(moving.index > n, (line) => line.top(0))] : [])
-      .on_mouse_down("left", () => { this.moving = { machine, id: f.id, index: n }; this.overMove = f.id; })
+      // Folders are dragged into an order only while the list keeps the order by hand.
+      .on_mouse_down("left", () => { if (spaceSort().id === "custom") { this.moving = { machine, id: f.id, index: n }; this.overMove = f.id; } })
       .on_mouse_move((_e, cx) => {
         if (this.pressed !== null && this.overFolder !== f.id) { this.overFolder = f.id; this.over = null; cx.notify(); }
         const over = this.moving && (this.moving.machine ?? null) === (machine ?? null) ? f.id : null;
@@ -817,6 +839,7 @@ export class Sidebar {
     const colors = /** @type {Record<string, string> | null} */ (shared("space.colors")) ?? {};
     const color = colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? fillOf(color) : (MARK[color] ?? t[color]);
+    const custom = spaceSort().id === "custom", aimed = this.pressed !== null && this.over === i && this.pressed !== i;
     // A checkout with worktrees folds them as an agent folds its sub-agents: hovered, its
     // avatar turns into the arrow; folded, a dim count at the end says how many and opens them.
     const repo = g?.repo ?? null;
@@ -850,11 +873,14 @@ export class Sidebar {
       .on_hover((over, cx) => this.hover(w.id, over, cx))
       .when(this.hovered === w.id, (el) => el.on_window_mouse_move((e, cx) => this.leave(w.id, e, cx)))
       .when(this.pressed === i && this.over !== i, (el) => el.opacity(0.5))
-      .children(this.pressed !== null && this.over === i && this.pressed !== i ? [
+      // A line where the dragged space would go; under another sort only its folder changes, so the row of a space
+      //  in another folder lights up as a folder's head does.
+      .children(aimed && custom ? [
         div().absolute().left(0).right(0).h(2).bg(t.accent)
-          .when(this.pressed < i, line => line.bottom(0))
-          .when(this.pressed > i, line => line.top(0)),
+          .when(this.pressed !== null && this.pressed < i, line => line.bottom(0))
+          .when(this.pressed !== null && this.pressed > i, line => line.top(0)),
       ] : [])
+      .when(aimed && !custom && this.dragFolder() !== (folder ?? null), (el) => el.border_1().border_color(t.accent))
       .on_mouse_down("left", () => {
         this.pressed = i;
         this.over = i;
@@ -873,8 +899,11 @@ export class Sidebar {
         const over = this.over;
         this.pressed = null;
         this.over = null;
-        // Dropped on a space: it goes to that place, and into that space's folder.
-        if (from !== null && over === i && from !== i) { this.drop(from, folder); run("space.move", { id: spaces()[from].id, index: i + 1 }); }
+        // Dropped on a space: it goes into that space's folder, and to that place while the list keeps the order by hand.
+        if (from !== null && over === i && from !== i) {
+          this.drop(from, folder);
+          if (custom) run("space.move", { id: spaces()[from].id, index: i + 1 });
+        }
         else if (from === i) select(w);
         cx.notify();
       })
@@ -1003,6 +1032,12 @@ export class Sidebar {
       (cx, click) => this.restore(machine, e, click.modifiers.shift ? other : mode, cx)).tooltip(label);
   }
 
+  // The folder the space being dragged is drawn in.
+  dragFolder() {
+    const id = this.pressed === null ? null : spaces()[this.pressed]?.id;
+    return this.seen.find((e) => e.id === id)?.folder ?? null;
+  }
+
   endDrag() {
     this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null;
   }
@@ -1049,7 +1084,8 @@ export class Sidebar {
      * @param {() => void} action
      */
     const button = (id, label, icon, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6)
-      .role("button").accessibility_label(label).hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14));
+      .role("button").accessibility_label(label).hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(action).child(svg(icon).size(14));
+    const sort = spaceSort();
     /** @type {Seen[]} */
     const seen = [];
     /** @type {Named} */
@@ -1061,8 +1097,9 @@ export class Sidebar {
       .child(h_flex().id("spaces-heading").h(32).flex_none().pl(16).pr(10).items_center().justify_between().text_size(12).font_medium().text_color(t.dim)
         .when(!collapsed, el => el.child(div().text_color(t.muted).child("Spaces")))
         .child(h_flex().gap(2)
-          .when(!collapsed, el => el.child(button("folder-new", "New folder", "folder-plus", () => this.newFolder(null))))
-          .child(button("space-new", "New space", "plus", () => newSpaceIn(null, null)))))
+          .when(!collapsed, el => el.child(button("space-sort", "Sort spaces", sort.icon, () => openOverlay({ mod: "folders", kind: "popup", width: 200, height: sortMenuHeight(SPACE_SORTS.length), props: { sortMenu: true } }))))
+          .when(!collapsed, el => el.child(button("folder-new", "New folder", "mods/workspace-chrome/folder-plus.svg", () => this.newFolder(null))))
+          .child(button("space-new", "New space", "mods/workspace-chrome/plus.svg", () => newSpaceIn(null, null)))))
       .child(v_flex().id("space-list").flex_1().min_h(0).overflow_y_scroll()
         // Released anywhere but on a space or a folder: out of its folder.
         .on_mouse_up("left", (_e, cx) => {
