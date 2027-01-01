@@ -22,7 +22,7 @@ import { RESTORE_LABEL, otherMode, restore, restoreMode } from "./restore.js";
 import { MARK, autoColor, fillOf } from "./colors.js";
 import { inside } from "./hover.js";
 import { agentStartFolder, folderOf, machineFolder, newSpaceIn, place, where } from "./rules.js";
-import { SETTINGS, SETTINGS_FILE, SPACE_FOLDERS, busyAgents, readSettings, setting, settingsProblem, spaceFolders } from "./handoff.js";
+import { SETTINGS, SETTINGS_FILE, SPACE_FOLDERS, busyAgents, cutOff, readSettings, setting, settingsProblem, spaceFolders } from "./handoff.js";
 import { report } from "./agents.js";
 import { upgradeFiles } from "./migrations.js";
 import { UPDATE, announceInstalled, checkUpdate } from "./update.js";
@@ -121,9 +121,9 @@ function select(s) {
 const narrow = () => (find(/** @type {LayoutNode} */ (layout()), "sidebar")?.size?.px ?? Infinity) < 160;
 
 // A space's agent state: Herdr's, but working while one of its agents runs a shell, monitor or workflow after its turn,
-//  as the agent list shows it, unless one waits for you.
+//  as the agent list shows it, unless one waits for you or was cut off mid-turn.
 /** @param {Space} w */
-const stateOf = (w) => (w.status !== "blocked" && agents().some((a) => a.space === w.id && busyAgents().includes(a.address)) ? "working" : w.status);
+export const stateOf = (w) => (agents().some((a) => a.space === w.id && a.status !== "working" && a.address in cutOff()) ? "blocked" : w.status !== "blocked" && agents().some((a) => a.space === w.id && busyAgents().includes(a.address)) ? "working" : w.status);
 
 // A space speaks up only when something in it needs you.
 /** @param {string | null} status */

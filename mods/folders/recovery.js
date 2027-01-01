@@ -7,10 +7,10 @@
 //  reboot is not taken for that shell, and `env` the agent's values of its `env` names. `session` is null for an agent
 //  whose entry gives no lookup, which is not brought back: its folder's latest chat could be another terminal's.
 
-import { exec, hc, notify } from "herdr";
+import { exec, hc, notify, setShared, shared } from "herdr";
 import { SHELLS, UNSAFE, agentTable, chatArgv, envArgs, shellLine } from "./agents.js";
 import { agentIn, agentSession } from "./sessions.js";
-import { setting } from "./handoff.js";
+import { CUT_OFF, busyAgents, cutOff, setting } from "./handoff.js";
 
 /** @typedef {import("./types.js").Terminal} Terminal */
 /**
@@ -19,6 +19,9 @@ import { setting } from "./handoff.js";
  */
 
 export const LABEL = "folders.chat";
+// What each agent of this computer was at when last seen, by address, kept over a restart; none for one at rest.
+const AT_WORK = "folders.at_work";
+const atWork = () => /** @type {Record<string, string>} */ (shared(AT_WORK) ?? {});
 // A recovered shell may still be reading its rc files, which can start the chat themselves.
 const SETTLE = 3000;
 // A new shell busy this long after the mod first saw it is the user's now, and its chat is dropped instead of typed:
@@ -48,6 +51,9 @@ const shellSeen = new Map();
 // The shell each terminal last ran a chat its lookup was sure of in.
 /** @type {Map<string, number>} */
 const sureShell = new Map();
+// The shell each terminal's agent was last looked at in for a cut-off mark, so one relaunch is marked once.
+/** @type {Map<string, number>} */
+const markedShell = new Map();
 // Terminals already warned that their agent has no command, so the warning is not repeated every pass.
 /** @type {Set<string>} */
 const warned = new Set();
@@ -173,9 +179,39 @@ async function clear(address, chat) {
   await label(address, chat);
 }
 
+/**
+ * @template T
+ * @param {string} name
+ * @param {Record<string, T>} kept
+ * @param {string} address
+ */
+function without(name, kept, address) {
+  if (!(address in kept)) return;
+
+  const { [address]: _, ...rest } = kept;
+  setShared(name, rest);
+}
+
+// Marks a recovered agent that was last seen mid-turn.
+/** @param {string} address */
+function markCutOff(address) {
+  const why = atWork()[address];
+  if (why) setShared(CUT_OFF, { ...cutOff(), [address]: { why, at: Date.now() } });
+}
+
+// What `agent` would leave unfinished if its terminal ended now, or null.
+/** @param {import("herdr").AgentInfo} agent */
+function unfinished(agent) {
+  if (agent.status === "working") return "was working";
+  if (agent.status === "blocked") return "needed you";
+  return busyAgents().includes(agent.address) ? "ran something in the background" : null;
+}
+
 // Clears a terminal's label and everything kept about it.
 /** @param {string} address */
 async function drop(address) {
+  without(AT_WORK, atWork(), address);
+  without(CUT_OFF, cutOff(), address);
   for (const kept of [bareSince, doubted, recorded, shellSeen, sureShell, warned]) kept.delete(address);
   await label(address, null);
 }
@@ -282,7 +318,34 @@ function recover(terminal) {
     }
 
     typedAt.set(terminal.address, Date.now());
+    markCutOff(terminal.address);
   });
+}
+
+// Keeps what each agent is at. One back in a shell other than its label's was relaunched by the core or the shell's own
+//  startup files, with nothing typed here, so it is marked before its new state replaces the old.
+/**
+ * @param {Terminal[]} all
+ * @param {Map<string, string>} known
+ * @param {Map<string, import("herdr").AgentInfo>} live
+ */
+function keepWork(all, known, live) {
+  const was = atWork(), now = { ...was };
+  for (const terminal of all) {
+    const agent = known.has(terminal.address) ? live.get(terminal.address) : undefined;
+    if (!agent) continue;
+
+    const kept = keptChat(terminal.labels?.[LABEL]);
+    if (kept && kept.shell !== terminal.pid && markedShell.get(terminal.address) !== terminal.pid) markCutOff(terminal.address);
+    markedShell.set(terminal.address, terminal.pid);
+    const why = unfinished(agent);
+    if (why) now[terminal.address] = why;
+    else delete now[terminal.address];
+  }
+  // No terminals at all is a start that has not listed them yet.
+  const listed = new Set(all.map((terminal) => terminal.address));
+  if (listed.size) for (const address of Object.keys(now)) if (!listed.has(address)) delete now[address];
+  if (JSON.stringify(now) !== JSON.stringify(was)) setShared(AT_WORK, now);
 }
 
 // One pass over this computer's terminals: `all` is `terminals()`, `local` the agents of its own spaces. `agents()`
@@ -305,6 +368,8 @@ export async function keepChats(all, local) {
     const id = agentIn(table, { status: terminal.report, foreground: terminal.foreground });
     if (id && (live.has(terminal.address) || terminal.state === "live")) known.set(terminal.address, id);
   }
+
+  keepWork(all, known, live);
 
   /** @param {Terminal} terminal */
   const where = (terminal) => JSON.stringify([known.get(terminal.address), terminal.foreground?.cwd ?? terminal.cwd]);

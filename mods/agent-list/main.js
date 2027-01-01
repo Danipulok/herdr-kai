@@ -8,7 +8,7 @@ import { FinishAlerts } from "./finish.js";
 import { providerOf } from "./providers/index.js";
 import { namer } from "./name.js";
 import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
-import { BUSY, busyAgents, recordFailures, spaceFolders } from "./handoff.js";
+import { BUSY, CUT_OFF, busyAgents, cutOff, recordFailures, spaceFolders } from "./handoff.js";
 import { alpha } from "./color.js";
 import { inside } from "./hover.js";
 
@@ -52,6 +52,8 @@ const RECENT = [
 // Agents marked from their right-click menu as waiting on someone else (a client's answer):
 // { address: when it was marked (ms) }. Kept in shared state, so it lasts across restarts.
 const WAITING = "agents.waiting";
+// A chat may show working while it loads, so only work this long after its cut-off mark was set counts.
+const LOADED_MS = 15000;
 // Groups that start folded: Idle, Earlier, and Waiting, which is there to be out of the way.
 /** @param {string} id */
 const foldedAtFirst = (id) => id === "sec-1" || id === "rec-older" || id === "waiting";
@@ -221,6 +223,8 @@ export default class Agents extends View {
    * @param {number} now
    */
   track(list, now) {
+    const marks = cutOff();
+    this.clearCutOff(list.filter((a) => a.status === "working" && a.address in marks && now - marks[a.address].at > LOADED_MS).map((a) => a.address));
     let dirty = false;
     // As the tab has it: a list that is not drawn (its sidebar hidden) would take the time it came back.
     const changedAt = new Map(spaces().flatMap((s) => s.tabs ?? []).map((c) => [c.id, c.changed_at]));
@@ -294,6 +298,18 @@ export default class Agents extends View {
     setShared(WAITING, next);
   }
 
+  // Cut off mid-turn and not set going since: it reads as blocked, so it sits in Needs you.
+  /** @param {Agent} a */
+  isCutOff(a) {
+    return a.address in cutOff() && a.status !== "working";
+  }
+
+  /** @param {string[]} addresses */
+  clearCutOff(addresses) {
+    const marks = cutOff(), left = Object.entries(marks).filter(([address]) => !addresses.includes(address));
+    if (left.length !== Object.keys(marks).length) setShared(CUT_OFF, Object.fromEntries(left));
+  }
+
   // A pinned agent dragged onto another takes its place: after it when moved down,
   // before it when moved up. The order is the pins' own, so the inbox shows it too.
   /**
@@ -316,7 +332,7 @@ export default class Agents extends View {
 
   // Drops pins and fold choices of agents that ended. Only for machines the list has heard from:
   // right after a start, or while a machine connects, its agents aren't listed yet.
-  // A Waiting mark is the agent's, not its terminal's: once its terminal has run no agent for QUIT_GRACE (the agent quit
+  // A Waiting or cut-off mark is the agent's, not its terminal's: once its terminal has run no agent for QUIT_GRACE (the agent quit
   //  to its shell), the mark goes, so the next agent started in that terminal is not waiting. Herdr tells no chat id, so
   //  this goes by an agent running there, whichever agent it is; the grace rides out a moment when one isn't listed yet.
   //  The grace starts only in a terminal seen running an agent since the list started: after a reboot a kept chat comes
@@ -333,14 +349,15 @@ export default class Agents extends View {
     const live = new Set(all.filter((k) => k.state === "live").map((k) => k.address));
     const kept = this.pins.filter((p) => !heard.has(machine(p)) || live.has(p));
     if (kept.length !== this.pins.length) this.setPins(kept);
-    const marked = Object.keys(this.waiting);
+    const marked = [...new Set([...Object.keys(this.waiting), ...Object.keys(cutOff())])];
     // Taken before a new agent's start can clear it: an agent started there after the grace still finds the mark gone.
     const quit = new Set(marked.filter((p) => now - (this.agentless[p] ?? now) >= QUIT_GRACE));
     for (const p of Object.keys(this.agentless)) if (running.has(p) || quit.has(p) || !marked.includes(p)) delete this.agentless[p];
     for (const p of running) this.ran.add(p);
     for (const p of marked) if (live.has(p) && !running.has(p) && !quit.has(p) && this.ran.has(p)) this.agentless[p] ??= now;
     const over = marked.filter((p) => heard.has(machine(p)) && (!live.has(p) || quit.has(p)));
-    if (over.length) this.setWaiting(over, false);
+    if (over.some((p) => p in this.waiting)) this.setWaiting(over, false);
+    this.clearCutOff(over);
     // Group headers (sp-…, fo-…, sec-…, rec-…, pinned, waiting) fold under the same store; only agents' entries end.
     const ended = Object.keys(this.folded).filter((k) => !/^(sp-|fo-|sec-|rec-|pinned$|waiting$)/.test(k) && heard.has(machine(k)) && !live.has(k));
     for (const k of ended) delete this.folded[k];
@@ -415,7 +432,7 @@ export default class Agents extends View {
     return [...groups.entries()].sort(([x], [y]) => place(x) - place(y)).map(([, g]) => g);
   }
 
-  // An agent's right-click menu: mark it as waiting on a reply, or pin it.
+  // An agent's right-click menu: mark it as waiting on a reply, pin it, or clear its cut-off mark.
   /** @param {Theme} t */
   agentMenu(t) {
     const { agentMenu: address, overlay } = props();
@@ -450,7 +467,8 @@ export default class Agents extends View {
       .text_size(13)
       .child(item("agent-waiting", "Waiting for a reply", "mods/agent-list/hourglass.svg", waiting, () => this.setWaiting([address], !waiting)))
       .child(item("agent-pin", pinned ? "Unpin" : "Pin", `mods/workspace-chrome/${pinned ? "pin-off" : "pin"}.svg`, false,
-        () => this.setPins(pinned ? this.pins.filter((p) => p !== address) : [...this.pins, address])));
+        () => this.setPins(pinned ? this.pins.filter((p) => p !== address) : [...this.pins, address])))
+      .when(address in cutOff(), (el) => el.child(item("agent-cut-off", "Nothing to continue", "mods/workspace-chrome/check.svg", false, () => this.clearCutOff([address]))));
   }
 
   /** @param {string} addr */
@@ -548,7 +566,7 @@ export default class Agents extends View {
     const kidsOf = new Map(list.map((a) => [a.address, under(a.address)]));
     // As shown: its own word with its sub-agents'.
     /** @param {Agent} a */
-    const own = (a) => ownStatus(a.status, a.address, all);
+    const own = (a) => (this.isCutOff(a) ? "blocked" : ownStatus(a.status, a.address, all));
     /** @param {Agent} a */
     const shownStatus = (a) => treeStatus(own(a), kidsOf.get(a.address) ?? []);
     /** @param {Agent} a */
@@ -769,7 +787,7 @@ export default class Agents extends View {
           // Its pick can move the row without a pointer-leave event, as the pin button's click does.
           this.hovered = this.hot = null;
           cx.notify();
-          openOverlay({ mod: "agent-list", kind: "popup", width: 220, height: 76, props: { agentMenu: a.address } });
+          openOverlay({ mod: "agent-list", kind: "popup", width: 220, height: a.address in cutOff() ? 106 : 76, props: { agentMenu: a.address } });
         })
         .child(h_flex().id(`agent-fold-${a.address}`).size(18).flex_none().items_center().justify_center()
           .when(subs.length > 0, el => el.accessibility_label(this.isFolded(a.address) ? "Expand sub-agents" : "Collapse sub-agents").on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => {
@@ -790,7 +808,7 @@ export default class Agents extends View {
           // The time and the pin share one slot at least the pin's width, so hovering moves nothing else.
           .child(this.hovered === a.address ? pin
             : h_flex().id(`when-${a.address}`).min_w(20).flex_none().justify_end().text_size(11).text_color(t.dim).when(Boolean(when), el => el.child(duration(now - when))))
-          .child(this.status(t, { status: st }, fromKid ? " (sub-agent)" : "").id(`status-${a.address}`)));
+          .child(this.status(t, { status: st }, fromKid ? " (sub-agent)" : this.isCutOff(a) ? ` (cut off: it ${cutOff()[a.address].why})` : "").id(`status-${a.address}`)));
     };
 
     // Groups in list order: spaces (grouped), folders (byFolder), priority sections or recent-activity

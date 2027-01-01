@@ -13,6 +13,12 @@ export const finishes = () => /** @type {{ id: string, at: number, wait: number,
 export const BUSY = "agents.busy";
 export const busyAgents = () => /** @type {string[]} */ (shared(BUSY) ?? []);
 
+// Agents a reboot or a crashed core cut off mid-turn, by address, as the folders mod marks them once their chat is back:
+//  `why` says what they were at, `at` when they were marked. They read as needing you until they work again.
+/** @typedef {{ why: string, at: number }} CutOff */
+export const CUT_OFF = "agents.cut_off";
+export const cutOff = () => /** @type {Record<string, CutOff>} */ (shared(CUT_OFF) ?? {});
+
 // The folders as the Spaces list draws them: their names in its order, and by space id the name of the one it is
 //  drawn in, empty for none. The agent list groups its agents by them.
 /** @typedef {{ order: string[], of: Record<string, string> }} SpaceFolders */

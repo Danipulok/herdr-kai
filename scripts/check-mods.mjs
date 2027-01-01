@@ -1220,6 +1220,91 @@ const CASES = {
     ]);
   },
 
+  async "cut-off-mark"() {
+    const { LABEL, keepChats } = await import(FOLDERS + "recovery.js");
+    const chat = (/** @type {number} */ shell) => ({ [LABEL]: JSON.stringify({ agent: "claude", session: "chat-1", folder: "/w", shell }) });
+    const claude = { pid: 6, name: "claude", argv: ["claude"], cwd: "/w" };
+    /** @type {any[]} */
+    let all = [];
+    hooks.hc = (args) => ({ code: 0, stdout: args[0] === "get" ? JSON.stringify(all.find((one) => one.address === args[1])) : "", stderr: "" });
+    const pass = async (/** @type {any[]} */ terminals, /** @type {any[]} */ agents) => {
+      all = terminals;
+      await keepChats(/** @type {any} */ (terminals), /** @type {any} */ (agents));
+      await tick();
+    };
+    const marks = () => Object.fromEntries(Object.entries(sharedState.get("agents.cut_off") ?? {}).map(([address, mark]) => [address, /** @type {any} */ (mark).why]));
+    const addresses = ["t1", "t2", "t3", "t4"];
+    const running = (/** @type {number} */ shell, /** @type {number} */ label) => addresses.map((address) => ({ address, state: "live", pid: shell, turn: 1, labels: chat(label), foreground: claude, title: "x" }));
+    const states = ["working", "blocked", "idle", "idle"];
+    sharedState.set("agents.busy", ["t3"]);
+    await pass(running(1, 1), addresses.map((address, i) => ({ address, status: states[i], title: "x" })));
+    expect("An agent at work is not marked while it runs", marks(), {});
+
+    const bare = addresses.map((address) => ({ address, state: "live", pid: 2, labels: chat(1), foreground: { pid: 2, name: "bash" } }));
+    await pass(bare, []);
+    shift += 3500;
+    await pass(bare, []);
+    expect("A chat typed back is marked with what it was at, one at rest is not", marks(), { t1: "was working", t2: "needed you", t3: "ran something in the background" });
+
+    sharedState.set("agents.cut_off", {});
+    sharedState.set("agents.busy", []);
+    sharedState.set("folders.at_work", { t1: "was working", gone: "was working" });
+    const relaunched = running(3, 1).slice(0, 2);
+    await pass(relaunched, [{ address: "t1", status: "idle", title: "x" }, { address: "t2", status: "working", title: "x" }]);
+    await pass(relaunched, [{ address: "t1", status: "idle", title: "x" }, { address: "t2", status: "working", title: "x" }]);
+    expect("One relaunched in a new shell is marked once, by what it was at before, and a closed terminal is forgotten", [marks(), sharedState.get("folders.at_work")], [{ t1: "was working" }, { t2: "was working" }]);
+
+    const quit = [{ address: "t2", state: "live", pid: 4, labels: chat(4), foreground: { pid: 4, name: "bash" } }];
+    sharedState.set("agents.cut_off", { t2: { why: "was working", at: 1 } });
+    await pass(quit, []);
+    expect("An agent that quit by itself keeps neither", [marks(), sharedState.get("folders.at_work")], [{}, {}]);
+  },
+
+  async "cut-off-shown"() {
+    const { default: Agents } = await import("../mods/agent-list/main.js");
+    /** @param {string} address @param {string} status */
+    const agent = (address, status) => ({ address, space: "s1", space_name: "s1", status, app: "claude-code", tab: `c-${address}`, seq: 1 });
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
+    const cx = gpui.context();
+    const list = new Agents();
+    list.init(null, cx);
+    host.terminals = [{ address: "t1", state: "live" }, { address: "t2", state: "live" }];
+    const marked = () => Object.keys(sharedState.get("agents.cut_off") ?? {});
+    const draw = (/** @type {string} */ status) => {
+      host.agents = [agent("t1", status), agent("t2", "done")];
+      return list.draw(cx);
+    };
+
+    sharedState.set("agents.sort", "priority");
+    sharedState.set("agents.cut_off", { t1: { why: "was working", at: Date.now() } });
+    const order = () => { draw("idle"); return host.order; };
+    expect("An idle agent cut off mid-turn comes first, as one that needs you", order(), ["t1", "t2"]);
+    draw("working");
+    expect("Work while its chat loads keeps the mark", marked(), ["t1"]);
+    shift += 16000;
+    draw("working");
+    expect("Work after that clears it", marked(), []);
+
+    sharedState.set("agents.cut_off", { t1: { why: "was working", at: Date.now() } });
+    host.props = { agentMenu: "t1", overlay: "o1" };
+    const menu = new Agents();
+    menu.init(null, cx);
+    click(menu.draw(cx), "agent-cut-off");
+    expect("Nothing to continue clears it by hand", marked(), []);
+    expect("The menu offers it only on a marked agent", Boolean(gpui.byId(menu.draw(cx), "agent-cut-off")), false);
+    host.props = {};
+
+    sharedState.set("agents.cut_off", { t9: { why: "was working", at: Date.now() } });
+    draw("idle");
+    expect("A closed terminal loses it", marked(), []);
+
+    const { stateOf } = await import(FOLDERS + "sidebar.js");
+    host.agents = [agent("t1", "idle")];
+    sharedState.set("agents.cut_off", { t1: { why: "was working", at: Date.now() } });
+    expect("Its space reads as needing you too", stateOf(/** @type {any} */ ({ id: "s1", status: "idle" })), "blocked");
+    shift = 0;
+  },
+
   async "archive-env"() {
     const store = await import(FOLDERS + "store.js");
     const data = { list: [], folder_by_space: {}, archive: [], colors: {}, version: 4 };
